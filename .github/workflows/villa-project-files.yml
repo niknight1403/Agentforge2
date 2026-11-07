@@ -1,0 +1,97 @@
+name: Villa-Projektdateien
+
+# Schreibt einen vorbereiteten Dateibaum in den Projektordner einer Villa
+# (nur ergaenzen/ueberschreiben, nie loeschen) und fuehrt optional die
+# Pruefbefehle aus package.json aus. Zweck: Q-GATE-Blocker beheben, wenn eine
+# Villa nur einen Stub im Projektordner hat.
+on:
+  workflow_dispatch:
+    inputs:
+      villa_id:
+        description: 'Villa-ID'
+        required: true
+        default: '36'
+      files_b64:
+        description: 'Base64(JSON): {"relativer/pfad": "inhalt"}'
+        required: true
+      checks:
+        description: 'Pruefbefehle, Komma-getrennt (leer = keine)'
+        required: false
+        default: 'build,test,smoke'
+
+permissions:
+  contents: read
+
+jobs:
+  schreiben:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: SSH-Zugang einrichten
+        env:
+          ORACLE_SSH_KEY: ${{ secrets.ORACLE_SSH_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$ORACLE_SSH_KEY" > ~/.ssh/oracle_key
+          chmod 600 ~/.ssh/oracle_key
+          printf '%s\n' 'exec ssh -o StrictHostKeyChecking=no -o ServerAliveInterval=30 -o ConnectTimeout=20 -i ~/.ssh/oracle_key ubuntu@92.5.177.159 "$@"' > /tmp/sshcmd
+          chmod +x /tmp/sshcmd
+
+      - name: Dateien schreiben und Pruefungen ausfuehren
+        env:
+          VID: ${{ github.event.inputs.villa_id }}
+          FILES: ${{ github.event.inputs.files_b64 }}
+          CHECKS: ${{ github.event.inputs.checks }}
+        run: |
+          /tmp/sshcmd "sudo bash -s '$VID' '$FILES' '$CHECKS'" << 'EOS'
+          set -u
+          VID="$1"; FILES="$2"; CHECKS="$3"
+          F=/tmp/vpf-$$.mjs; tee $F >/dev/null << 'NODEJS'
+          import { DatabaseSync } from 'node:sqlite';
+          import { mkdirSync, writeFileSync, existsSync, readdirSync } from 'node:fs';
+          import { dirname, join } from 'node:path';
+          import { execSync } from 'node:child_process';
+
+          const [vid, filesB64, checksArg] = process.argv.slice(2);
+          const id = Number(vid);
+          const db = new DatabaseSync('/opt/villaforge/server/data/villaforge.db');
+          const row = db.prepare('SELECT id, name, source_path FROM villas WHERE id = ?').get(id);
+          if (!row) { console.log('VILLA_FEHLT ' + id); process.exit(2); }
+          const dir = row.source_path && String(row.source_path).trim()
+            ? String(row.source_path).trim()
+            : `/opt/villaforge/server/data/workspace/villa-${id}/project`;
+          mkdirSync(dir, { recursive: true });
+          console.log(`ZIEL [${id}] ${row.name} -> ${dir}`);
+
+          const files = JSON.parse(Buffer.from(filesB64, 'base64').toString('utf8'));
+          for (const [rel, inhalt] of Object.entries(files)) {
+            const ziel = join(dir, rel);
+            if (!ziel.startsWith(dir)) { console.log('  UEBERSPRUNGEN (Pfad ausserhalb): ' + rel); continue; }
+            mkdirSync(dirname(ziel), { recursive: true });
+            writeFileSync(ziel, inhalt, 'utf8');
+            console.log(`  GESCHRIEBEN ${rel} (${inhalt.length} Zeichen${existsSync(ziel) ? '' : ' FEHLT'})`);
+          }
+          try { console.log('  DATEIEN: ' + readdirSync(dir).slice(0, 20).join(', ')); } catch (e) { console.log('  DATEIEN: ' + e.message); }
+
+          const checks = String(checksArg || '').split(',').map((s) => s.trim()).filter(Boolean);
+          let fails = 0;
+          for (const c of checks) {
+            const cmd = `npm run ${c} --silent`;
+            try {
+              const out = execSync(cmd, { cwd: dir, timeout: 180000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+              console.log(`PRUEFUNG ${c}: OK`);
+              const tail = String(out).trim().split('\n').slice(-4).join(' | ');
+              if (tail) console.log('  ' + tail.slice(0, 300));
+            } catch (e) {
+              fails += 1;
+              console.log(`PRUEFUNG ${c}: FEHLER`);
+              const out = String((e.stdout || '') + (e.stderr || '') || e.message || '').replace(/\s+/g, ' ');
+              console.log('  ' + out.slice(-400));
+            }
+          }
+          console.log(`ERGEBNIS: ${checks.length - fails}/${checks.length} Pruefungen gruen`);
+          process.exit(0);
+          NODEJS
+          node $F "$VID" "$FILES" "$CHECKS"
+          rm -f $F
+          EOS
