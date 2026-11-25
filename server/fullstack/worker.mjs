@@ -67,6 +67,7 @@ export function parseCommand(entry) {
       taskId: Number.isSafeInteger(taskId) && taskId > 0 ? taskId : undefined,
       agentId: Number.isSafeInteger(agentId) && agentId > 0 ? agentId : undefined,
       maxRepairs: Number.isSafeInteger(event.maxRepairs) ? Math.max(0, Math.min(5, event.maxRepairs)) : undefined,
+      aiPlan: event.aiPlan === true,
     },
   };
 }
@@ -95,6 +96,7 @@ export async function handleCommand(command, { baseDir = workerBaseDir(), run = 
       taskId: command.taskId,
       agentId: command.agentId,
       maxRepairs: command.maxRepairs,
+      aiPlan: command.aiPlan === true,
       sink,
     });
     return { ok: result.ok === true, outDir: result.root, result, durationMs: Date.now() - started };

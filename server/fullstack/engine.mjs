@@ -18,6 +18,7 @@ import { promisify } from 'node:util';
 import { db } from '../db.mjs';
 import { saveCheckpoint } from '../checkpoints.mjs';
 import { deriveManifest, summarizeManifest } from './manifest.mjs';
+import { planManifestWithAI } from './ai-planner.mjs';
 import { emitProject } from './emit.mjs';
 import { verifyProject, summarizeVerification } from './verify.mjs';
 import { repairProject } from './reviewer.mjs';
@@ -91,13 +92,12 @@ export async function runFullstackBuild(options = {}) {
   const checkpoints = [];
   const checkpointErrors = [];
 
-  const planner = () => {
-    const manifest = deriveManifest(request, { name: options.projectName });
-    const summary = summarizeManifest(manifest);
-    return { manifest, summary };
-  };
-
-  const { manifest, summary } = planner();
+  const planningMode = options.aiPlan === true ? 'ai' : 'deterministic';
+  const planned = options.aiPlan === true
+    ? await (options.aiPlanner || planManifestWithAI)(request, { name: options.projectName })
+    : deriveManifest(request, { name: options.projectName });
+  const manifest = planned?.manifest || planned;
+  const summary = planned?.summary || summarizeManifest(manifest);
   const identity = ensureCheckpointIdentity({ taskId: options.taskId, agentId: options.agentId, projectName: summary.project });
 
   const checkpoint = (state, phase) => {
@@ -117,6 +117,7 @@ export async function runFullstackBuild(options = {}) {
     slug: summary.slug,
     blueprintDigest: summary.blueprintDigest,
     requestDigest: summary.requestDigest,
+    planningMode,
     root: outDir,
     taskId: identity.taskId,
     agentId: identity.agentId,

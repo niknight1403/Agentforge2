@@ -27,6 +27,8 @@ test('Bauauftraege werden streng geparst', () => {
   assert.equal(ok.ok, true);
   assert.equal(ok.command.request, COMMAND.request);
   assert.equal(ok.command.projectName, 'Notizwerk');
+  assert.equal(ok.command.aiPlan, false);
+  assert.equal(parseCommand(entry({ ...COMMAND, aiPlan: true })).command.aiPlan, true);
 
   assert.equal(parseCommand(entry({ type: 'anderes.event' })).reason, 'not_a_command');
   assert.equal(parseCommand(entry({ ...COMMAND, request: 'zu kurz' })).reason, 'request_too_short');
@@ -46,6 +48,7 @@ test('Ziel bleibt immer in der Arbeitsbasis', async () => {
   assert.equal(outcome.ok, true);
   assert.ok(seen.outDir.startsWith(base), 'Ziel ausserhalb der Basis: ' + seen.outDir);
   assert.equal(seen.request, COMMAND.request);
+  assert.equal(seen.aiPlan, false);
   assert.equal(outcome.durationMs >= 0, true);
 
   const escape = await handleCommand({ ...COMMAND, outDir: '../ausbruch' }, { baseDir: base, run: async () => ({ ok: true }) });
@@ -55,6 +58,17 @@ test('Ziel bleibt immer in der Arbeitsbasis', async () => {
   const failed = await handleCommand(COMMAND, { baseDir: base, run: async () => { throw Object.assign(new Error('kaputt'), { code: 'BUILD_BROKEN' }); } });
   assert.equal(failed.ok, false);
   assert.equal(failed.failure.code, 'BUILD_BROKEN');
+});
+
+test('Worker reicht nur ausdrücklich aktiviertes aiPlan an die Engine weiter', async () => {
+  const base = mkdtempSync(join(TMP, 'worker-ai-'));
+  let received;
+  const outcome = await handleCommand({ ...COMMAND, aiPlan: true }, {
+    baseDir: base,
+    run: async options => { received = options; return { ok: true, root: options.outDir }; },
+  });
+  assert.equal(outcome.ok, true);
+  assert.equal(received.aiPlan, true);
 });
 
 test('Worker ohne Redis meldet ehrlich, dass er nicht arbeiten kann', async () => {

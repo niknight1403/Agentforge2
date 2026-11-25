@@ -98,6 +98,14 @@ Die Produktions-APK wird ausschließlich mit einem geschützten Release-Keystore
 - **Worker**: `npm run worker:fullstack` liest Bauauftraege aus dem Stream, bestaetigt erst nach Abschluss und schreibt
   seinen Zustand nach `server/data/fullstack/worker-health.json`.
 - **Nur verifiziert ist fertig**: ein Bau ohne bestandene Pruefung endet als `STREAM_FAILED` mit Befund, nie als Erfolg.
+- **Optionale KI-Planung**: `npm run forge -- "Baue eine Verwaltung fuer Leihgeraete und Rueckgaben" --ai-plan --out ./out/leihgeraete`
+  nutzt die konfigurierte LLM-Kaskade nur fuer einen strukturierten Datenplan; `--ai-plan --plan` zeigt ihn ohne Dateien
+  als Vorschau. Worker-Auftraege können dasselbe mit `aiPlan: true` im Stream-Event anfordern.
+- Die KI darf keine Dateien, ausführbaren Inhalte, Rollen oder Routen erzeugen. Strenge Schema-Prüfung verwirft ungültige
+  Pläne; Vorlagen erzeugen weiterhin Oberfläche, REST-API, Authentifizierung und Rechte. Ohne erreichbare LLM-Route schlägt
+  die KI-Planung fehl, statt still auf den deterministischen Plan umzuschalten.
+- Dies erweitert den vorhandenen CRUD-Web-App-Generator; es ist keine beliebige Code-, native Mobile- oder
+  General-Purpose-App-Generierung. Für individuelle Fachdatenpläne sind konfigurierte LLM-Routen erforderlich.
 - Details: `docs/fullstack-engine.md`.
 
 VillaForge ist ein privates System zum Erstellen von **Deep Agents**, die eine Idee in einer
