@@ -5,6 +5,7 @@ import { createCascade, orderCascadeRoutes } from './llm-cascade.mjs';
 import { createRequestLimiter } from './request-limiter.mjs';
 import { routeAdmission, isLocalEndpoint } from './route-selection.mjs';
 import { createCircuitBreaker } from './circuit-breaker.mjs';
+import { validateLlmRouteInput } from './llm-route-policy.mjs';
 import { userStore, quotaLeft, chargeTokens } from './auth.mjs';
 import { emit } from './events.mjs';
 import { tokenBudgetStatus, recordLlmUsage } from './observability.mjs';
@@ -205,6 +206,12 @@ export function llmRequestTimeoutMs(route, opts = {}) {
 }
 const localModels=new Map();
 async function callOpenAiCompatibleRaw(route, messages, opts) {
+  // Validate persisted routes before transmitting any credential. Test fixtures
+  // use isolated loopback HTTP servers with synthetic provider credentials.
+  const validation = validateLlmRouteInput({ provider: route.provider, baseUrl: route.base_url, keyEnv: route.key_env });
+  if (!validation.ok && !(process.env.VF_TEST === '1' && isLocalRoute(route))) {
+    throw Object.assign(new Error('LLM route rejected by endpoint policy'), { code: validation.error });
+  }
   const timeoutMs = llmRequestTimeoutMs(route, opts);
   const requestSignal=opts.signal?AbortSignal.any([opts.signal,AbortSignal.timeout(timeoutMs)]):AbortSignal.timeout(timeoutMs);
   const key = resolveKey(route.key_env);
