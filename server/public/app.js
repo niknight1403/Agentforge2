@@ -101,6 +101,7 @@ async function loadAdminMetrics() {
 
 /* ---------- Navigation (Bottom-Tabs) ---------- */
 function selectView(name) {
+  updateOrbitPill(name);
   document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + name));
   document.querySelectorAll('.bottomnav .nav-item[data-view]').forEach(n => n.classList.toggle('active', n.dataset.view === name));
   window.scrollTo({ top: 0 });
@@ -735,3 +736,20 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#detai
 
 function boot() { checkSession().then(loadAdminMetrics); checkHealth(); loadOpenHandsCanvas(); loadVillas(); loadRoutes(); loadSecrets(); loadPacks(); loadControlCatalog(); connectEvents(); }
 boot(); setInterval(checkHealth, 20000); setInterval(loadAdminMetrics,15000);
+
+
+// Delegate to existing controls, preserving authentication and project handlers.
+function updateOrbitPill(view) {
+  const pill = document.getElementById('orbitDynamicPill');
+  const label = document.getElementById('orbitDynamicLabel');
+  if (!pill || !label) return;
+  const actions = {home:['DeepAgent beauftragen','masterOpenBtn'],chat:['Neue Villa erstellen','newVillaBtn'],agents:['Master-Agent öffnen','masterOpenBtn'],konto:['KI-Routen ansehen','runtimeRoutes']};
+  const action = actions[view] || actions.home;
+  label.textContent = action[0];
+  pill.dataset.target = action[1];
+}
+const orbitPill = document.getElementById('orbitDynamicPill');
+if (orbitPill) {
+  updateOrbitPill(document.querySelector('.bottomnav .nav-item.active')?.dataset.view || 'home');
+  orbitPill.addEventListener('click', () => document.getElementById(orbitPill.dataset.target)?.click());
+}
