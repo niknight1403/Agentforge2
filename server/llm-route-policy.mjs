@@ -24,7 +24,7 @@ const LOOPBACK = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
 
 export function validateLlmRouteInput(input = {}) {
   const provider = String(input.provider || '').trim().toLowerCase();
-  const policy = PROVIDERS[provider];
+  const policy = Object.hasOwn(PROVIDERS, provider) ? PROVIDERS[provider] : undefined;
   if (!policy) return { ok: false, error: 'PROVIDER_NOT_ALLOWED' };
 
   const raw = String(input.baseUrl || '').trim();
