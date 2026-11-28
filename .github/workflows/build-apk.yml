@@ -81,9 +81,9 @@ jobs:
           test -n "$APKSIGNER" && test -x "$APKSIGNER"
           SIGNATURE_OUTPUT=$("$APKSIGNER" verify --verbose --print-certs "$APK" 2>&1)
           printf '%s\n' "$SIGNATURE_OUTPUT"
-          ACTUAL_SHA=$(printf '%s\n' "$SIGNATURE_OUTPUT" | sed -nE 's/.*Signer #1 certificate SHA-256 digest: ([0-9a-fA-F]+).*/\1/p' | head -n1 | tr '[:upper:]' '[:lower:]')
-          EXPECTED_SHA=$(keytool -exportcert -keystore "$ANDROID_RELEASE_KEYSTORE_PATH" -alias "$ANDROID_RELEASE_KEY_ALIAS" -storepass "$ANDROID_RELEASE_KEYSTORE_PASSWORD" -keypass "$ANDROID_RELEASE_KEY_PASSWORD" | sha256sum | awk '{print $1}' | tr '[:upper:]' '[:lower:]')
-          if [ -z "$ACTUAL_SHA" ] || [ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]; then
+          ACTUAL_SHA=$(printf '%s\n' "$SIGNATURE_OUTPUT" | sed -nE 's/^.*certificate SHA-256 digest: ([0-9a-fA-F]{64})[[:space:]]*$/\1/p' | tr '[:upper:]' '[:lower:]')
+          EXPECTED_SHA=$(keytool -exportcert -keystore "$ANDROID_RELEASE_KEYSTORE_PATH" -alias "$ANDROID_RELEASE_KEY_ALIAS" -storepass:env ANDROID_RELEASE_KEYSTORE_PASSWORD | sha256sum | awk '{print $1}' | tr '[:upper:]' '[:lower:]')
+          if [ -z "$ACTUAL_SHA" ] || ! printf '%s\n' "$ACTUAL_SHA" | awk -v expected="$EXPECTED_SHA" '$0 != expected { bad = 1 } END { exit bad }'; then
             echo "::error::APK signing certificate does not match the configured production keystore."
             exit 1
           fi

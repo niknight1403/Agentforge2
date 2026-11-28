@@ -1,0 +1,107 @@
+name: Agentforge2 Verify and Android Debug APK
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  release-signing-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.8.2'
+      - name: Build and verify a release with a disposable CI key
+        env:
+          ANDROID_RELEASE_KEYSTORE_PASSWORD: ci-test-key-password
+          ANDROID_RELEASE_KEY_ALIAS: ci-test-key
+          ANDROID_RELEASE_KEY_PASSWORD: ci-test-key-password
+        run: |
+          set -euo pipefail
+          keytool -genkeypair -keystore "$RUNNER_TEMP/ci-test.jks" \
+            -storepass:env ANDROID_RELEASE_KEYSTORE_PASSWORD \
+            -keypass:env ANDROID_RELEASE_KEY_PASSWORD -alias "$ANDROID_RELEASE_KEY_ALIAS" \
+            -keyalg RSA -keysize 2048 -validity 1 -dname 'CN=AgentForge CI Test' -noprompt
+          export ANDROID_RELEASE_KEYSTORE_BASE64="$(base64 -w0 "$RUNNER_TEMP/ci-test.jks")"
+          bash scripts/build-release-apk.sh
+
+  runtime-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: agentforge_test
+          POSTGRES_PASSWORD: integration_test_only
+          POSTGRES_DB: agentforge_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U agentforge_test -d agentforge_test"
+          --health-interval 10s --health-timeout 5s --health-retries 5
+      redis:
+        image: redis:7
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 10s
+          --health-timeout 5s --health-retries 5
+    env:
+      DATABASE_URL: postgresql://agentforge_test:integration_test_only@127.0.0.1:5432/agentforge_test
+      REDIS_URL: redis://127.0.0.1:6379
+      RUN_MESH_INTEGRATION: '1'
+    defaults:
+      run:
+        working-directory: runtime
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: runtime/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npx prisma migrate deploy
+      - run: npm test
+
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.8.2'
+      # GitHub's Android runner image already provides the SDK. The setup action
+      # attempts to install the removed legacy `tools` package on this image.
+      - name: Verify and build
+        run: bash scripts/verify-and-build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: agentforge2-android-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
