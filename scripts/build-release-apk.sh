@@ -33,6 +33,8 @@ actual="$(printf '%s\n' "$signature" | sed -nE 's/.*Signer #1 certificate SHA-25
 expected="$(keytool -exportcert -keystore "$ANDROID_RELEASE_KEYSTORE_PATH" -alias "$ANDROID_RELEASE_KEY_ALIAS" -storepass:env ANDROID_RELEASE_KEYSTORE_PASSWORD | sha256sum | awk '{print $1}')"
 if [[ -z "$actual" || "$actual" != "$expected" ]]; then
   echo 'ERROR: APK signature does not match the configured release keystore.' >&2
+  printf 'APK certificate digest: %s\nKeystore certificate digest: %s\n' "${actual:-unavailable}" "$expected" >&2
+  printf '%s\n' "$signature" >&2
   exit 1
 fi
 echo "Signed release APK: $apk"
