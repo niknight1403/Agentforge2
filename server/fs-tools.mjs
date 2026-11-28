@@ -4,7 +4,7 @@ import {projectExecution} from './project-execution.mjs';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { readdirSync, readFileSync, statSync, existsSync, writeFileSync, mkdirSync, cpSync, realpathSync, chmodSync } from 'node:fs';
-import { join, relative, resolve, extname } from 'node:path';
+import { basename, dirname, extname, join, relative, resolve } from 'node:path';
 
 /**
  * Werkzeuge fuer den Zugriff auf den Quellcode einer bestehenden App.
@@ -27,13 +27,39 @@ const TEXT_EXT = new Set([
   '.html', '.css', '.scss', '.sql', '.sh', '.xml', '.gradle', '.toml', '.env.example'
 ]);
 
-/** Loest einen Pfad auf und erzwingt, dass er innerhalb der Wurzel liegt. */
-export function safePath(root, candidate) {
-  const rootAbs = resolve(root);
-  const target = resolve(rootAbs, String(candidate || '.').replace(/^\/+/, ''));
-  const rel = relative(rootAbs, target);
-  if (rel.startsWith('..') || (rel !== '' && resolve(rootAbs, rel) !== target)) return null;
-  return target;
+function isInside(root, target) {
+  const rel = relative(root, target);
+  return !rel.startsWith('..') && (rel === '' || resolve(root, rel) === target);
+}
+
+function resolveExistingAncestor(target) {
+  let current = target;
+  const suffix = [];
+  while (true) {
+    try {
+      return resolve(realpathSync(current), ...suffix);
+    } catch (error) {
+      if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') return null;
+      const parent = dirname(current);
+      if (parent === current) return null;
+      suffix.unshift(basename(current));
+      current = parent;
+    }
+  }
+}
+
+/** Resolve a project path without following symlinks outside the project root. */
+export function safePath(root, candidate, { absoluteMode = 'relative' } = {}) {
+  const rootAbs = resolveExistingAncestor(resolve(root));
+  if (!rootAbs) return null;
+
+  const raw = String(candidate || '.');
+  const normalized = absoluteMode === 'within-root' ? raw : raw.replace(/^\/+/, '');
+  const target = resolve(rootAbs, normalized);
+  if (!isInside(rootAbs, target)) return null;
+
+  const canonicalTarget = resolveExistingAncestor(target);
+  return canonicalTarget && isInside(rootAbs, canonicalTarget) ? canonicalTarget : null;
 }
 
 export function isTextFile(path) {

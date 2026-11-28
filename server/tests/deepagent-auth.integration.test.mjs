@@ -95,6 +95,14 @@ test('DeepAgent endpoints require login and isolate projects, chat and files by 
   const adminInventoryBody = await adminInventory.json();
   assert.ok(Array.isArray(adminInventoryBody.capabilities));
   assert.match(adminInventoryBody.note, /not proof/i, 'inventory availability must not be presented as product verification');
+  const mediaInventory = await fetch(`${base}/api/system/media-capabilities`, { headers: auth(tokenA) });
+  assert.equal(mediaInventory.status, 403, 'media provider status must remain administrator-only');
+  const adminMediaInventory = await fetch(`${base}/api/system/media-capabilities`, { headers: auth(adminToken) });
+  assert.equal(adminMediaInventory.status, 200);
+  const adminMediaBody = await adminMediaInventory.json();
+  assert.ok(adminMediaBody.capabilities.some((capability) => capability.id === 'image_generation'));
+  assert.ok(adminMediaBody.capabilities.some((capability) => capability.id === 'video_generation'));
+  assert.match(adminMediaBody.note, /configuration only/i);
   for (const [method, path] of [
     ['GET', '/api/deep/projects'],
     ['POST', '/api/deep/projects'],

@@ -7,7 +7,8 @@
  */
 import {execFile} from 'node:child_process';
 import {existsSync, mkdirSync, statSync} from 'node:fs';
-import {dirname, join, resolve, relative} from 'node:path';
+import {dirname, extname, join, relative, resolve} from 'node:path';
+import {safePath} from './fs-tools.mjs';
 
 const AUSGABE_MAX = 4 * 1024 * 1024;
 const STANDARD_TIMEOUT = 180000;
@@ -46,11 +47,10 @@ export async function medienFaehigkeiten() {
   return ergebnis;
 }
 
-/** Pfade duerfen das Projekt nicht verlassen. */
+/** Pfade duerfen das Projekt auch ueber Symlinks nicht verlassen. */
 function imProjekt(root, pfad) {
-  const basis = resolve(root);
-  const ziel = resolve(basis, String(pfad || ''));
-  if (ziel !== basis && !ziel.startsWith(basis + '/')) throw Error(`Pfad ausserhalb des Projekts: ${pfad}`);
+  const ziel = safePath(root, pfad, {absoluteMode: 'within-root'});
+  if (!ziel) throw Error(`Pfad ausserhalb des Projekts: ${pfad}`);
   return ziel;
 }
 
@@ -100,7 +100,7 @@ export async function medienInfo(root, {quelle}) {
 
 const AKTIONEN = {
   bild: ['skalieren', 'zuschneiden', 'umwandeln', 'komprimieren', 'drehen', 'vorschaubild'],
-  video: ['schneiden', 'skalieren', 'gif', 'einzelbilder', 'ton_entfernen', 'umwandeln', 'zusammenfuegen'],
+  video: ['schneiden', 'skalieren', 'gif', 'einzelbilder', 'ton_entfernen', 'umwandeln', 'zusammenfuegen', 'bilder_video'],
   audio: ['schneiden', 'umwandeln', 'normalisieren', 'lautstaerke', 'mischen', 'stille_entfernen']
 };
 
@@ -125,6 +125,43 @@ export async function medienAktion(root, {art, aktion, quelle, ziel, optionen = 
 
   const faehig = await medienFaehigkeiten();
   if (!faehig.ffmpeg) throw Error('ffmpeg ist auf diesem Rechner nicht installiert: ' + (await medienBericht()).hinweis);
+
+  if (artKey === 'video' && aktion === 'bilder_video') {
+    if (!faehig.ffprobe) throw Error('ffprobe fehlt; das Video kann nicht verifiziert werden.');
+    const sources = (Array.isArray(optionen.quellen) ? optionen.quellen : []).map((source) => imProjekt(root, source));
+    if (sources.length < 1) throw Error('Aus Bildern ein Video erstellen braucht mindestens ein Bild in optionen.quellen.');
+    for (const source of sources) {
+      if (!existsSync(source)) throw Error(`Quelldatei fehlt: ${source}`);
+      if (!['.png', '.jpg', '.jpeg', '.webp'].includes(extname(source).toLowerCase())) {
+        throw Error(`Nicht unterstuetztes Bildformat: ${extname(source) || 'ohne Endung'}`);
+      }
+    }
+    const target = imProjekt(root, ziel);
+    if (!['.mp4', '.webm'].includes(extname(target).toLowerCase())) throw Error('Videoausgabe muss .mp4 oder .webm sein.');
+    const seconds = zahl(optionen.sekundenProBild ?? 3, 'sekundenProBild', 1, 30);
+    const fps = zahl(optionen.fps ?? 25, 'fps', 1, 60);
+    mkdirSync(dirname(target), {recursive: true});
+    const listPath = join(dirname(target), `.vf-concat-${Date.now()}.txt`);
+    const entries = sources.flatMap((source) => [`file '${source.replace(/'/g, "'\\''")}'`, `duration ${seconds}`]);
+    entries.push(`file '${sources.at(-1).replace(/'/g, "'\\''")}'`);
+    const {writeFileSync, unlinkSync} = await import('node:fs');
+    writeFileSync(listPath, `${entries.join('\n')}\n`);
+    try {
+      const result = await lauf('ffmpeg', [
+        '-y', '-f', 'concat', '-safe', '0', '-i', listPath,
+        '-vf', `scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,fps=${fps}`,
+        '-t', String(seconds * sources.length), '-pix_fmt', 'yuv420p', '-movflags', '+faststart', target
+      ]);
+      const artifact = pruefeErgebnis(result, target);
+      const metadata = await medienInfo(root, {quelle: target});
+      if (!metadata.video_codec || metadata.dauer < seconds * sources.length * 0.9) {
+        throw Error('Das Video enthaelt keinen verifizierbaren Stream oder ist kuerzer als erwartet.');
+      }
+      return {...artifact, dauer: metadata.dauer, codec: metadata.video_codec};
+    } finally {
+      try { unlinkSync(listPath); } catch {}
+    }
+  }
 
   // Zusammenfuegen braucht mehrere Quellen und hat kein einzelnes Zielpaar.
   if (artKey === 'video' && aktion === 'zusammenfuegen') {

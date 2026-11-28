@@ -254,7 +254,13 @@ fun DeepChatScreen(state: UiState, viewModel: MainViewModel, onBack: () -> Unit,
     val completion = workspace?.optJSONObject("completion")
     val runtimeTools = workspace?.optJSONArray("capabilities") ?: org.json.JSONArray()
     val capabilityNote = workspace?.optString("capabilityNote").orEmpty()
+    val mediaCapabilities = workspace?.optJSONArray("mediaCapabilities") ?: org.json.JSONArray()
+    val mediaCapabilityNote = workspace?.optString("mediaCapabilityNote").orEmpty()
     val availableTools = (0 until runtimeTools.length()).count { runtimeTools.optJSONObject(it)?.optString("status") == "available" }
+    val ffmpegAvailable = (0 until runtimeTools.length()).any {
+        val tool = runtimeTools.optJSONObject(it)
+        tool != null && tool.optString("id") == "ffmpeg" && tool.optString("status") == "available"
+    }
     val livePreview = completion?.optJSONObject("live")
     val entry = livePreview?.optString("entry").orEmpty()
     val previewUrl = if (entry.isNotBlank()) viewModel.deepPreviewUrl(projectId, entry) else ""
@@ -383,6 +389,34 @@ fun DeepChatScreen(state: UiState, viewModel: MainViewModel, onBack: () -> Unit,
 
                     if (capabilityNote.isNotBlank()) {
                         Text(capabilityNote, color = TextMuted, style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+                if (workspace?.optBoolean("mediaCapabilitiesRestricted") == true) {
+                    Text("Medien-Providerstatus ist nur mit Administratorrechten sichtbar.", color = TextMuted, style = MaterialTheme.typography.labelSmall)
+                } else if (mediaCapabilities.length() > 0) {
+                    Text("MEDIEN-RENDERING", style = MaterialTheme.typography.labelSmall, color = NeonCyan, fontWeight = FontWeight.Bold)
+                    Text(
+                        "Lokale Medienverarbeitung: ${if (ffmpegAvailable) "FFmpeg-Binary verfügbar" else "FFmpeg nicht verfügbar"}.",
+                        color = TextMuted, style = MaterialTheme.typography.labelSmall
+                    )
+                    (0 until mediaCapabilities.length()).forEach { index ->
+                        val capability = mediaCapabilities.optJSONObject(index) ?: return@forEach
+                        if (capability.optString("id") in setOf("image_generation", "image_editing", "video_generation", "audio_generation")) {
+                            val status = when (capability.optString("status")) {
+                                "configured" -> "Provider konfiguriert; Ausgabe noch nicht geprüft"
+                                "ready" -> "lokale Softwarewerkzeuge verfügbar"
+                                else -> "Provider fehlt; Spezifikation statt Render"
+                            }
+                            Text("${capability.optString("title")}: $status", color = TextMuted, style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                    if (mediaCapabilityNote.isNotBlank()) {
+                        Text(mediaCapabilityNote, color = TextMuted, style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+                if (project.villaId > 0) {
+                    TextButton(onClick = { onOpenVilla(project.villaId) }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Build-Status, APK / Paket und Download öffnen", color = NeonCyan)
                     }
                 }
                 if (workspace?.has("error") == true) {

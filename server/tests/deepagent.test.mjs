@@ -118,6 +118,8 @@ test('DeepAgent-Experte erhält einen produktionsorientierten Entwicklungsvertra
     chatFn: async (messages) => {
       assert.match(messages[0].content, /Principal Engineer/);
       assert.match(messages[0].content, /Builds, APKs und Medienrendering/);
+      assert.match(messages[0].content, /PLAN → EXECUTE → EVALUATE → REPAIR/);
+      assert.match(messages[0].content, /Storyboard/);
       assert.match(messages[0].content, /Keine Platzhalter/);
       return reply();
     }

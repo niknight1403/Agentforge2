@@ -372,7 +372,7 @@ const TOOLS = {
     }
   },
   media_edit: {
-    description: 'Bearbeitet Bild, Video oder Audio lokal mit ffmpeg und speichert das Ergebnis im Projekt. Arten und Aktionen: medienAktionen() im Modul media-tools.',
+    description: 'Bearbeitet Bild, Video oder Audio lokal mit ffmpeg und speichert das Ergebnis im Projekt. Aktion video/bilder_video erzeugt ein verifiziertes MP4 aus optionen.quellen (Bildpfade), optionen.sekundenProBild und optionen.fps; weitere Aktionen: medienAktionen() im Modul media-tools.',
     schema: { art: 'bild|video|audio', aktion: 'string', quelle: 'string', ziel: 'string', optionen: 'object' },
     run: async (ctx, a) => {
       const root = sourceRoot(ctx.villaId);

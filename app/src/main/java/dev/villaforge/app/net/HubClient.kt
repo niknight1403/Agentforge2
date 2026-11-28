@@ -490,11 +490,19 @@ class HubClient(context: Context) {
         } catch (error: HubException) {
             if (error.code == 403) null else throw error
         }
+        val media = try {
+            JSONObject(execute("GET", "/api/system/media-capabilities"))
+        } catch (error: HubException) {
+            if (error.code == 403) null else throw error
+        }
         JSONObject()
             .put("completion", completion)
             .put("capabilities", runtime?.optJSONArray("capabilities") ?: JSONArray())
             .put("capabilitiesRestricted", runtime == null)
             .put("capabilityNote", runtime?.optString("note").orEmpty())
+            .put("mediaCapabilities", media?.optJSONArray("capabilities") ?: JSONArray())
+            .put("mediaCapabilitiesRestricted", media == null)
+            .put("mediaCapabilityNote", media?.optString("note").orEmpty())
     }
 
     /** Löscht genau dieses Deep-Projekt samt Chat und Anhängen. */

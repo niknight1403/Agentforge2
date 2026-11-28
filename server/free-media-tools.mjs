@@ -13,7 +13,8 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { existsSync, mkdirSync, statSync } from 'node:fs';
-import { basename, extname, isAbsolute, join, resolve } from 'node:path';
+import { basename, extname, join, resolve } from 'node:path';
+import {safePath as safeProjectPath} from './fs-tools.mjs';
 
 const run = promisify(execFile);
 const TIMEOUT_MS = 120_000;
@@ -72,8 +73,9 @@ export function mediaRoot() {
 export function safePath(input, { mustExist = false } = {}) {
   const raw = String(input ?? '').trim();
   if (!raw) throw new Error('PFAD_FEHLT');
-  const absolute = isAbsolute(raw) ? resolve(raw) : resolve(MEDIA_ROOT, raw);
-  if (!absolute.startsWith(MEDIA_ROOT)) throw new Error('PFAD_AUSSERHALB_MEDIENVERZEICHNIS');
+  const root = mediaRoot();
+  const absolute = safeProjectPath(root, raw, {absoluteMode: 'within-root'});
+  if (!absolute) throw new Error('PFAD_AUSSERHALB_MEDIENVERZEICHNIS');
   if (mustExist && !existsSync(absolute)) throw new Error(`DATEI_FEHLT:${basename(absolute)}`);
   return absolute;
 }
@@ -128,16 +130,21 @@ export async function imagesToVideo({ images, output, secondsPerImage = 3, fps =
   assertExtension(out, VIDEO_EXT);
   const per = Math.max(1, Math.min(Number(secondsPerImage) || 3, 30));
   const rate = Math.max(1, Math.min(Number(fps) || 25, 60));
-  const list = sources.map((source) => `file '${source.replace(/'/g, "'\\''")}'`).join('\n');
+  const list = sources.flatMap((source) => [`file '${source.replace(/'/g, "'\\''")}'`, `duration ${per}`]);
+  list.push(`file '${sources.at(-1).replace(/'/g, "'\\''")}'`);
   const listFile = join(mediaRoot(), `.concat-${Date.now()}.txt`);
-  const { writeFileSync } = await import('node:fs');
-  writeFileSync(listFile, `${list}\n`);
-  await run('ffmpeg', [
-    '-y', '-f', 'concat', '-safe', '0', '-i', listFile,
-    '-vf', `scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,fps=${rate}`,
-    '-t', String(per * sources.length), '-pix_fmt', 'yuv420p', out
-  ], { timeout: TIMEOUT_MS });
-  return { tool: 'ffmpeg', output: out, ...(await verifyArtifact(out, { probe: true })) };
+  const { writeFileSync, unlinkSync } = await import('node:fs');
+  writeFileSync(listFile, `${list.join('\n')}\n`);
+  try {
+    await run('ffmpeg', [
+      '-y', '-f', 'concat', '-safe', '0', '-i', listFile,
+      '-vf', `scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,fps=${rate}`,
+      '-t', String(per * sources.length), '-pix_fmt', 'yuv420p', '-movflags', '+faststart', out
+    ], { timeout: TIMEOUT_MS });
+    return { tool: 'ffmpeg', output: out, ...(await verifyArtifact(out, { probe: true })) };
+  } finally {
+    try { unlinkSync(listFile); } catch {}
+  }
 }
 
 /** Standbild aus einem Video ziehen (Vorschau der Live-Ansicht). */

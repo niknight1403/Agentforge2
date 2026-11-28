@@ -1,12 +1,14 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync, mkdirSync, writeFileSync, existsSync} from 'node:fs';
+import {mkdtempSync, mkdirSync, writeFileSync, existsSync, readdirSync, symlinkSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 const {medienFaehigkeiten, medienAktionen, medienAktion, medienInfo, medienBericht} = await import('../media-tools.mjs');
 
 const basis = mkdtempSync(join(tmpdir(), 'medien-'));
+process.env.VF_MEDIA_DIR = join(basis, 'media-root');
+const {safePath: safeMediaPath, imagesToVideo} = await import('../free-media-tools.mjs');
 const projekt = join(basis, 'projekt');
 mkdirSync(projekt, {recursive: true});
 
@@ -31,6 +33,36 @@ test('Pfadausbruch aus dem Projekt wird verhindert', async () => {
   );
 });
 
+test('Symlinks koennen Medienwerkzeuge weder lesend noch schreibend aus dem Projekt fuehren', async () => {
+  const ausserhalb = join(basis, 'ausserhalb');
+  mkdirSync(ausserhalb, {recursive: true});
+  const geheim = join(ausserhalb, 'geheim.png');
+  writeFileSync(geheim, 'not an image');
+  symlinkSync(geheim, join(projekt, 'geheim.png'));
+  symlinkSync(ausserhalb, join(projekt, 'ausgabe'));
+
+  await assert.rejects(
+    () => medienAktion(projekt, {art: 'bild', aktion: 'umwandeln', quelle: 'geheim.png', ziel: 'kopie.png'}),
+    /ausserhalb des Projekts/
+  );
+  await assert.rejects(
+    () => medienAktion(projekt, {art: 'bild', aktion: 'umwandeln', quelle: 'quelle.png', ziel: 'ausgabe/ueberschrieben.png'}),
+    /ausserhalb des Projekts/
+  );
+});
+
+test('globale Medienwerkzeuge sperren Symlink- und absolute Pfadausbrueche', () => {
+  const mediaRoot = join(basis, 'media-root');
+  const ausserhalb = join(basis, 'ausserhalb-medien');
+  mkdirSync(mediaRoot, {recursive: true});
+  mkdirSync(ausserhalb, {recursive: true});
+  writeFileSync(join(ausserhalb, 'privat.mp4'), 'private');
+  symlinkSync(ausserhalb, join(mediaRoot, 'verweis'));
+
+  assert.throws(() => safeMediaPath('verweis/privat.mp4', {mustExist: true}), /PFAD_AUSSERHALB_MEDIENVERZEICHNIS/);
+  assert.throws(() => safeMediaPath(join(ausserhalb, 'privat.mp4'), {mustExist: true}), /PFAD_AUSSERHALB_MEDIENVERZEICHNIS/);
+});
+
 test('Fehlende Quelle wird gemeldet statt eines erfundenen Erfolgs', async () => {
   await assert.rejects(
     () => medienAktion(projekt, {art: 'audio', aktion: 'normalisieren', quelle: 'gibtsnicht.wav', ziel: 'out.wav'}),
@@ -48,6 +80,35 @@ test('Echtes Bild wird skaliert und die Groesse nachgewiesen', async (t) => {
   assert.ok(existsSync(join(projekt, 'klein.png')), 'Zieldatei fehlt');
   const info = await medienInfo(projekt, {quelle: 'klein.png'});
   assert.equal(info.breite, 160);
+});
+
+test('lokale Medienwerkzeuge erzeugen und pruefen ein Video aus Standbildern', async (t) => {
+  const faehig = await medienFaehigkeiten();
+  if (!faehig.ffmpeg || !faehig.ffprobe) { t.skip('ffmpeg und ffprobe werden fuer einen verifizierten Videobuild benoetigt'); return; }
+  const mediaRoot = join(basis, 'media-root');
+  mkdirSync(mediaRoot, {recursive: true});
+  const quelle = join(mediaRoot, 'bild.png');
+  execFileSync('ffmpeg', ['-y', '-f', 'lavfi', '-i', 'testsrc=size=320x240', '-frames:v', '1', quelle], {stdio: 'pipe'});
+  const result = await imagesToVideo({images: ['bild.png'], output: 'clip.mp4', secondsPerImage: 1, fps: 10});
+  assert.equal(result.ok, true);
+  const info = await medienInfo(mediaRoot, {quelle: 'clip.mp4'});
+  assert.ok(info.dauer >= 0.9, `Clip-Dauer zu kurz: ${info.dauer}`);
+  assert.ok(info.video_codec, 'Video-Codec fehlt');
+});
+
+test('media_edit erstellt aus Projektbildern ein verifiziertes MP4', async (t) => {
+  const faehig = await medienFaehigkeiten();
+  if (!faehig.ffmpeg || !faehig.ffprobe) { t.skip('ffmpeg und ffprobe werden fuer einen verifizierten Videobuild benoetigt'); return; }
+  const quelle = join(projekt, 'video-standbild.png');
+  execFileSync('ffmpeg', ['-y', '-f', 'lavfi', '-i', 'testsrc=size=320x240', '-frames:v', '1', quelle], {stdio: 'pipe'});
+  const result = await medienAktion(projekt, {
+    art: 'video', aktion: 'bilder_video', ziel: 'video-aus-bildern.mp4',
+    optionen: {quellen: ['video-standbild.png'], sekundenProBild: 1, fps: 10}
+  });
+  assert.ok(result.bytes > 0);
+  assert.equal(result.codec !== '', true);
+  assert.ok(result.dauer >= 0.9, `Video-Dauer zu kurz: ${result.dauer}`);
+  assert.equal(readdirSync(projekt).some((name) => name.startsWith('.vf-concat-')), false);
 });
 
 test('Echtes Audio wird normalisiert und mischen funktioniert', async (t) => {

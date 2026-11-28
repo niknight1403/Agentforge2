@@ -459,6 +459,10 @@ async function api(req, res, url) {
     if (!openMode && !isAdmin) return json(res, 403, { error: 'Administrator role required.' });
     return json(res,200,{capabilities:cachedRuntimeCapabilityInventory(),note:'Availability only; not proof of configured, tested or verified product output.'});
   }
+  if (p === '/api/system/media-capabilities' && m === 'GET') {
+    if (!openMode && !isAdmin) return json(res, 403, { error: 'Administrator role required.' });
+    return json(res,200,{capabilities:mediaCapabilities(),note:'Provider status is configuration only; media output is complete only after a real render and artifact check.'});
+  }
   if (p === '/api/system/audit') {
     res.setHeader('Access-Control-Allow-Origin', '*');
     const audit = systemAudit();
