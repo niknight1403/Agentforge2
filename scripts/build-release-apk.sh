@@ -29,9 +29,9 @@ test -s "$apk"
 apksigner="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
 test -x "$apksigner"
 signature="$("$apksigner" verify --verbose --print-certs "$apk")"
-actual="$(printf '%s\n' "$signature" | sed -nE 's/.*Signer #1 certificate SHA-256 digest: ([0-9a-fA-F]+).*/\1/p' | head -n 1 | tr '[:upper:]' '[:lower:]')"
+actual="$(printf '%s\n' "$signature" | sed -nE 's/^.*certificate SHA-256 digest: ([0-9a-fA-F]{64})[[:space:]]*$/\1/p' | tr '[:upper:]' '[:lower:]')"
 expected="$(keytool -exportcert -keystore "$ANDROID_RELEASE_KEYSTORE_PATH" -alias "$ANDROID_RELEASE_KEY_ALIAS" -storepass:env ANDROID_RELEASE_KEYSTORE_PASSWORD | sha256sum | awk '{print $1}')"
-if [[ -z "$actual" || "$actual" != "$expected" ]]; then
+if [[ -z "$actual" ]] || ! printf '%s\n' "$actual" | awk -v expected="$expected" '$0 != expected { bad = 1 } END { exit bad }'; then
   echo 'ERROR: APK signature does not match the configured release keystore.' >&2
   printf 'APK certificate digest: %s\nKeystore certificate digest: %s\n' "${actual:-unavailable}" "$expected" >&2
   printf '%s\n' "$signature" >&2
