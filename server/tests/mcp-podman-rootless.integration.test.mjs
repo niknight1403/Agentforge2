@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { connectMcpPodmanServer } from '../mcp-podman-runtime-adapter.mjs';
 
 const image = process.env.MCP_PODMAN_INTEGRATION_IMAGE;
+if (process.env.MCP_PODMAN_REQUIRE_REAL === '1') assert.ok(image, 'Real Podman image required');
 
 test('real rootless Podman initializes MCP, lists and calls a tool, then removes its container', {
   skip: !image,
@@ -150,7 +151,7 @@ test('runtime deadline force-removes a SIGTERM-resistant rootless Podman contain
 }, async () => {
   const listContainers = () => execFileSync('/usr/bin/podman', [
     'ps', '--all', '--filter', 'name=agentforge-mcp-', '--format', '{{.Names}}',
-  ], { encoding: 'utf8', timeout: 5_000 }).trim().split('\\n').filter(Boolean).sort();
+  ], { encoding: 'utf8', timeout: 5_000 }).trim().split('\n').filter(Boolean).sort();
   const before = listContainers();
   const serverId = randomUUID();
   const profile = Object.freeze({
