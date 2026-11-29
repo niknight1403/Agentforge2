@@ -13,12 +13,15 @@ const releaseWorkflow = readFileSync(resolve(root, '.github/workflows/build-apk.
 const packageManifest = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8'));
 const packageLock = JSON.parse(readFileSync(resolve(root, 'package-lock.json'), 'utf8'));
 
+const androidVersion = parseAndroidVersionName(gradle);
+
 test('release tag validator accepts the current Android version', () => {
-  assert.equal(validateAndroidReleaseTag('v1.67.1', gradle), '1.67.1');
+  assert.equal(validateAndroidReleaseTag(`v${androidVersion}`, gradle), androidVersion);
 });
 
 test('release tag validator rejects a tag whose version differs from Android versionName', () => {
-  assert.throws(() => validateAndroidReleaseTag('v1.67.2', gradle), /does not match Android versionName 1\.67\.1/);
+  const tag = 'v' + androidVersion.replace(/\.(\d+)$/, (_, patch) => `.${Number(patch) + 1}`);
+  assert.throws(() => validateAndroidReleaseTag(tag, gradle), (error) => error.message === `Tag ${tag} does not match Android versionName ${androidVersion}.`);
 });
 
 test('release tag validator rejects non-canonical and malformed tags', () => {
@@ -37,11 +40,13 @@ test('Gradle version parser rejects non-canonical app versions', () => {
 });
 
 test('prepared Hub, npm and Android versions are aligned and Android versionCode advances', () => {
-  assert.equal(packageManifest.version, '1.67.1');
-  assert.equal(packageLock.version, '1.67.1');
-  assert.equal(packageLock.packages[''].version, '1.67.1');
-  assert.equal(HUB_VERSION, '1.67.1');
-  assert.match(gradle, /^\s*versionCode\s*=\s*86\s*$/m);
+  assert.equal(packageManifest.version, androidVersion);
+  assert.equal(packageLock.version, androidVersion);
+  assert.equal(packageLock.packages[''].version, androidVersion);
+  assert.equal(HUB_VERSION, androidVersion);
+  const codes = [...gradle.matchAll(/^\s*versionCode\s*=\s*(\d+)\s*$/gm)];
+  assert.equal(codes.length, 1);
+  assert.ok(Number(codes[0][1]) >= 86, 'versionCode must not regress below current baseline');
 });
 
 test('tag intake workflow is read-only and does not receive secrets', () => {
