@@ -27,3 +27,12 @@ export async function checkExternalMcpProviders({env=process.env,approvedAddress
   finally {clearTimeout(timer);}
  }));
 }
+
+export function readApprovedMcpAddresses(env=process.env){
+ const result=Object.create(null);
+ for(const id of ['deepwiki','github','context7']){
+  const value=env['VF_MCP_'+id.toUpperCase()+'_APPROVED_IPS'];
+  if(typeof value==='string'&&value.trim()) result[id]=value.split(',').map(x=>x.trim()).filter(Boolean);
+ }
+ return result;
+}
