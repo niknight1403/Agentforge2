@@ -6,21 +6,31 @@
       "url": "https://mcp.deepwiki.com/mcp",
       "auth": "none",
       "cost": "unverified",
-      "status": "pending"
+      "status": "pending",
+      "envRefs": []
     },
     {
       "id": "github",
       "url": "https://api.githubcopilot.com/mcp/",
       "auth": "bearer",
       "cost": "unverified",
-      "status": "pending"
+      "status": "pending",
+      "envRefs": [
+        "GITHUB_MCP_TOKEN",
+        "GITHUB_TOKEN",
+        "GH_TOKEN"
+      ]
     },
     {
       "id": "context7",
       "url": "https://mcp.context7.com/mcp",
       "auth": "bearer",
       "cost": "unverified",
-      "status": "pending"
+      "status": "pending",
+      "envRefs": [
+        "CONTEXT7_API_KEY",
+        "CONTEXT7_TOKEN"
+      ]
     }
   ]
 }
