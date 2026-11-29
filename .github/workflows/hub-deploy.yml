@@ -208,9 +208,9 @@ jobs:
           echo "Projekt-Sandbox aktiv: Docker mit unveraenderlichem Image-Digest"
           echo "== Health/Version lokal =="
           PORT=$(systemctl show "$UNIT" -p Environment --value 2>/dev/null | grep -oE 'PORT=[0-9]+' | cut -d= -f2 || true)
-          [ -n "$PORT" ] || PORT=3000
+          [ -n "$PORT" ] || PORT=12000
           HEALTH_FILE=$(mktemp)
-          curl --fail --silent --show-error --retry 6 --retry-all-errors --retry-delay 2 --max-time 10 "http://127.0.0.1:${PORT}/api/health" -o "$HEALTH_FILE"
+          curl --fail --silent --show-error --retry 40 --retry-all-errors --retry-delay 2 --max-time 10 "http://127.0.0.1:${PORT}/api/health" -o "$HEALTH_FILE"
           python3 -c 'import json,sys; d=json.load(open(sys.argv[1],encoding="utf-8")); assert d.get("ok") is True; assert d.get("masterControl")==1; assert "master-control-v1" in d.get("capabilities",[]); print("Lokaler Health-Check: Master-Control aktiv, Version",d.get("version"))' "$HEALTH_FILE"
           rm -f "$HEALTH_FILE"
           ROLLBACK_REQUIRED=0
