@@ -1,0 +1,29 @@
+name: Villa Lifecycle E2E
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  villa-lifecycle-e2e:
+    name: Plan, verify, and simulated publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Run Villa lifecycle E2E tests
+        run: node --test --test-concurrency=1 server/tests/villa-lifecycle-e2e.test.mjs
