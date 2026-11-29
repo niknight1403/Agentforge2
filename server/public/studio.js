@@ -14,6 +14,28 @@ function render(){
  el('#studioDesigns').innerHTML=d?d.variants.map((v,i)=>`<article class="studio-design"><div class="studio-mock" style="--mock-bg:${v.palette.background};--mock-surface:${v.palette.surface};--mock-text:${v.palette.text};--mock-accent:${v.palette.accent}"><small>DESIGNENTWURF · ${safe(v.name)}</small><h3>${safe(v.layout[0])}</h3><div>${v.layout.slice(1).map(x=>`<p>${safe(x)}</p>`).join('')}</div><span class="studio-mock-action">${safe(v.flow[0])}</span></div><h3>${safe(v.name)}</h3><p>${safe(v.reason)}</p><ul>${v.acceptance.map(a=>`<li>${safe(a)}</li>`).join('')}</ul><button class="primary" data-design="${i}" ${d.selected===i?'disabled':''}>${d.selected===i?'Als Vorgabe gespeichert':'Diese Richtung wählen'}</button></article>`).join(''):'<p>Fordere zwei Designrichtungen für deine konkrete Idee an. Sie werden als Entwürfe gezeigt und erst nach deiner Wahl als Vorgabe gespeichert.</p>';
  el('#studioDesigns').querySelectorAll('[data-design]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{const out=await api(`/api/studio/villas/${villaId}/design-selection`,{method:'POST',body:{designId:d.id,index:Number(b.dataset.design)}});if(out.error)throw Error(out.error);msg(out.note);await refresh();}catch(e){msg(e.message,true);b.disabled=false;}});
 }
+const taskStatus = { PENDING:'Wartet', READY:'Bereit', RUNNING:'In Arbeit', REVIEW:'In Prüfung', DONE:'Erledigt', FAILED:'Fehlgeschlagen', BLOCKED:'Blockiert' };
+function renderWorkflow(detail){
+ const tasks=Array.isArray(detail.tasks)?detail.tasks:[];
+ const counts=detail.taskCounts||{};
+ const names=[['running','In Arbeit'],['pending','Wartend'],['ready','Bereit'],['review','In Prüfung'],['done','Erledigt'],['failed','Fehler'],['blocked','Blockiert']];
+ const summary=names.filter(([key])=>Number(counts[key])>0).map(([key,label])=>`${label}: ${Number(counts[key])}`).join(' · ');
+ el('#studioWorkflowSummary').textContent=summary||'Noch keine Aufgaben für dieses Projekt vorhanden.';
+ const priority={RUNNING:0,FAILED:1,BLOCKED:2,READY:3,PENDING:4,REVIEW:5,DONE:6};
+ const ordered=[...tasks].sort((a,b)=>(priority[a.status]??7)-(priority[b.status]??7)||Number(a.priority??5)-Number(b.priority??5)||Number(a.id)-Number(b.id)).slice(0,30);
+ el('#studioWorkflowTasks').innerHTML=ordered.map(t=>`<article class="studio-workflow-task"><div><strong>${safe(t.title)}</strong><span class="studio-workflow-status">${safe(taskStatus[t.status]||t.status)}</span></div>${t.result&&['FAILED','BLOCKED'].includes(t.status)?`<p>${safe(String(t.result).slice(0,300))}</p>`:''}${['FAILED','BLOCKED'].includes(t.status)?`<button type="button" class="studio-workflow-retry" data-task="${Number(t.id)}">Erneut einplanen</button>`:''}</article>`).join('')+(tasks.length>30?'<p class="hint">Die ersten 30 priorisierten Aufgaben werden angezeigt.</p>':'');
+ el('#studioWorkflowTasks').querySelectorAll('[data-task]').forEach(b=>b.onclick=async()=>{
+  const id=villaId,task=Number(b.dataset.task);if(!id||!Number.isSafeInteger(task)||task<1)return;
+  b.disabled=true;
+  try{const result=await api(`/api/villas/${id}/tasks/${task}/retry`,{method:'POST',body:{}});if(result.error)throw Error(result.error);msg('Aufgabe erneut eingeplant.');await refreshWorkflow(id);}
+  catch(e){msg(e.message||String(e),true);b.disabled=false;}
+ });
+}
+async function refreshWorkflow(id=villaId){
+ if(!id)return;
+ try{const detail=await api(`/api/villas/${id}`);if(detail.error)throw Error(detail.error);if(villaId===id)renderWorkflow(detail);}
+ catch(e){if(villaId===id){el('#studioWorkflowSummary').textContent='Workflow konnte nicht geladen werden: '+(e.message||String(e));el('#studioWorkflowTasks').textContent='';}}
+}
 async function ensurePreviewSession(){
  // Eine gespeicherte Sitzung wird ungueltig, sobald der Hub neu startet oder die
  // zehn Minuten ablaufen. Ohne Pruefung blieb die Live-Ansicht dann leer, weil der
@@ -32,7 +54,7 @@ async function ensurePreviewSession(){
 async function refresh(){
  if(!villaId||loading)return;loading=true;
  try{
-  const out=await api(`/api/studio/villas/${villaId}`);if(out.error)throw Error(out.error);state=out;render();
+  const id=villaId;const out=await api(`/api/studio/villas/${id}`);if(out.error)throw Error(out.error);if(villaId!==id)return;state=out;render();await refreshWorkflow(id);
   if(out.preview.type!=='web'){el('#studioPreviewHint').textContent=out.preview.hint;el('#studioPreview').hidden=true;return;}
   el('#studioPreviewHint').textContent='UI-Vorschau des erzeugten Web-Builds. Der Abnahmestatus oben bewertet zusätzlich Build, Tests und Nutzerfluss. Vorschau-Verbindungen zur Hub-Verwaltung sind isoliert.';
   await ensurePreviewSession();
@@ -47,11 +69,12 @@ function bindPreviewFrame(){
  frame.addEventListener('error',()=>{if(!villaId)return;session=null;revision='';refresh();});
 }
 bindPreviewFrame();
-async function open(){if(!currentVilla?.villa?.id)return;villaId=currentVilla.villa.id;session=null;revision='';el('#studioDialog').showModal();await refresh();timer=setInterval(()=>{if(el('#studioLive').checked)refresh();},3000);}
+async function open(){if(!currentVilla?.villa?.id)return;villaId=currentVilla.villa.id;session=null;revision='';el('#studioWorkflowSummary').textContent='Workflow wird geladen …';el('#studioWorkflowTasks').textContent='';el('#studioDialog').showModal();await refresh();timer=setInterval(()=>{if(el('#studioLive').checked)refresh();},3000);}
 el('#studioOpenBtn').onclick=open;
 el('#studioCloseBtn').onclick=()=>el('#studioDialog').close();
 el('#studioDialog').addEventListener('close',()=>{clearInterval(timer);timer=null;el('#studioPreview').removeAttribute('src');villaId=null;session=null;});
 el('#studioRefresh').onclick=()=>{revision='';refresh();};
+el('#studioWorkflowRefresh').onclick=()=>refreshWorkflow();
 el('#studioLive').onchange=()=>{if(el('#studioLive').checked)refresh();};
 el('#studioGenerate').onclick=async()=>{
  const b=el('#studioGenerate');b.disabled=true;msg('Zwei passende Designrichtungen werden vom Modell ausgearbeitet …');

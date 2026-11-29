@@ -260,7 +260,11 @@
   <dialog id="studioDialog" class="studio-dialog" aria-labelledby="studioTitle">
     <header class="studio-heading"><div><p class="hint">DEEP AGENT · ENTWICKLUNGSSTUDIO</p><h2 id="studioTitle">Projekt</h2><p id="studioEvidence" role="status"></p></div><button id="studioCloseBtn" class="icon-button" aria-label="Entwicklungsstudio schließen">✕</button></header>
     <div class="studio-layout">
-      <section><h3>Was fehlt wirklich?</h3><ul id="studioBlockers"></ul><h3>Konkrete nächste Schritte</h3><div id="studioSteps"></div>
+      <section><section class="studio-workflow" aria-labelledby="studioWorkflowTitle">
+        <div class="section-head"><div><p class="hint">LIVE · PROJEKTAUFGABEN</p><h3 id="studioWorkflowTitle">Workflow</h3></div><button id="studioWorkflowRefresh" class="icon-button" type="button" aria-label="Workflow aktualisieren">↻</button></div>
+        <p id="studioWorkflowSummary" class="hint" role="status" aria-live="polite">Workflow wird geladen …</p>
+        <div id="studioWorkflowTasks" class="studio-workflow-tasks"></div>
+      </section><h3>Was fehlt wirklich?</h3><ul id="studioBlockers"></ul><h3>Konkrete nächste Schritte</h3><div id="studioSteps"></div>
         <div class="section-head"><h3>Design gemeinsam entscheiden</h3><button id="studioGenerate" class="primary">2 Designrichtungen vorschlagen</button></div><div id="studioDesigns" class="studio-design-grid"></div>
       </section>
       <section class="studio-live-panel"><div class="section-head"><h3>Live-Vorschau</h3><button id="studioRefresh" class="icon-button" aria-label="Vorschau aktualisieren">↻</button></div><label class="studio-live-toggle"><input id="studioLive" type="checkbox" checked> Live aktualisieren</label><p id="studioPreviewHint" class="hint"></p><iframe id="studioPreview" title="Isolierte Projektvorschau" sandbox="allow-scripts" referrerpolicy="no-referrer" hidden></iframe>

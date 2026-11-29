@@ -219,6 +219,7 @@ fun DeepChatScreen(state: UiState, viewModel: MainViewModel, onBack: () -> Unit,
     var showAttachMenu by remember { mutableStateOf(false) }
     var showRepoDialog by remember { mutableStateOf(false) }
     var showPreview by remember { mutableStateOf(false) }
+    var showWorkflow by remember(project.id) { mutableStateOf(false) }
     var repoUrl by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
     val context = LocalContext.current
@@ -276,6 +277,24 @@ fun DeepChatScreen(state: UiState, viewModel: MainViewModel, onBack: () -> Unit,
             }
             if (state.busy) CircularProgressIndicator(Modifier.size(20.dp), color = NeonCyan)
         }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            TextButton(onClick = { showWorkflow = false }, modifier = Modifier.weight(1f)) {
+                Text("Chat & Live", color = if (!showWorkflow) NeonCyan else TextMuted)
+            }
+            TextButton(onClick = { showWorkflow = true }, modifier = Modifier.weight(1f)) {
+                Text("Workflow", color = if (showWorkflow) NeonCyan else TextMuted)
+            }
+        }
+        if (showWorkflow) {
+            DeepWorkflowPanel(
+                completion = completion,
+                error = workspace?.optString("error").orEmpty(),
+                villaId = project.villaId,
+                busy = state.busy,
+                onDevelop = { viewModel.developDeepProject(projectId) },
+                onOpenVilla = { onOpenVilla(project.villaId) }
+            )
+        } else {
         Spacer(Modifier.height(8.dp))
 
         GlassCard(accent = NeonCyan, modifier = Modifier.fillMaxWidth()) {
@@ -546,6 +565,63 @@ fun DeepChatScreen(state: UiState, viewModel: MainViewModel, onBack: () -> Unit,
                 },
                 enabled = input.isNotBlank() && !state.busy
             ) { Icon(Icons.Filled.Send, "senden", tint = NeonCyan) }
+        }
+        }
+    }
+}
+
+@Composable
+private fun DeepWorkflowPanel(
+    completion: org.json.JSONObject?,
+    error: String,
+    villaId: Long,
+    busy: Boolean,
+    onDevelop: () -> Unit,
+    onOpenVilla: () -> Unit
+) {
+    Column(
+        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text("PROJEKT-WORKFLOW", color = TextMain, fontWeight = FontWeight.Bold)
+        if (error.isNotBlank()) {
+            Text("Workflow-Status nicht erreichbar: $error", color = NeonPink)
+        } else if (completion == null) {
+            Text("Workflow-Status wird geladen …", color = TextMuted)
+        } else {
+            val stages = listOf(
+                "Produktprüfung" to completion.optBoolean("productGateReady"),
+                "Übergabeprüfung" to completion.optBoolean("handoverReady"),
+                "Villa verknüpft" to completion.optBoolean("villaLinked"),
+                "Live-Vorschau verfügbar" to completion.optBoolean("liveViewAvailable")
+            )
+            stages.forEachIndexed { index, (name, ready) ->
+                GlassCard(accent = if (ready) NeonCyan else ElectricBlue, modifier = Modifier.fillMaxWidth()) {
+                    Row(Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("${index + 1}. $name", color = TextMain, modifier = Modifier.weight(1f))
+                        Text(if (ready) "Erfüllt" else "Offen", color = if (ready) NeonCyan else TextMuted)
+                    }
+                }
+            }
+            val blockers = completion.optJSONArray("blockers")
+            if (blockers != null && blockers.length() > 0) {
+                Text("OFFENE PUNKTE", color = TextMain, fontWeight = FontWeight.Bold)
+                for (i in 0 until blockers.length()) {
+                    val item = blockers.optJSONObject(i) ?: continue
+                    Text("• ${item.optString("label")}", color = TextMain)
+                    val detail = item.optString("detail", "")
+                    if (detail.isNotBlank() && detail != "null") Text(detail, color = TextMuted, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            val actions = completion.optJSONArray("nextActions")
+            if (actions != null && actions.length() > 0) {
+                Text("NÄCHSTE SCHRITTE", color = TextMain, fontWeight = FontWeight.Bold)
+                for (i in 0 until actions.length()) Text("• ${actions.optString(i)}", color = TextMuted, style = MaterialTheme.typography.bodySmall)
+            }
+            TextButton(onClick = onDevelop, enabled = !busy) {
+                Text(if (villaId > 0) "Entwicklung fortsetzen" else "Entwicklung starten", color = NeonCyan)
+            }
+            if (villaId > 0) TextButton(onClick = onOpenVilla) { Text("Villa #$villaId öffnen", color = NeonCyan) }
         }
     }
 }
