@@ -27,3 +27,18 @@ test('credential fallback is ordered and never exposes credential values',()=>{
  assert.ok(status.every(p=>p.status==='disabled'));
  assert.ok(!JSON.stringify(status).includes('fixture-value'));
 });
+
+import {checkExternalMcpProviders} from '../mcp-external-provider-status.mjs';
+test('provider checks isolate failures and skip missing credentials',async()=>{
+ const calls=[];
+ const result=await checkExternalMcpProviders({env:{CONTEXT7_TOKEN:'fixture'},approvedAddresses:{deepwiki:['192.0.2.1'],context7:['192.0.2.2']},resolveAddresses:async host=>[host==='mcp.deepwiki.com'?'192.0.2.1':'192.0.2.2'],probe:async ({providerId})=>{calls.push(providerId);if(providerId==='deepwiki')throw new Error('fixture');return {status:'verified_discovery'};}});
+ assert.equal(result.find(p=>p.id==='deepwiki').reason,'probe_failed');
+ assert.equal(result.find(p=>p.id==='github').reason,'missing_token');
+ assert.equal(result.find(p=>p.id==='context7').reason,'pending_cost_and_tool_approval');
+ assert.deepEqual(calls.sort(),['context7','deepwiki']);
+ assert.ok(result.every(p=>p.status==='disabled'));
+});
+test('missing address approval prevents network discovery',async()=>{
+ const result=await checkExternalMcpProviders({env:{},resolveAddresses:()=>assert.fail('unexpected DNS'),probe:()=>assert.fail('unexpected probe')});
+ assert.equal(result.find(p=>p.id==='deepwiki').reason,'missing_address_approval');
+});
