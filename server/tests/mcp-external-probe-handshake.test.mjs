@@ -6,12 +6,13 @@ test('handshake propagates negotiated metadata',async()=>{
  const calls=[];
  const result=await probeExternalMcp({},async req=>{
   calls.push(req);
+  if(req.closeSession) return {status:'received'};
   if(req.payload.method==='initialize') return {...reply(1,{protocolVersion:'2025-03-26',capabilities:{tools:{}}}),sessionId:'fixture-session'};
   if(req.payload.method==='notifications/initialized') return {status:'received'};
   return reply(2,{tools:[{name:'read'}]});
  });
  assert.deepEqual(result,{status:'verified_discovery',toolCount:1,protocolVersion:'2025-03-26'});
- assert.deepEqual(calls.map(c=>c.payload.method),['initialize','notifications/initialized','tools/list']);
+ assert.deepEqual(calls.map(c=>c.closeSession?'cleanup':c.payload.method),['initialize','notifications/initialized','tools/list','cleanup']);
  assert.equal(calls[2].sessionId,'fixture-session');
  assert.equal(calls[2].protocolVersion,'2025-03-26');
 });
