@@ -1,3 +1,4 @@
+import {listExternalMcpProviderStatus} from './mcp-external-provider-status.mjs';
 import {
   registerMcpServer,
   listMcpServers,
@@ -43,4 +44,5 @@ export const mcpRuntimeSupervisor = createMcpRuntimeSupervisor({
 export const handleMcpAdminRequest = createMcpAdminApi({
   registry,
   supervisor: mcpRuntimeSupervisor,
+  externalProviderStatus: listExternalMcpProviderStatus,
 });
