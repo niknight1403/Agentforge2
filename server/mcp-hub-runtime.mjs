@@ -1,4 +1,4 @@
-import {listExternalMcpProviderStatus} from './mcp-external-provider-status.mjs';
+import {listExternalMcpProviderStatus,checkExternalMcpProviders,readApprovedMcpAddresses} from './mcp-external-provider-status.mjs';
 import {
   registerMcpServer,
   listMcpServers,
@@ -45,4 +45,5 @@ export const handleMcpAdminRequest = createMcpAdminApi({
   registry,
   supervisor: mcpRuntimeSupervisor,
   externalProviderStatus: listExternalMcpProviderStatus,
+  externalProviderProbe: () => checkExternalMcpProviders({approvedAddresses:readApprovedMcpAddresses()}),
 });
