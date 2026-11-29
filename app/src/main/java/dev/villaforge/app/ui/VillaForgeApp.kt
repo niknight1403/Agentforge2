@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -132,7 +134,24 @@ fun VillaForgeApp(viewModel: MainViewModel) {
             )
         },
         bottomBar = {
-            if (topLevelScreens.contains(screen)) {
+            if (!state.needsLogin && topLevelScreens.contains(screen)) {
+                Column {
+                    val (label, destination) = when (screen) {
+                        Screen.LIST -> "Neue Villa erstellen" to Screen.CREATE
+                        Screen.MASTER -> "DeepAgent öffnen" to Screen.DEEP
+                        Screen.CAPABILITIES -> "Systemdiagnose" to Screen.DIAGNOSTICS
+                        Screen.DIAGNOSTICS -> "Einstellungen" to Screen.SETTINGS
+                        Screen.SETTINGS -> "Werkzeuge öffnen" to Screen.CAPABILITIES
+                        Screen.FILES -> "Villen öffnen" to Screen.LIST
+                        else -> "DeepAgent beauftragen" to Screen.MASTER
+                    }
+                    Button(onClick = { viewModel.closeDetail(); screen = destination },
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).heightIn(min = 52.dp),
+                        shape = RoundedCornerShape(50)) {
+                        Icon(Icons.Filled.AutoAwesome, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(label)
+                    }
                 NavigationBar(containerColor = Color.Transparent, tonalElevation = 0.dp) {
                     NavigationBarItem(selected = screen == Screen.DASHBOARD, onClick = { viewModel.closeDetail(); screen = Screen.DASHBOARD },
                         icon = { Icon(Icons.Filled.Dashboard, contentDescription = "Übersicht", tint = if (screen == Screen.DASHBOARD) NeonCyan else TextMuted) },
@@ -150,17 +169,9 @@ fun VillaForgeApp(viewModel: MainViewModel) {
                         icon = { Icon(Icons.Filled.Folder, contentDescription = "Dateien", tint = if (screen == Screen.FILES) NeonCyan else TextMuted) },
                         label = { Text("Dateien") })
                 }
-            }
-        },
-        floatingActionButton = {
-            if (screen == Screen.LIST) {
-                Button(onClick = { screen = Screen.CREATE }, shape = RoundedCornerShape(16.dp)) {
-                    Icon(Icons.Filled.Add, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Neue Villa")
                 }
             }
-        }
+        },
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
             if (state.needsLogin) {

@@ -24,27 +24,27 @@ import androidx.compose.ui.unit.sp
  * - Overline-Stil fuer Sektions-Labels mit Letter-Spacing.
  * - statusColor(): semantische Statusfarben als zentrale Wahrheit.
  */
-val Violet = Color(0xFFB69AF7)
-val Aqua = Color(0xFFFFA49B)
-val Ink = Color(0xFF100C24)
-val Surface1 = Color(0xFF1C1730)
-val Surface2 = Color(0xFF27203E)
-val Surface3 = Color(0xFF352A4C)
-val TextMain = Color(0xFFF3F0FF)
-val TextMuted = Color(0xFFBDB5D2)
+val Violet = Color(0xFFB5C9FF)
+val Aqua = Color(0xFF91E7D1)
+val Ink = Color(0xFF101326)
+val Surface1 = Color(0xFF222C49)
+val Surface2 = Color(0xFF1B223A)
+val Surface3 = Color(0xFF303C60)
+val TextMain = Color(0xFFF0F3FF)
+val TextMuted = Color(0xFFB7C1DB)
 val Warn = Color(0xFFFFC36D)
 val Danger = Color(0xFFFF8290)
 val Success = Color(0xFF70D6A5)
-val Border = Color(0xFF514363)
+val Border = Color(0xFF3A4664)
 
 /** Marken-Verlauf fuer Header und Highlights. */
 val BrandGradient = Brush.linearGradient(listOf(Violet, Aqua))
 
 /* Cyber-Neon-Palette (v1.31.0, Control-Center-Design): leuchtende Akzente
  * auf tiefem Nachtblau, Glas-Karten mit duennem Neon-Rand. */
-val NeonCyan = Color(0xFFFFA49B)
-val NeonPink = Color(0xFFB69AF7)
-val ElectricBlue = Color(0xFFCAB9F0)
+val NeonCyan = Color(0xFF91E7D1)
+val NeonPink = Color(0xFFB5C9FF)
+val ElectricBlue = Color(0xFF8587F5)
 val Glass = Color(0x1AFFFFFF)          // halbtransparentes Weiss fuer Glas-Flaechen
 val NeonGradient = Brush.linearGradient(listOf(NeonCyan, NeonPink))
 val CyanBlueGradient = Brush.linearGradient(listOf(NeonCyan, ElectricBlue))
@@ -58,7 +58,7 @@ val CyanBlueGradient = Brush.linearGradient(listOf(NeonCyan, ElectricBlue))
 val Gold = Color(0xFFD7BD86)
 val GoldBright = Color(0xFFF0E0B8)
 val GoldGradient = Brush.linearGradient(listOf(Color(0xFFF0E0B8), Color(0xFFD7BD86), Color(0xFFAA8755)))
-val PremiumInk = Color(0xFF100C24)
+val PremiumInk = Color(0xFF101326)
 
 /** Semantische Statusfarbe: zentrale Abbildung Villen-/Aufgaben-/Agentenzustaende. */
 fun statusColor(status: String): Color = when {
@@ -122,7 +122,7 @@ fun VillaForgeTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = scheme,
         typography = typography,
-        shapes = Shapes(small = RoundedCornerShape(12.dp), medium = RoundedCornerShape(20.dp), large = RoundedCornerShape(24.dp)),
+        shapes = Shapes(small = RoundedCornerShape(12.dp), medium = RoundedCornerShape(20.dp), large = RoundedCornerShape(28.dp)),
         content = content
     )
 }

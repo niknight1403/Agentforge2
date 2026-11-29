@@ -101,6 +101,7 @@ async function loadAdminMetrics() {
 
 /* ---------- Navigation (Bottom-Tabs) ---------- */
 function selectView(name) {
+  updateOrbitPill(name);
   document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + name));
   document.querySelectorAll('.bottomnav .nav-item[data-view]').forEach(n => n.classList.toggle('active', n.dataset.view === name));
   window.scrollTo({ top: 0 });
@@ -576,7 +577,7 @@ async function addControlSkill() {
   if (result.error) { toast(result.error); return; }
   ['skillId','skillTitle','skillInstructions'].forEach(id => { $('#'+id).value = ''; }); toast('Skill gespeichert'); loadControlCatalog();
 }
-const themes = { orbital: { bg:'#090F19', card:'#151F2B', 'card-solid':'#172331', cyan:'#36D9ED', purple:'#A879E9', pink:'#D18BED', green:'#72E4C2', blue:'#478AE8' }, aurora: { bg:'#100C24', card:'rgba(28,23,48,.92)', 'card-solid':'#1C1730', cyan:'#FFA49B', purple:'#B69AF7', pink:'#FF8FAD', green:'#7DE8C4', blue:'#B6B8FF' }, nebula: { bg:'#0C0916', card:'rgba(27,20,42,.82)', 'card-solid':'#1B142A', cyan:'#A78BFA', purple:'#C084FC', pink:'#F472B6', green:'#86EFAC', blue:'#60A5FA' }, slate: { bg:'#0B1114', card:'rgba(19,31,34,.84)', 'card-solid':'#131F22', cyan:'#5EEAD4', purple:'#2DD4BF', pink:'#A7F3D0', green:'#86EFAC', blue:'#67E8F9' } };
+const themes = { orbital: { bg:'#101326', card:'#222C49', 'card-solid':'#222C49', cyan:'#B5C9FF', purple:'#8587F5', pink:'#D18BED', green:'#91E7D1', blue:'#478AE8' }, aurora: { bg:'#100C24', card:'rgba(28,23,48,.92)', 'card-solid':'#1C1730', cyan:'#FFA49B', purple:'#B69AF7', pink:'#FF8FAD', green:'#7DE8C4', blue:'#B6B8FF' }, nebula: { bg:'#0C0916', card:'rgba(27,20,42,.82)', 'card-solid':'#1B142A', cyan:'#A78BFA', purple:'#C084FC', pink:'#F472B6', green:'#86EFAC', blue:'#60A5FA' }, slate: { bg:'#0B1114', card:'rgba(19,31,34,.84)', 'card-solid':'#131F22', cyan:'#5EEAD4', purple:'#2DD4BF', pink:'#A7F3D0', green:'#86EFAC', blue:'#67E8F9' } };
 function applyTheme(name) {
   const key = themes[name] ? name : 'orbital'; const t = themes[key];
   const root = document.documentElement; root.dataset.theme = key;
@@ -735,3 +736,20 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#detai
 
 function boot() { checkSession().then(loadAdminMetrics); checkHealth(); loadOpenHandsCanvas(); loadVillas(); loadRoutes(); loadSecrets(); loadPacks(); loadControlCatalog(); connectEvents(); }
 boot(); setInterval(checkHealth, 20000); setInterval(loadAdminMetrics,15000);
+
+
+// Delegate to existing controls, preserving authentication and project handlers.
+function updateOrbitPill(view) {
+  const pill = document.getElementById('orbitDynamicPill');
+  const label = document.getElementById('orbitDynamicLabel');
+  if (!pill || !label) return;
+  const actions = {home:['DeepAgent beauftragen','masterOpenBtn'],chat:['Neue Villa erstellen','newVillaBtn'],agents:['Master-Agent öffnen','masterOpenBtn'],konto:['KI-Routen ansehen','runtimeRoutes']};
+  const action = actions[view] || actions.home;
+  label.textContent = action[0];
+  pill.dataset.target = action[1];
+}
+const orbitPill = document.getElementById('orbitDynamicPill');
+if (orbitPill) {
+  updateOrbitPill(document.querySelector('.bottomnav .nav-item.active')?.dataset.view || 'home');
+  orbitPill.addEventListener('click', () => document.getElementById(orbitPill.dataset.target)?.click());
+}

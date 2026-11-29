@@ -25,3 +25,18 @@ test('Historical route successes do not override a cooldown or open circuit',()=
  assert.equal(globalThis.VFRuntimeUI.routePresentation(route,{configured:false},1000).label,'Zugang fehlt');
  assert.equal(globalThis.VFRuntimeUI.routePresentation(route,{configured:true,eligible:true,status:'ERROR'},1000).label,'Freigegeben · ungeprüft');
 });
+
+
+test('Orbit Flow contextual actions retain existing DOM targets', async () => {
+ const {readFile}=await import('node:fs/promises');
+ const html=await readFile(new URL('../public/index.html',import.meta.url),'utf8');
+ const js=await readFile(new URL('../public/app.js',import.meta.url),'utf8');
+ const css=await readFile(new URL('../public/orbit-command.css',import.meta.url),'utf8');
+ for(const id of ['orbitDynamicPill','orbitDynamicLabel','masterOpenBtn','newVillaBtn','runtimeRoutes']) {
+  assert.equal(html.split('id="'+id+'"').length,2, id+' must exist exactly once');
+ }
+ assert.match(js,/updateOrbitPill\(name\)/);
+ assert.match(js,/getElementById\(orbitPill\.dataset\.target\)\?\.click\(\)/);
+ assert.match(css,/min-height:52px/);
+ assert.match(css,/bottom:calc\(var\(--nav-h\) \+ 10px\)/);
+});

@@ -39,3 +39,28 @@
 @media (max-width:380px) { :root[data-theme="orbital"] .aurora-project-art { width:68px; height:58px; } :root[data-theme="orbital"] .hero-project-head h2 { font-size:21px; } }
 @media (max-width:699px) { :root[data-theme="orbital"] .orbit-scene { height:124px; max-height:none; aspect-ratio:auto; } :root[data-theme="orbital"] .dashboard-intro { display:none; } }
 @media (prefers-reduced-motion:reduce) { :root[data-theme="orbital"] *, :root[data-theme="orbital"] *::before, :root[data-theme="orbital"] *::after { animation:none!important; transition:none!important; scroll-behavior:auto!important; } }
+
+/* Orbit Flow: adaptive spatial surface, existing application controls remain intact. */
+:root[data-theme="orbital"] { --bg:#101326; --card:#222c49; --card-solid:#222c49; --text:#f0f3ff; --muted:#b7c1db; --cyan:#b5c9ff; --purple:#8587f5; --green:#91e7d1; --border:#3a4664; }
+:root[data-theme="orbital"] body { background:#101326; }
+:root[data-theme="orbital"] .aurora { background:linear-gradient(180deg,#222c49,#101326 480px); }
+:root[data-theme="orbital"] .topbar { background:#101326; }
+:root[data-theme="orbital"] .aurora-project { background:radial-gradient(ellipse at 50% 0%,#3b4678,#222c49 75%); border-radius:28px; }
+:root[data-theme="orbital"] .card { border-radius:24px; }
+:root[data-theme="orbital"] .hero-project-idea { font-size:15px; }
+:root[data-theme="orbital"] .bottomnav { background:#1b223a; }
+@media(max-width:699px) {
+ :root[data-theme="orbital"] .orbit-scene { display:none; }
+ :root[data-theme="orbital"] .bottomnav { border-radius:28px 28px 0 0; }
+ :root[data-theme="orbital"] .nav-item { min-height:48px; }
+ :root[data-theme="orbital"] .active-actions button { border-radius:999px; }
+ :root[data-theme="orbital"] .topbar-actions button { min-width:44px; min-height:44px; }
+ :root[data-theme="orbital"] .view { overflow-wrap:anywhere; }
+}
+
+.orbit-dynamic-pill { display:none; }
+@media(max-width:699px) {
+ :root[data-theme="orbital"] .orbit-dynamic-pill { display:flex; position:fixed; z-index:20; bottom:calc(var(--nav-h) + 10px); left:50%; transform:translateX(-50%); width:min(400px,calc(100% - 32px)); min-height:52px; align-items:center; justify-content:center; gap:10px; padding:10px 18px; border:1px solid #d0dcff; border-radius:999px; background:#b5c9ff; color:#17223c; font-size:15px; font-weight:700; box-shadow:0 6px 20px #0005; }
+ :root[data-theme="orbital"] .spacer { height:calc(var(--nav-h) + 90px); }
+ :root[data-theme="orbital"] .orbit-dynamic-pill:active { background:#91e7d1; }
+}
