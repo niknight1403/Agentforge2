@@ -1,19 +1,34 @@
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
-const catalog = JSON.parse(readFileSync(new URL('../../catalog/mcp-providers.json', import.meta.url), 'utf8'));
-assert.equal(catalog.version, 1);
-assert.ok(Array.isArray(catalog.providers) && catalog.providers.length);
-const ids = new Set();
-for (const p of catalog.providers) {
-  assert.match(p.id, /^[a-z][a-z0-9-]{1,63}$/);
-  assert.ok(!ids.has(p.id), 'duplicate provider');
-  ids.add(p.id);
-  const u = new URL(p.url);
-  assert.equal(u.protocol, 'https:');
-  assert.ok(!u.username && !u.password && !u.hash && !u.search && !u.port);
-  assert.ok(['mcp.deepwiki.com','api.githubcopilot.com','mcp.context7.com'].includes(u.hostname));
-  assert.ok(['none','bearer','oauth2'].includes(p.auth));
-  assert.equal(p.status, 'pending');
-  assert.equal(p.cost, 'unverified');
+import { pathToFileURL } from 'node:url';
+const expected = new Map([
+ ['deepwiki',['https://mcp.deepwiki.com/mcp','none',[]]],
+ ['github',['https://api.githubcopilot.com/mcp/','bearer',['GITHUB_MCP_TOKEN','GITHUB_TOKEN','GH_TOKEN']]],
+ ['context7',['https://mcp.context7.com/mcp','bearer',['CONTEXT7_API_KEY','CONTEXT7_TOKEN']]]
+]);
+export function validateCatalog(catalog) {
+ assert.equal(catalog.version,1);
+ assert.deepEqual(Object.keys(catalog).sort(),['providers','version']);
+ assert.ok(Array.isArray(catalog.providers));
+ assert.equal(catalog.providers.length,expected.size);
+ const ids=new Set(), urls=new Set();
+ for(const p of catalog.providers){
+  assert.deepEqual(Object.keys(p).sort(),['auth','cost','envRefs','id','status','url']);
+  assert.ok(expected.has(p.id)&&!ids.has(p.id),'invalid or duplicate provider');
+  const [url,auth,refs]=expected.get(p.id);
+  assert.equal(p.url,url,'endpoint not allowlisted');
+  assert.ok(!urls.has(p.url),'duplicate endpoint');
+  assert.equal(p.auth,auth);
+  assert.deepEqual(p.envRefs,refs);
+  assert.equal(p.status,'pending');
+  assert.equal(p.cost,'unverified');
+  ids.add(p.id);urls.add(p.url);
+ }
+ return catalog;
 }
-console.log('Validated '+ids.size+' pending MCP providers');
+export function loadCatalog(){
+ return validateCatalog(JSON.parse(readFileSync(new URL('../../catalog/mcp-providers.json',import.meta.url),'utf8')));
+}
+if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href){
+ console.log('Validated '+loadCatalog().providers.length+' pending MCP providers');
+}
