@@ -12,13 +12,21 @@ const intakeWorkflow = readFileSync(resolve(root, '.github/workflows/villaforge-
 const releaseWorkflow = readFileSync(resolve(root, '.github/workflows/build-apk.yml'), 'utf8');
 const packageManifest = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8'));
 const packageLock = JSON.parse(readFileSync(resolve(root, 'package-lock.json'), 'utf8'));
+const androidVersion = parseAndroidVersionName(gradle);
+const lastPublishedAndroidVersionCode = 85;
 
 test('release tag validator accepts the current Android version', () => {
-  assert.equal(validateAndroidReleaseTag('v1.67.0', gradle), '1.67.0');
+  const tag = `v${androidVersion}`;
+  assert.equal(validateAndroidReleaseTag(tag, gradle), androidVersion);
 });
 
 test('release tag validator rejects a tag whose version differs from Android versionName', () => {
-  assert.throws(() => validateAndroidReleaseTag('v1.67.1', gradle), /does not match Android versionName 1\.67\.0/);
+  const mismatchedVersion = androidVersion.replace(/\.(\d+)$/, (_, patch) => `.${Number(patch) + 1}`);
+  const tag = `v${mismatchedVersion}`;
+  assert.throws(
+    () => validateAndroidReleaseTag(tag, gradle),
+    (error) => error.message === `Tag ${tag} does not match Android versionName ${androidVersion}.`,
+  );
 });
 
 test('release tag validator rejects non-canonical and malformed tags', () => {
@@ -37,11 +45,13 @@ test('Gradle version parser rejects non-canonical app versions', () => {
 });
 
 test('prepared Hub, npm and Android versions are aligned and Android versionCode advances', () => {
-  assert.equal(packageManifest.version, '1.67.0');
-  assert.equal(packageLock.version, '1.67.0');
-  assert.equal(packageLock.packages[''].version, '1.67.0');
-  assert.equal(HUB_VERSION, '1.67.0');
-  assert.match(gradle, /^\s*versionCode\s*=\s*85\s*$/m);
+  assert.equal(packageManifest.version, androidVersion);
+  assert.equal(packageLock.version, androidVersion);
+  assert.equal(packageLock.packages[''].version, androidVersion);
+  assert.equal(HUB_VERSION, androidVersion);
+  const versionCodeMatch = gradle.match(/^\s*versionCode\s*=\s*(\d+)\s*$/m);
+  assert.ok(versionCodeMatch, 'expected one Android versionCode');
+  assert.ok(Number(versionCodeMatch[1]) > lastPublishedAndroidVersionCode);
 });
 
 test('tag intake workflow is read-only and does not receive secrets', () => {
