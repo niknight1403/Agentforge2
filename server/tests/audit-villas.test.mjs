@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {auditLiveVillas} from '../../scripts/audit-villas.mjs';
+import {auditLiveVillas,formatAuditFailure} from '../../scripts/audit-villas.mjs';
 
 function response(status, value) {
  return new Response(JSON.stringify(value), {status,headers:{'content-type':'application/json'}});
@@ -30,4 +30,12 @@ test('Villa audit preserves the failed stage and HTTP status without exposing re
  });
  assert.doesNotMatch(JSON.stringify(report),/PRIVATE_BACKEND_DETAIL_MUST_NOT_LEAK|not-a-real-password|test-session/);
  assert.ok(calls.includes('/api/villas/34/product'));
+});
+
+test('top-level audit failures expose only allowlisted stage and status', async () => {
+ await assert.rejects(auditLiveVillas({baseUrl:'https://hub.example',email:'admin@example.test',password:'fixture',fetchImpl:async()=>response(503,{message:'PRIVATE_DETAIL'})}), error => {
+  assert.equal(formatAuditFailure(error),'Audit blocked at authentication: HTTP 503.');
+  return true;
+ });
+ assert.doesNotMatch(formatAuditFailure(new Error('PRIVATE_DETAIL')), /PRIVATE_DETAIL/);
 });

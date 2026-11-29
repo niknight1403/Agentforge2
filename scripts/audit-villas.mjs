@@ -3,13 +3,25 @@ import {writeFileSync,mkdirSync} from 'node:fs';
 import {dirname,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {assessVillaConfiguration,aggregateProductBlockers} from '../server/villa-configuration.mjs';
+const auditStages = new Map([
+ ['/api/auth/login','authentication'], ['/api/health','health'],
+ ['/api/villas','Villa inventory'], ['/api/control/catalog','control catalog'],
+ ['/api/tools','tool inventory'], ['/api/llm/status','LLM status'], ['/api/mcp','capability audit']
+]);
+const auditFailures = new WeakMap();
+export function formatAuditFailure(error) {
+ const failure = error && typeof error === 'object' ? auditFailures.get(error) : undefined;
+ if (failure) return 'Audit blocked at '+failure.stage+': HTTP '+failure.status+'.';
+ const safe = ['Audit requires an HTTPS origin.','Audit credentials missing.','Audit login did not return a session.','Audit response too large.','Villa inventory invalid or exceeds bounded audit capacity.','Tool inventory invalid.','Invalid Villa ID.'];
+ return safe.includes(error?.message) ? error.message : 'Villa audit could not complete. No credentials or raw response were logged.';
+}
 export async function auditLiveVillas({baseUrl,email,password,fetchImpl=fetch}={}){
  const u=new URL(baseUrl);if(u.protocol!=='https:'||u.username||u.password||u.search||u.hash||u.pathname!=='/')throw Error('Audit requires an HTTPS origin.');
  if(!email||!password)throw Error('Audit credentials missing.');
  const overall=AbortSignal.timeout(300000);let token;
  async function request(path,body){
   const r=await fetchImpl(u.origin+path,{method:body?'POST':'GET',headers:{'content-type':'application/json',...(token?{authorization:'Bearer '+token}:{})},...(body?{body:JSON.stringify(body)}:{}),redirect:'error',signal:AbortSignal.any([overall,AbortSignal.timeout(15000)])});
-  if(!r.ok){const error=new Error('Audit endpoint failed.');error.status=r.status;throw error;}
+  if(!r.ok){const error=new Error('Audit endpoint failed.');error.status=r.status;const stage=auditStages.get(path);if(stage&&Number.isInteger(r.status)&&r.status>=100&&r.status<=599)auditFailures.set(error,{stage,status:r.status});throw error;}
   const text=await r.text();if(text.length>12*1024*1024)throw Error('Audit response too large.');return JSON.parse(text);
  }
  token=(await request('/api/auth/login',{email,password})).token;if(!token)throw Error('Audit login did not return a session.');
@@ -41,5 +53,5 @@ export async function auditLiveVillas({baseUrl,email,password,fetchImpl=fetch}={
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
  const path=resolve(process.env.VF_AUDIT_OUTPUT||'artifacts/villa-configuration/report.json');
  try{const report=await auditLiveVillas({baseUrl:process.env.VF_AUDIT_BASE_URL||'https://hub.cybersarah-ki.com',email:process.env.VF_ADMIN_EMAIL,password:process.env.VF_ADMIN_PASSWORD});mkdirSync(dirname(path),{recursive:true});writeFileSync(path,JSON.stringify(report,null,2)+'\n');console.log(JSON.stringify({source:report.source,summary:report.summary,complete:report.complete,productAcceptanceBlockers:report.productAcceptanceBlockers}));process.exitCode=report.complete&&!report.summary.blocked&&!report.summary.needsReview&&!report.source.testFixture?0:1;}
- catch{console.error('Villa audit could not complete. No credentials or raw response were logged.');process.exitCode=2;}
+ catch(error){console.error(formatAuditFailure(error));process.exitCode=2;}
 }
