@@ -86,7 +86,7 @@ jobs:
       - name: Install rootless Podman
         run: |
           sudo apt-get update
-          sudo apt-get install --yes podman
+          sudo apt-get install --yes podman uidmap slirp4netns fuse-overlayfs
           if ! grep -q "^$(id -un):" /etc/subuid; then
             echo "$(id -un):100000:65536" | sudo tee -a /etc/subuid
           fi
@@ -103,9 +103,27 @@ jobs:
             --tag localhost/agentforge-mcp-fixture:ci \
             server/tests/fixtures/mcp-podman-stdio
           digest="$(podman image inspect --format '{{.Digest}}' localhost/agentforge-mcp-fixture:ci)"
-          test -n "$digest"
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
           echo "MCP_PODMAN_INTEGRATION_IMAGE=localhost/agentforge-mcp-fixture@$digest" >> "$GITHUB_ENV"
       - name: Install locked dependencies
         run: npm ci --no-audit --no-fund
       - name: Exercise real rootless Podman MCP lifecycle
-        run: node --import ./server/tests/_env.mjs --test server/tests/mcp-podman-rootless.integration.test.mjs
+        env:
+          MCP_PODMAN_REQUIRE_REAL: "1"
+        run: |
+          set -o pipefail
+          test "$(id -u)" != 0
+          test "$(podman info --format '{{.Host.CgroupsVersion}}')" = v2
+          podman image exists "$MCP_PODMAN_INTEGRATION_IMAGE"
+          mkdir -p quality-evidence
+          node --import ./server/tests/_env.mjs --test --test-reporter=tap server/tests/mcp-podman-rootless.integration.test.mjs | tee quality-evidence/podman-live.tap
+          grep -qx '# pass 4' quality-evidence/podman-live.tap
+          grep -qx '# skipped 0' quality-evidence/podman-live.tap
+          grep -qx '# fail 0' quality-evidence/podman-live.tap
+      - name: Upload live evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: podman-live-evidence
+          path: quality-evidence/podman-live.tap
+          retention-days: 7
