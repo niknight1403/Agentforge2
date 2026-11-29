@@ -47,6 +47,42 @@ test('Rate-limited credentials do not open the circuit for another configured cr
  }finally{if(old===undefined)delete process.env.VF_LLM_FREE_ONLY;else process.env.VF_LLM_FREE_ONLY=old;}
 });
 
+test('Cerebras-shaped route: Bearer from secrets, /chat/completions, 429 failover to next route',async()=>{
+ // Local stub stands in for https://api.cerebras.ai/v1/chat/completions: the
+ // policy-validated baseUrl is joined with /chat/completions in llm.mjs, so
+ // the stub captures the exact URL path + Authorization header shape.
+ let cerebrasCalls=0,seen={};
+ const cerebras=await listen((req,res)=>{
+   let body='';req.on('data',c=>body+=c);req.on('end',()=>{
+     cerebrasCalls++;seen={url:req.url,auth:req.headers.authorization,body:JSON.parse(body||'{}')};
+     send(res,429,{error:'rate limited'});
+   });
+ });
+ let fallbackCalls=0,fallbackModel;
+ const fallback=await listen((req,res)=>{
+  if(req.url==='/v1/models')return send(res,200,{data:[{id:'installed-local-model'}]});
+  fallbackCalls++;fallbackModel=req.headers.authorization;
+  let body='';req.on('data',c=>body+=c);req.on('end',()=>{
+    const payload=JSON.parse(body||'{}');
+    send(res,200,{choices:[{message:{content:'Fallback after Cerebras 429'}}],model:payload.model||'installed-local-model',usage:{total_tokens:4}});
+  });
+ });
+ db.exec('DELETE FROM routes');
+ db.prepare('INSERT OR REPLACE INTO secrets(name,value,updated_at) VALUES (?,?,0)').run('CEREBRAS_API_KEY','fixture-cerebras-key');
+ const add=db.prepare('INSERT INTO routes(name,provider,base_url,model,key_env,priority,weight,status) VALUES (?,?,?,?,?,?,1,\'NEW\')');
+ add.run('Cerebras GPT-OSS 120B','cerebras',cerebras,'gpt-oss-120b','CEREBRAS_API_KEY',2);
+ add.run('Fallback local','ollama',fallback,'auto','',3);
+ const old=process.env.VF_LLM_FREE_ONLY;process.env.VF_LLM_FREE_ONLY='0';
+ try{
+  const out=await chat([{role:'user',content:'fixture'}],{strategy:'FALLBACK'});
+  assert.equal(out.content,'Fallback after Cerebras 429');
+  assert.equal(cerebrasCalls,1);assert.equal(fallbackCalls,1);
+  assert.equal(seen.url,'/v1/chat/completions');
+  assert.equal(seen.auth,'Bearer fixture-cerebras-key');
+  assert.equal(seen.body.model,'gpt-oss-120b');
+ }finally{if(old===undefined)delete process.env.VF_LLM_FREE_ONLY;else process.env.VF_LLM_FREE_ONLY=old;}
+});
+
 test('Local discovery and completion share a single provider deadline',async()=>{
  const endpoint=await listen((req,res)=>{
   req.resume();

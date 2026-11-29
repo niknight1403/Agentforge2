@@ -59,6 +59,21 @@ test('allows the canonical keyless Pollinations endpoint', () => {
   });
 });
 
+test('allows the canonical Cerebras endpoint and rejects hostile variants', () => {
+  assert.deepEqual(validateLlmRouteInput({
+    provider: 'cerebras', baseUrl: 'https://api.cerebras.ai/v1', keyEnv: 'CEREBRAS_API_KEY'
+  }), {
+    ok: true, provider: 'cerebras', baseUrl: 'https://api.cerebras.ai/v1', keyEnv: 'CEREBRAS_API_KEY'
+  });
+  for (const input of [
+    { provider: 'cerebras', baseUrl: 'http://api.cerebras.ai/v1', keyEnv: 'CEREBRAS_API_KEY' },
+    { provider: 'cerebras', baseUrl: 'https://api.cerebras.ai.evil.example/v1', keyEnv: 'CEREBRAS_API_KEY' },
+    { provider: 'cerebras', baseUrl: 'https://api.cerebras.ai/v1', keyEnv: 'GROQ_API_KEY' },
+    { provider: 'cerebras', baseUrl: 'https://api.cerebras.ai/openai/v1', keyEnv: 'CEREBRAS_API_KEY' },
+    { provider: 'cerebras', baseUrl: 'https://api.cerebras.ai:8443/v1', keyEnv: 'CEREBRAS_API_KEY' }
+  ]) assert.equal(validateLlmRouteInput(input).ok, false, JSON.stringify(input));
+});
+
 test('rejects inherited object properties as provider names', () => {
   for (const provider of ['constructor', '__proto__']) {
     assert.equal(validateLlmRouteInput({ provider, baseUrl: 'https://api.groq.com/openai/v1', keyEnv: 'GROQ_API_KEY' }).ok, false);
