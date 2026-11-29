@@ -84,7 +84,7 @@ export function createMcpAdminApi({ registry, supervisor, externalProviderStatus
         return response(200, { providers: (await externalProviderProbe()).map(({id,status,reason,discovery})=>({id,status,reason,discovery})) });
       }
       if (method === 'GET' && pathname === '/api/admin/mcp/providers' && typeof externalProviderStatus === 'function') {
-        return response(200, { providers: externalProviderStatus().map(({id,status,reason})=>({id,status,reason})) });
+        return response(200, { providers: externalProviderStatus().map(({id,status,reason,discovery})=>({id,status,reason,discovery})) });
       }
       if (method === 'GET' && pathname === '/api/admin/mcp/servers') {
         const servers = registry.listMcpServers({ limit: 500 });
