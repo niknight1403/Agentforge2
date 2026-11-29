@@ -107,9 +107,9 @@ export async function connectMcpPodmanServer({
     return Object.freeze({
       serverId: id,
       transport: 'podman-rootless',
-      async listTools() {
+      async listTools(params) {
         if (closed) throw fail('MCP_CLIENT_CLOSED', 'MCP Podman client is closed');
-        return client.listTools();
+        return client.listTools(params);
       },
       async callTool(params) {
         if (closed) throw fail('MCP_CLIENT_CLOSED', 'MCP Podman client is closed');

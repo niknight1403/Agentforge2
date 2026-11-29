@@ -4,7 +4,7 @@ import { isFreeRoute } from './llm-config.mjs';
 
 const OPENROUTER_MODELS_URL = 'https://openrouter.ai/api/v1/models';
 const MODEL_ID = /^[a-zA-Z0-9][a-zA-Z0-9._:/-]{1,159}$/;
-const MAX_MODELS_PER_SCAN = 500;
+const MAX_NEW_MODELS_PER_SCAN = 100;
 
 db.exec(`CREATE TABLE IF NOT EXISTS free_route_scans (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -68,18 +68,29 @@ export async function scanFreeRoutes({ fetchFn = fetch, clock = now } = {}) {
     const body = await response.json();
     if (!Array.isArray(body?.data)) throw new Error('Invalid OpenRouter model catalog');
     const models = body.data;
-    const freeModels = models.filter(freeOpenRouterModel).slice(0, MAX_MODELS_PER_SCAN);
+    // Compare against the complete catalog, even when limiting new routes per
+    // cycle. Otherwise routes beyond the limit are incorrectly marked stale.
+    const freeModels = [...new Map(models.filter(freeOpenRouterModel).map(model => [String(model.id).trim(), model])).values()];
     const before = new Set(db.prepare("SELECT model_id FROM free_route_discoveries WHERE provider='openrouter'").all().map((row) => row.model_id));
-    const addable = freeModels.slice(0, 100);
-    for (const model of addable) addRoute(model, timestamp);
-    const seen = new Set(addable.map((model) => String(model.id)));
-    db.prepare("UPDATE free_route_discoveries SET active=0 WHERE provider='openrouter'").run();
-    for (const id of seen) db.prepare("UPDATE free_route_discoveries SET active=1,last_seen=? WHERE model_id=? AND provider='openrouter'").run(timestamp, id);
-    db.prepare(`UPDATE routes SET enabled=0,status='STALE_FREE_CATALOG'
+    const known = freeModels.filter(model => before.has(String(model.id).trim()));
+    const newModels = freeModels.filter(model => !before.has(String(model.id).trim())).slice(0, MAX_NEW_MODELS_PER_SCAN);
+    db.exec('BEGIN');
+    try {
+      for (const model of [...known, ...newModels]) addRoute(model, timestamp);
+      const seen = new Set(freeModels.map(model => String(model.id).trim()));
+      for (const id of before) {
+        if (!seen.has(id)) db.prepare("UPDATE free_route_discoveries SET active=0 WHERE provider='openrouter' AND model_id=?").run(id);
+      }
+      db.prepare(`UPDATE routes SET enabled=0,status='STALE_FREE_CATALOG'
       WHERE provider='openrouter' AND model IN (
         SELECT model_id FROM free_route_discoveries WHERE provider='openrouter' AND active=0
       )`).run();
-    const discovered = addable.filter((model) => !before.has(String(model.id))).length;
+      db.exec('COMMIT');
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+    const discovered = newModels.length;
     db.prepare('INSERT INTO free_route_scans(scanned_at,provider,discovered,status,detail) VALUES(?,?,?,?,?)')
       .run(timestamp, 'openrouter', discovered, 'OK', `${freeModels.length} explicitly zero-priced free model(s) found`);
     return { ok: true, provider: 'openrouter', scannedAt: timestamp, catalogCount: models.length, freeCount: freeModels.length, discovered };

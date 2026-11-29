@@ -125,6 +125,19 @@ test('DeepAgent-Experte erhält einen produktionsorientierten Entwicklungsvertra
   assert.ok(project.id > 0);
 });
 
+test('lange DeepAgent-Chats zeigen die neuesten Nachrichten und übergeben aktuelle Anforderungen', async () => {
+  const project = await createDeepProject('Eine App mit langem Projektverlauf und aktuellen Anforderungen', { chatFn: reply });
+  const insert = db.prepare('INSERT INTO deep_messages (project_id, role, content, created_at) VALUES (?, ?, ?, ?)');
+  for (let i = 0; i < 205; i++) insert.run(project.id, 'user', `Anforderung ${i}`, Date.now());
+  const messages = deepProjectDetail(project.id).messages;
+  assert.equal(messages.length, 200);
+  assert.equal(messages.at(-1).content, 'Anforderung 204');
+  assert.equal(messages[0].content, 'Anforderung 5');
+  const handover = await prepareDeepProjectHandover(project.id);
+  assert.match(handover.idea, /Anforderung 204/);
+  assert.doesNotMatch(handover.idea, /Anforderung 5(?:\D|$)/);
+});
+
 test('Deep-Projekt lässt sich einzeln samt Dateien löschen, während andere Projekte erhalten bleiben', async () => {
   const first = await createDeepProject('Projekt zum Löschen mit Datei', { chatFn: reply });
   const second = await createDeepProject('Projekt das erhalten bleiben soll', { chatFn: reply });

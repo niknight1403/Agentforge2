@@ -17,6 +17,7 @@ import { mkdirSync, writeFileSync, readdirSync, statSync, existsSync, readFileSy
 import { execSync,execFileSync } from 'node:child_process';
 import { resolve, join, dirname } from 'node:path';
 import { isIP } from 'node:net';
+import { fetchPublicWebPage } from './public-web-fetch.mjs';
 import { projectSummary, searchProject, readProjectFile, runCommand, safePath } from './fs-tools.mjs';
 import { canUseTool, toolPackOf, packEnabled } from './packs.mjs';
 import { generateMedia, mediaCapabilities } from './media.mjs';
@@ -108,9 +109,11 @@ const TOOLS = {
         }
       } catch { /* naechste Stufe */ }
       /* Stufe 2: Direkt-Fetch mit Tag-Strip */
-      const res = await fetch(url, { signal: AbortSignal.timeout(20000), redirect: 'error', headers: { 'User-Agent': 'VillaForge/1.0' } });
-      if (!res.ok) return `HTTP ${res.status}: Quelle nicht verfuegbar.`;
-      const html = await res.text();
+      let res;
+      try { res = await fetchPublicWebPage(target); }
+      catch (error) { return `Webabruf fehlgeschlagen: ${error.message}`; }
+      if (res.status < 200 || res.status >= 300) return `HTTP ${res.status}: Quelle nicht verfuegbar.`;
+      const html = res.text;
       const text = html.replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
       return `HTTP ${res.status}\n${text.slice(0, 4000)}`;
     }

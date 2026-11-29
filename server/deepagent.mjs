@@ -353,7 +353,10 @@ export function listDeepProjects({ ownerUserId } = {}) {
 export function deepProjectDetail(id) {
   const project = db.prepare('SELECT p.id, p.title, p.idea, p.status, p.created_at, p.updated_at, COALESCE(v.villa_id,0) villa_id FROM deep_projects p LEFT JOIN deep_project_villas v ON v.project_id=p.id WHERE p.id = ?').get(Number(id));
   if (!project) return null;
-  const messages = db.prepare('SELECT id, role, content, attachments, created_at FROM deep_messages WHERE project_id = ? ORDER BY id ASC LIMIT 200').all(Number(id));
+  // Keep the most recent messages, but return them in conversation order.
+  // Otherwise long-running projects never show new messages after entry 200,
+  // and the Villa handover is built from stale requirements.
+  const messages = db.prepare('SELECT id, role, content, attachments, created_at FROM deep_messages WHERE project_id = ? ORDER BY id DESC LIMIT 200').all(Number(id)).reverse();
   return { project, messages };
 }
 

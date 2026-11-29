@@ -171,9 +171,9 @@ export async function connectMcpStdioServer({
     return Object.freeze({
       serverId,
       transport: 'stdio',
-      async listTools() {
+      async listTools(params) {
         if (closed) throw fail('MCP_CLIENT_CLOSED', 'MCP stdio client is closed');
-        return client.listTools();
+        return client.listTools(params);
       },
       async callTool(params) {
         if (closed) throw fail('MCP_CLIENT_CLOSED', 'MCP stdio client is closed');
