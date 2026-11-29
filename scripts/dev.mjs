@@ -1,4 +1,9 @@
 import {existsSync} from 'node:fs';
+import {loadEnvFile} from 'node:process';
+
+const envFile = new URL('../.env.development.local', import.meta.url);
+if (existsSync(envFile)) loadEnvFile(envFile);
+
 const args = process.argv.slice(2);
 const value = (name, fallback) => {
   const inline = args.find((arg) => arg.startsWith(`${name}=`));
