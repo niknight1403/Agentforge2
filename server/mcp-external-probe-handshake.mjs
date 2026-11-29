@@ -19,7 +19,8 @@ export async function probeExternalMcp(options,send=postMcpProbe){
  const result=parseProbeReply(initial,1);
  if(!['2025-03-26','2025-06-18','2025-11-25'].includes(result.protocolVersion)||!result.capabilities?.tools) throw new Error('Unsupported MCP capabilities');
  const metadata={sessionId:initial.sessionId,protocolVersion:result.protocolVersion};
- await call('notifications/initialized',undefined,undefined,metadata);
+ const notification=await call('notifications/initialized',undefined,undefined,metadata);
+ if(notification.status!=='received') throw new Error('MCP notification failed');
  const tools=parseProbeReply(await call('tools/list',2,{},metadata),2).tools;
  if(!Array.isArray(tools)||tools.length>500||tools.some(t=>typeof t?.name!=='string')) throw new Error('Invalid MCP tool list');
  return {status:'verified_discovery',toolCount:tools.length,protocolVersion:result.protocolVersion};
