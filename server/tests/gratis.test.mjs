@@ -114,14 +114,16 @@ test('Adaptive Routen: Fehler schrumpfen Gewicht, Erfolg waechst es', async () =
   db.prepare("INSERT INTO secrets (name, value, updated_at) VALUES ('AK1','k1',0)").run();
   db.prepare("INSERT INTO secrets (name, value, updated_at) VALUES ('AK2','k2',0)").run();
   // Route A: faellt. Route B: funktioniert. Beide Prioritaet 1.
-  db.prepare("INSERT INTO routes (name, provider, base_url, model, key_env, is_free, enabled, priority, weight, status, ok, fail, last_used) VALUES ('A','mock','https://a.invalid/v1','m','AK1',1,1,1,1,'NEW',0,0,0)").run();
-  db.prepare("INSERT INTO routes (name, provider, base_url, model, key_env, is_free, enabled, priority, weight, status, ok, fail, last_used) VALUES ('B','mock','https://b.invalid/v1','m','AK2',1,1,1,1,'NEW',0,0,0)").run();
+  // Use loopback HTTP fixtures so the endpoint policy treats them as
+  // self-hosted (mock providers are intentionally not allowlisted).
+  db.prepare("INSERT INTO routes (name, provider, base_url, model, key_env, is_free, enabled, priority, weight, status, ok, fail, last_used) VALUES ('A','mock','http://127.0.0.1:11434/v1','m','AK1',1,1,1,1,'NEW',0,0,0)").run();
+  db.prepare("INSERT INTO routes (name, provider, base_url, model, key_env, is_free, enabled, priority, weight, status, ok, fail, last_used) VALUES ('B','mock','http://127.0.0.1:11435/v1','m','AK2',1,1,1,1,'NEW',0,0,0)").run();
 
   const orig = globalThis.fetch;
   const order = [];
   globalThis.fetch = async (url) => {
     order.push(String(url));
-    if (String(url).startsWith('https://a.invalid')) return new Response('boom', { status: 500 });
+    if (String(url).startsWith('http://127.0.0.1:11434')) return new Response('boom', { status: 500 });
     return new Response(JSON.stringify({ choices: [{ message: { content: 'ok' } }] }), { status: 200 });
   };
   try {
@@ -136,7 +138,7 @@ test('Adaptive Routen: Fehler schrumpfen Gewicht, Erfolg waechst es', async () =
     // Zweiter Lauf: Score-Sortierung muss B vor A versuchen.
     order.length = 0;
     await chat([{ role: 'user', content: 'hi' }], { strategy: 'FALLBACK' });
-    assert.ok(order[0].startsWith('https://b.invalid'), `erster Versuch war ${order[0]}, sollte B sein`);
+    assert.ok(order[0].startsWith('http://127.0.0.1:11435'), `erster Versuch war ${order[0]}, sollte B sein`);
   } finally { globalThis.fetch = orig; }
 });
 
