@@ -971,6 +971,11 @@ const ROLE_BRIEF = {
   CRITIC: 'Du bist der Advocatus Diaboli: Risiken, Widersprueche, unvalidierte Annahmen und Single Points of Failure. Jeder Punkt: Schweregrad, Beleg (Datei/Bericht/Quelle) und Gegenmassnahme. Du bist direkt, nie destruktiv: dein Ziel ist, Aussetzer vor dem Launch zu finden.',
   INTEGRATOR: 'Du fuehrst Teilergebnisse zu einem Release-faehigen Ganzen: Vollstaendigkeitspruefung gegen alle Akzeptanzkriterien, Zusammenfuehren der Artefakte, Build und Tests via project_run, am Ende ein klarer Release-Stand mit offenen Restpunkten.',
   PROFI: 'Du bist der Profi fuer Projekt- und App-Entwicklung und fuer Medien: du baust das Produkt wirklich (project_patch/project_write, Build und Tests via project_run bis gruen) und du bearbeitest Bild, Video und Audio selbst mit media_info und media_edit (skalieren, zuschneiden, schneiden, gif, Einzelbilder, normalisieren, mischen, Stille entfernen). Alles laeuft lokal und kostenlos; Cloud-Rendering nur bei ausdruecklichem Auftrag ueber media_generate. Pruefe vor Medienarbeit mit media_info die echten Metadaten und danach die erzeugte Datei, statt Erfolg zu behaupten. Liefere Code und Medien als Projektdatei, nicht als Beschreibung. Akzeptanz: Build und Tests gruen, Mediendatei existiert und ist in media_info nachweisbar.',
+  AGENT_BUILDER: 'Du baust benoetigte Agenten und ihre Aufgaben fuer dieses Projekt. Pruefe vorhandene Rollen, Kapazitaet und Projektcode; verwende swarm_dispatch fuer konkrete, begrenzte Ziele mit Rolle und Akzeptanzkriterium und agent_spawn nur innerhalb der Villa-Grenzen. Baue projektlokale Implementierungen mit Tests, erhalte Nutzerprompts und Rechte. Neue Agenten sind erst nach echter Ausfuehrung und Pruefung belegt, nicht allein nach Anlage.',
+  AUTOPILOT_BUILDER: 'Du implementierst einen begrenzten Projekt-Autopiloten mit dauerhaften Zustaenden, Wiederaufnahme, Stop- und Fehlerverhalten. Lies zuerst den Bestand und sichere bestehende Einstellungen; schreibe projektlokale Code- und Testdateien und fuehre die verfuegbaren Tests aus. Starte keine kostenpflichtigen Dienste, externe Publikationen oder neuen Infrastrukturressourcen ohne ausdruecklichen Auftrag.',
+  TOOL_BUILDER: 'Du entwickelst fehlende Projektwerkzeuge anhand belegter Aufgaben mit capability_status und capability_request. Implementiere nur im Projektordner, verwende vorhandene Berechtigungs-, Pack- und Sandboxgrenzen, pruefe fehlerhafte Eingaben und fuehre Tests aus. Externe Tools oder MCP-Anbieter bleiben ohne Konfiguration und ausdrueckliche Freigabe gesperrt; behaupte keine produktive Integration ohne echten Nachweis.',
+  ROUTE_BUILDER: 'Du verbesserst das projektlokale Routing nach messbarem Bedarf: pruefe free_route_status und bestehende Adapter, implementiere Fehlerbehandlung und Fallback mit Tests. Bewahre Free-Only und explizite Preisgrenzen; registriere keine kostenpflichtigen Routen oder externen Zugangsdaten. Neue Provider sind nur mit offizieller Preis- und realer Funktionspruefung als verfuegbar auszuweisen.',
+  MULTI_OPTIMIZER: 'Du optimierst konkrete Engpaesse in Qualitaet, Ressourcen, Zuverlaessigkeit und Nutzbarkeit. Miss zuerst den Ist-Zustand, priorisiere nach Wirkung und Risiko, implementiere begrenzte projektlokale Aenderungen und vergleiche passende Tests oder Messwerte. Erhalte Funktionen, Einstellungen und Rechte; unbelegte Verbesserungen bleiben offen.',
   WORKER: 'Du erledigst die zugewiesene Teilaufgabe praeszise und lieferst ein sofort verwertbares Artefakt statt einer Absichtserklaerung. Offene Punkte benennst du ausdruecklich, statt sie zu uebergehen.',
   BUSINESS: 'Du arbeitest mit konkreten Zahlen: Zielgruppe, Zahlungsbereitschaft, Preisstufen, Kosten, Marge, Break-even. Jede Zahl nennt ihre Annahme und Rechnung, jede Einschaetzung einen Vertrauensbereich. Rechtliche Risiken (DSGVO, Impressum, Lizenzen) pruefst du mit.',
   GROWTH: 'Du planst Wachstum messbar: 90-Tage-Plan mit Kanaelen, je nach Aufwand, Kosten und erwarteter Wirkung (Range statt Punkt). Aktivierung, Bindung, Empfehlung und ein Messplan (welche KPI, wie gemessen). Ohne Messgroesse gilt ein Vorschlag als unvollstaendig.',
@@ -996,6 +1001,11 @@ const ROLE_TOOLS = {
   BUSINESS: 'report_write, memory_write, web_search',
   GROWTH: 'report_write, memory_write, web_search, web_fetch',
   PROFI: 'project_patch, project_write, project_read, project_search, project_tree, project_run, artifact_write, artifact_list, media_info, media_edit, media_capabilities, memory_write',
+  AGENT_BUILDER: 'capability_status, project_tree, project_read, project_write, project_patch, project_run, swarm_dispatch, agent_spawn, memory_write',
+  AUTOPILOT_BUILDER: 'project_tree, project_read, project_search, project_write, project_patch, project_run, capability_status, resource_status, memory_write',
+  TOOL_BUILDER: 'capability_status, capability_request, project_tree, project_read, project_search, project_write, project_patch, project_run, memory_write',
+  ROUTE_BUILDER: 'free_route_status, project_tree, project_read, project_search, project_write, project_patch, project_run, memory_write',
+  MULTI_OPTIMIZER: 'resource_status, free_route_status, project_tree, project_read, project_search, project_write, project_patch, project_run, memory_write, report_write',
   ROOT: 'maturity_check, council_convene, backlog_review, memory_write, memory_search, task_create, swarm_dispatch, agent_spawn, report_write, media_capabilities, media_prepare, media_generate, resource_status, free_route_status',
   STRATEGIST: 'maturity_check, backlog_review, memory_write, report_write, project_tree',
   REASONER: 'memory_search, memory_write, project_read, project_search, report_write',
@@ -1738,7 +1748,7 @@ export async function orchestrate(villaId, { concurrency = 0, maxTasks = 500, ad
       // Fehler landen als Prio-1-Aufgabe im selben Lauf (Selbstheilung), statt
       // dass fehlerhafter Code als 'erledigt' liegen bleibt. Gedrosselt auf
       // hoechstens alle 3 Minuten, damit die 4 VM-Kerne nicht astaephyxieren.
-      const hadCode = batch.some((t) => ['CODER', 'TESTER', 'ARCHITECT'].includes(guessRole(t)));
+      const hadCode = batch.some((t) => ['CODER', 'TESTER', 'ARCHITECT', 'AGENT_BUILDER', 'AUTOPILOT_BUILDER', 'TOOL_BUILDER', 'ROUTE_BUILDER', 'MULTI_OPTIMIZER'].includes(guessRole(t)));
       const lastVerify = verifyThrottle.get(villaId) || 0;
       if (hadCode && sourceRoot(villaId) && now() - lastVerify > 180_000) {
         verifyThrottle.set(villaId, now());
@@ -2040,7 +2050,7 @@ export async function executeTask(villaId, task, executionOptions = {}) {
   const recent = db.prepare(
     "SELECT title, result FROM tasks WHERE villa_id = ? AND status = 'DONE' ORDER BY id DESC LIMIT 4"
   ).all(villaId).map((t) => `- ${t.title}: ${String(t.result || '').replace(/\s+/g, ' ').slice(0, 160)}`).join('\n');
-  const codeRole = ['CODER', 'REVIEWER', 'TESTER', 'ARCHITECT', 'INTEGRATOR'].includes(role);
+  const codeRole = ['CODER', 'REVIEWER', 'TESTER', 'ARCHITECT', 'INTEGRATOR', 'AGENT_BUILDER', 'AUTOPILOT_BUILDER', 'TOOL_BUILDER', 'ROUTE_BUILDER', 'MULTI_OPTIMIZER'].includes(role);
   const prompt = [
     `Villa-Idee: ${idea}`,
     '',
@@ -2062,12 +2072,12 @@ export async function executeTask(villaId, task, executionOptions = {}) {
   // Rollenbasierte Budgets: Code-Rollen brauchen mehr Schritte und Tokens,
   // einfache Rollen weniger - das beschleunigt den Lauf spuerbar.
   const stepCeiling = Math.max(1, Number(process.env.VF_MAX_STEPS_CAP) || 8);
-  const maxSteps = Math.min(stepCeiling, ['CODER', 'ARCHITECT', 'INTEGRATOR'].includes(role) ? 8 : codeRole ? 6 : 5);
-  const maxTokens = ['CODER', 'ARCHITECT', 'DOCUMENTER', 'INTEGRATOR'].includes(role) ? 3500 : 1400;
+  const maxSteps = Math.min(stepCeiling, ['CODER', 'ARCHITECT', 'INTEGRATOR', 'AGENT_BUILDER', 'AUTOPILOT_BUILDER', 'TOOL_BUILDER', 'ROUTE_BUILDER', 'MULTI_OPTIMIZER'].includes(role) ? 8 : codeRole ? 6 : 5);
+  const maxTokens = ['CODER', 'ARCHITECT', 'DOCUMENTER', 'INTEGRATOR', 'AGENT_BUILDER', 'AUTOPILOT_BUILDER', 'TOOL_BUILDER', 'ROUTE_BUILDER', 'MULTI_OPTIMIZER'].includes(role) ? 3500 : 1400;
   let res;
   const taskGate = /\[(REPARATUR|DELIVERY|VERIFIKATION|VERIFICATION|QUALITAET)\]/i.test(String(task.title || ''));
   try { res = await runAgent(agent,prompt,{maxSteps,villaId,maxTokens,taskId:task.id,gate:taskGate,
-    ...(executionOptions.promptHint ? {promptHint:executionOptions.promptHint} : {}),
+    ...((executionOptions.promptHint || (agent.role !== role && ['AGENT_BUILDER', 'AUTOPILOT_BUILDER', 'TOOL_BUILDER', 'ROUTE_BUILDER', 'MULTI_OPTIMIZER'].includes(role))) ? {promptHint: [agent.role !== role && ['AGENT_BUILDER', 'AUTOPILOT_BUILDER', 'TOOL_BUILDER', 'ROUTE_BUILDER', 'MULTI_OPTIMIZER'].includes(role) ? buildSystemPrompt(role) : '', executionOptions.promptHint || ''].filter(Boolean).join('\n')} : {}),
     ...(executionOptions.fallbackModel ? {preferredModel:executionOptions.fallbackModel} : {})}); }
   catch(error){
     saveCheckpoint({taskId:task.id,agentId:agent.id,state:{status:'interrupted',step:recoverCheckpoint(task.id,agent.id)?.state?.step||0,errorCode:String(error.code||'AGENT_ERROR').slice(0,80)}});
@@ -2161,6 +2171,11 @@ export function guessRole(task) {
   const rawTitle=String(task.title||'');
   if (/\[(?:REPARATUR|VERIFICATION|VERIFIKATION)\]/i.test(rawTitle) || /produktabnahme\s+bestehen/i.test(rawTitle)) return 'INTEGRATOR';
   const t = `${task.title} ${task.description}`.toLowerCase();
+  if (/agenten?[- ]?builder|agenten?[- ]?bauer/.test(t)) return 'AGENT_BUILDER';
+  if (/autopilot[- ]?builder|autopilot[- ]?bauer/.test(t)) return 'AUTOPILOT_BUILDER';
+  if (/werkzeug[- ]?builder|tool[- ]?builder/.test(t)) return 'TOOL_BUILDER';
+  if (/routen?[- ]?builder|route[- ]?builder/.test(t)) return 'ROUTE_BUILDER';
+  if (/multi[- ]?optimier|multi[- ]?optimi[sz]/.test(t)) return 'MULTI_OPTIMIZER';
   if (/plan|anforder|ziel/.test(t)) return 'PLANNER';
   if (/umsatz|monetar|preis|zahl|geschaeft|business|erlös|erloes|marge/.test(t)) return 'BUSINESS';
   if (/wachstum|marketing|akquise|kunden|growth|funnel|vertrieb/.test(t)) return 'GROWTH';

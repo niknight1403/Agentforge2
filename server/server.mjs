@@ -82,7 +82,8 @@ const deepProjectChatFn = process.env.VF_TEST === '1'
   ? async () => ({ content: 'CI fixture: Projekt verstanden. Stack und Meilensteine werden in den E2E-Tests separat verifiziert.' })
   : undefined;
 const PUBLIC_DIR = resolve(process.cwd(), 'server/public');
-const portIssue = !Number.isInteger(PORT) || PORT < 1 || PORT > 65535;
+// Only isolated tests may request an OS-assigned ephemeral port.
+const portIssue = !Number.isInteger(PORT) || PORT < (process.env.VF_TEST === '1' ? 0 : 1) || PORT > 65535;
 if (portIssue) {
   console.error(`Ungueltige PORT-Konfiguration: ${process.env.PORT}. Erlaubt ist eine ganze Zahl von 1 bis 65535.`);
   process.exit(1);
@@ -2022,9 +2023,10 @@ const refreshedPrompts = refreshAgentPrompts();
 if (refreshedPrompts > 0) log(`Prompt-Upgrade v${PROMPT_VERSION}: ${refreshedPrompts} Agent(en) aktualisiert.`);
 
 server.listen(PORT, HOST, () => {
-  log(`Hub laeuft auf http://${HOST}:${PORT}`);
-  log(`UI:      http://localhost:${PORT}/`);
-  log(`Health:  http://localhost:${PORT}/api/health`);
+  const listeningPort = server.address().port;
+  log(`Hub laeuft auf http://${HOST}:${listeningPort}`);
+  log(`UI:      http://localhost:${listeningPort}/`);
+  log(`Health:  http://localhost:${listeningPort}/api/health`);
   const usageLoop=setInterval(()=>flushStripeUsage().catch(error=>logError('Stripe usage outbox:',error?.code||error?.name||'ERROR')),30_000); usageLoop.unref();
   // Alerting-Agent: gescheiterte Workflows isolieren, begrenzt neu einreihen, sonst eskalieren.
   let dlqLoop=null;
