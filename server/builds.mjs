@@ -168,6 +168,9 @@ async function ghFetch(path, token, init = {}) {
   const res = await fetch(GH + path, {
     redirect: 'follow',
     ...init,
+    // Bounded wait: a stalled GitHub connection must not hold a villa slot
+    // or the 25-min poll loop forever. Callers may override via init.signal.
+    signal: init.signal || AbortSignal.timeout(30_000),
     headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'User-Agent': 'villaforge-hub', ...(init.headers || {}) }
   });
   return res;
