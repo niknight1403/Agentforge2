@@ -1,11 +1,16 @@
 /* Project studio: model-backed design choices, evidence-based next steps and an isolated UI preview. */
 (()=>{
 const el=s=>document.querySelector(s),safe=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let villaId=null,state=null,session=null,revision='',timer=null,loading=false;
+let villaId=null,state=null,session=null,revision='',timer=null,loading=false,downloadEvidence=null,lastDeliveryCheck=0;
 const msg=(text,error=false)=>{el('#studioMessage').textContent=text;el('#studioMessage').style.color=error?'#ff9bab':'var(--muted)';};
 function render(){
- el('#studioTitle').textContent=state.villa.name;
+ el('#studioProjectName').textContent=state.villa.name;
+ const projectRunning=['RUNNING','WAITING_FOR_MODEL'].includes(state.villa.status);
+ el('#studioProjectStatus').textContent=projectRunning?'● DeepAgent aktiv':`● ${state.villa.status||'Status unbekannt'}`;
+ el('#studioContinue').disabled=projectRunning;el('#studioContinue').textContent=projectRunning?'Entwicklung läuft':'▶ Autonome Entwicklung fortsetzen';
  const m=state.maturity;
+ const phases=Array.isArray(m.phases)?m.phases.slice(0,4):[];
+ el('#studioPhases').innerHTML=phases.map((p,i)=>{const ratio=Math.max(0,Math.min(1,Number(p.ratio)||0));return `<div class="studio-phase"><span class="studio-phase-icon">${['◇','▱','⌘','✓'][i]}</span><strong>${safe(p.title)}</strong><small>${ratio===1?'✓ Erledigt':ratio>0?`${Math.round(ratio*100)} % geplant`:'Offen'}</small></div>`;}).join('')||'<p class="hint">Noch keine Phasen vorhanden.</p>';
  el('#studioEvidence').textContent=`${m.score}/100 · ${m.verified?'Technisch verifiziert':'Abnahme offen'} · Aufgabenplan ${m.planScore}/100`;
  el('#studioBlockers').innerHTML=m.blockers.map(b=>`<li>${safe(b)}</li>`).join('')||'<li>Build, Tests und Nutzerfluss am aktuellen Quellstand bestanden.</li>';
  el('#studioSteps').innerHTML=state.nextSteps.map((s,i)=>`<button class="studio-step" data-step="${i}"><strong>${safe(s.title)}</strong><small>${safe(s.reason)}</small></button>`).join('')||'<p>Keine offene Aufgabe. Formuliere die nächste konkrete Produktverbesserung.</p>';
@@ -18,6 +23,11 @@ const taskStatus = { PENDING:'Wartet', READY:'Bereit', RUNNING:'In Arbeit', REVI
 function renderWorkflow(detail){
  const tasks=Array.isArray(detail.tasks)?detail.tasks:[];
  const counts=detail.taskCounts||{};
+ const current=tasks.find(t=>t.status==='RUNNING');
+ el('#studioCurrentTask').textContent=current?.title||'Zurzeit keine laufende Aufgabe';
+ el('#studioCurrentTaskStatus').textContent=current?'In Arbeit':(tasks.some(t=>['READY','PENDING'].includes(t.status))?'Weitere Aufgaben warten auf Ausführung.':'Projektstatus im Workflow prüfen.');
+ const total=Object.values(counts).reduce((sum,value)=>sum+(Number(value)||0),0);const done=Number(counts.done)||0;
+ el('#studioMeterFill').style.width=(total?Math.round(100*done/total):0)+'%';
  const names=[['running','In Arbeit'],['pending','Wartend'],['ready','Bereit'],['review','In Prüfung'],['done','Erledigt'],['failed','Fehler'],['blocked','Blockiert']];
  const summary=names.filter(([key])=>Number(counts[key])>0).map(([key,label])=>`${label}: ${Number(counts[key])}`).join(' · ');
  el('#studioWorkflowSummary').textContent=summary||'Noch keine Aufgaben für dieses Projekt vorhanden.';
@@ -35,6 +45,15 @@ async function refreshWorkflow(id=villaId){
  if(!id)return;
  try{const detail=await api(`/api/villas/${id}`);if(detail.error)throw Error(detail.error);if(villaId===id)renderWorkflow(detail);}
  catch(e){if(villaId===id){el('#studioWorkflowSummary').textContent='Workflow konnte nicht geladen werden: '+(e.message||String(e));el('#studioWorkflowTasks').textContent='';}}
+}
+async function refreshDelivery(id=villaId,force=false){
+ if(!id||(!force&&Date.now()-lastDeliveryCheck<60000))return;
+ lastDeliveryCheck=Date.now();
+ try{const out=await api(`/api/villas/${id}/delivery-evidence`);if(villaId!==id)return;if(out.error)throw Error(out.error);
+  downloadEvidence=out.verified===true&&out.downloadAvailable===true&&out.artifact?.url===`/api/villas/${id}/build/download`?out.artifact:null;
+  el('#studioDownload').hidden=!downloadEvidence;
+  el('#studioDownloadHint').textContent=downloadEvidence?`Verifiziert: ${downloadEvidence.name}`:'Noch kein verifiziertes Ergebnis zum Download verfügbar.';
+ }catch(e){if(villaId===id){downloadEvidence=null;el('#studioDownload').hidden=true;el('#studioDownloadHint').textContent='Downloadstatus konnte nicht geprüft werden.';}}
 }
 async function ensurePreviewSession(){
  // Eine gespeicherte Sitzung wird ungueltig, sobald der Hub neu startet oder die
@@ -54,7 +73,7 @@ async function ensurePreviewSession(){
 async function refresh(){
  if(!villaId||loading)return;loading=true;
  try{
-  const id=villaId;const out=await api(`/api/studio/villas/${id}`);if(out.error)throw Error(out.error);if(villaId!==id)return;state=out;render();await refreshWorkflow(id);
+  const id=villaId;const out=await api(`/api/studio/villas/${id}`);if(out.error)throw Error(out.error);if(villaId!==id)return;state=out;render();await Promise.all([refreshWorkflow(id),refreshDelivery(id)]);
   if(out.preview.type!=='web'){el('#studioPreviewHint').textContent=out.preview.hint;el('#studioPreview').hidden=true;return;}
   el('#studioPreviewHint').textContent='UI-Vorschau des erzeugten Web-Builds. Der Abnahmestatus oben bewertet zusätzlich Build, Tests und Nutzerfluss. Vorschau-Verbindungen zur Hub-Verwaltung sind isoliert.';
   await ensurePreviewSession();
@@ -69,12 +88,14 @@ function bindPreviewFrame(){
  frame.addEventListener('error',()=>{if(!villaId)return;session=null;revision='';refresh();});
 }
 bindPreviewFrame();
-async function open(){if(!currentVilla?.villa?.id)return;villaId=currentVilla.villa.id;session=null;revision='';el('#studioWorkflowSummary').textContent='Workflow wird geladen …';el('#studioWorkflowTasks').textContent='';el('#studioDialog').showModal();await refresh();timer=setInterval(()=>{if(el('#studioLive').checked)refresh();},3000);}
+async function open(){if(!currentVilla?.villa?.id)return;villaId=currentVilla.villa.id;session=null;revision='';lastDeliveryCheck=0;downloadEvidence=null;el('#studioDownload').hidden=true;el('#studioDownloadHint').textContent='Prüfe Download …';el('#studioWorkflowSummary').textContent='Workflow wird geladen …';el('#studioWorkflowTasks').textContent='';el('#studioDialog').showModal();await refresh();timer=setInterval(()=>{if(el('#studioLive').checked)refresh();},3000);}
 el('#studioOpenBtn').onclick=open;
 el('#studioCloseBtn').onclick=()=>el('#studioDialog').close();
-el('#studioDialog').addEventListener('close',()=>{clearInterval(timer);timer=null;el('#studioPreview').removeAttribute('src');villaId=null;session=null;});
+el('#studioDialog').addEventListener('close',()=>{clearInterval(timer);timer=null;el('#studioPreview').removeAttribute('src');villaId=null;session=null;downloadEvidence=null;lastDeliveryCheck=0;});
 el('#studioRefresh').onclick=()=>{revision='';refresh();};
-el('#studioWorkflowRefresh').onclick=()=>refreshWorkflow();
+el('#studioWorkflowRefresh').onclick=()=>{refreshWorkflow();refreshDelivery(villaId,true);};
+el('#studioContinue').onclick=async()=>{const id=villaId,b=el('#studioContinue');if(!id)return;b.disabled=true;try{const out=await api(`/api/villas/${id}/orchestrate`,{method:'POST',body:{concurrency:0,runToCompletion:true}});if(out.error)throw Error(out.error);msg(out.queued?'Entwicklung vorgemerkt.':'Entwicklung gestartet.');await refresh();}catch(e){msg(e.message||String(e),true);b.disabled=false;}};
+el('#studioDownload').onclick=async()=>{const id=villaId,artifact=downloadEvidence;if(!id||!artifact)return;const b=el('#studioDownload');b.disabled=true;try{const response=await fetch(artifact.url,{headers:vfToken?{Authorization:'Bearer '+vfToken}:{},cache:'no-store'});if(!response.ok)throw Error('Download nicht verfügbar (HTTP '+response.status+').');const blob=await response.blob();const url=URL.createObjectURL(blob);const link=document.createElement('a');link.href=url;link.download=artifact.name;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){msg(e.message||String(e),true);}finally{b.disabled=false;}};
 el('#studioLive').onchange=()=>{if(el('#studioLive').checked)refresh();};
 el('#studioGenerate').onclick=async()=>{
  const b=el('#studioGenerate');b.disabled=true;msg('Zwei passende Designrichtungen werden vom Modell ausgearbeitet …');

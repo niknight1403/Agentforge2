@@ -194,6 +194,23 @@ test('Deep-Projekt-Vorschau lehnt FIFOs ohne blockierenden Lesezugriff ab', asyn
   assert.ok(Date.now() - started < 1000, 'opening a FIFO must not block the Hub event loop');
 });
 
+test('Deep-Liveansicht verwendet den echten Arbeitsordner der verknüpften Villa', async () => {
+  const project = await createDeepProject('Eine Web-App mit eigenem Villa-Arbeitsordner', {chatFn: reply});
+  const villaId = insertVillaRecord({name: 'Live Workspace Villa', idea: 'Web-App', ownerUserId: null});
+  const root = join(TMP, 'villa-workspaces', String(villaId));
+  mkdirSync(join(root, 'dist'), {recursive: true});
+  writeFileSync(join(root, 'dist', 'index.html'), '<title>Echter Villa Build</title>');
+  db.prepare('UPDATE villas SET source_path=? WHERE id=?').run(root, villaId);
+  linkDeepProjectVilla(project.id, villaId);
+  const { projectReadiness } = await import('../deep-completion.mjs');
+  assert.equal(projectReadiness(project.id).liveViewAvailable, true);
+  const preview = deepPreviewFile(project.id, 'dist/index.html');
+  try { assert.match(readFileSync(preview.fd, 'utf8'), /Echter Villa Build/); }
+  finally { closeSync(preview.fd); }
+  assert.equal(deleteDeepProject(project.id), true);
+  assert.equal(existsSync(join(root, 'dist', 'index.html')), true, 'deleting a chat must preserve the separate Villa source');
+});
+
 test('Deep-Projekt-Vorschau erlaubt nur Dateien aus freigegebenen Build-Verzeichnissen', async () => {
   const project = await createDeepProject('Eine Web-App mit Live-Vorschau und Dashboard', { chatFn: reply });
   const dist = join(TMP, 'deep-files', String(project.id), 'dist');

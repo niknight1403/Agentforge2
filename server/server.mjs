@@ -42,11 +42,9 @@ import { systemAudit, healTick, healActions } from './heal.mjs';
 import { startBuild, buildStatus, buildArtifact, previewInfo, previewFile, maybeAutoBuild } from './builds.mjs';
 import {deliveryEvidence} from './delivery-evidence.mjs';
 import { productGateForProjectDir } from './deep-product-gate.mjs';
-import { deepMissionBrief } from './deep-mission.mjs';
 import { classifyDeepDevelopmentIntent } from './deep-intent.mjs';
-import { villaLessonsContext } from './villa-knowledge.mjs';
 import { scanHandoverArtifacts } from './handover-artifacts.mjs';
-import { createDeepProject, listDeepProjects, deepProjectDetail, deepProjectDevelopmentStatus, deepChat, addDeepFile, deepFileById, deepPreviewFile, deleteDeepProject, deepProjectDir, linkDeepProjectVilla, isDeepProjectDeveloping, isInitialPlanPending, waitForInitialPlan, prepareDeepProjectHandover, runDeepProjectDevelopmentOnce } from './deepagent.mjs';
+import { createDeepProject, listDeepProjects, deepProjectDetail, deepProjectDevelopmentStatus, deepChat, addDeepFile, deepFileById, deepPreviewFile, deleteDeepProject, deepProjectDir, linkDeepProjectVilla, isDeepProjectDeveloping, isInitialPlanPending, prepareDeepProjectHandover, runDeepProjectDevelopmentOnce } from './deepagent.mjs';
 import { projectReadiness } from './deep-completion.mjs';
 import { keyforgeTick, keyforgeStatus } from './keyforge.mjs';
 import { routeforgeTick, routeforgeStatus } from './routeforge.mjs';
@@ -1561,12 +1559,6 @@ async function api(req, res, url) {
         const previousVillaId = Number(currentDetail.project.villa_id || 0);
         let villaId = previousVillaId;
         if (!villaId || !db.prepare('SELECT id FROM villas WHERE id=?').get(villaId)) {
-          const context = currentDetail.messages
-            .filter((message) => message.role === 'user' || message.role === 'assistant')
-            .slice(-8)
-            .map((message) => `${message.role === 'user' ? 'Nutzer' : 'Projekt-Experte'}: ${String(message.content).slice(0, 900)}`)
-            .join('\n');
-          const buildIdea = `${currentDetail.project.idea}\n\n${deepMissionBrief(currentDetail.project.idea)}\n\n${villaLessonsContext()}\n\nProjektanforderungen und DeepAgent-Plan:\n${context}`.slice(0, 9000);
           // Produkt-Gate (Nikos Auftrag 2026-11-02): Die Villa entsteht erst,
           // wenn das Projekt ein belegtes Produkt hervorgebracht hat. Fehlt ein
           // Beleg, antwortet der Endpunkt mit den konkreten Blockern.
@@ -1604,8 +1596,8 @@ async function api(req, res, url) {
           }
           // Apply product and handover gates before waiting on an LLM. A missing
           // provider must never mask a deterministic 409 gate response.
-          const initialPlan = await waitForInitialPlan(projectId);
-          if (initialPlan.offline) {
+          const prepared = await prepareDeepProjectHandover(projectId);
+          if (!prepared.ok) {
             return json(res, 503, {
               ok: false,
               projectId,
@@ -1614,7 +1606,7 @@ async function api(req, res, url) {
               message: 'Kein Sprachmodell erreichbar. Das Projekt bleibt gespeichert; bitte nach Wiederherstellung einer LLM-Route erneut starten.'
             });
           }
-          const built = await createVilla({ name: `Deep · ${detail.project.title}`.slice(0, 60), idea: buildIdea, agentCount: 12, mode: 'BUILD', force: true, ownerUserId: deepProjectOwnerUserId(projectId) });
+          const built = await createVilla({ name: `Deep · ${detail.project.title}`.slice(0, 60), idea: prepared.idea, agentCount: 12, mode: 'BUILD', force: true, ownerUserId: deepProjectOwnerUserId(projectId) });
           villaId = linkDeepProjectVilla(projectId, built.villaId);
         }
         const scheduled = isRunning(villaId)

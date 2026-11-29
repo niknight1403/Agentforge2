@@ -40,6 +40,8 @@ import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.StopCircle
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -57,6 +59,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import android.webkit.WebResourceRequest
@@ -219,7 +223,7 @@ fun DeepChatScreen(state: UiState, viewModel: MainViewModel, onBack: () -> Unit,
     var showAttachMenu by remember { mutableStateOf(false) }
     var showRepoDialog by remember { mutableStateOf(false) }
     var showPreview by remember { mutableStateOf(false) }
-    var showWorkflow by remember(project.id) { mutableStateOf(false) }
+    var showWorkflow by remember(project.id) { mutableStateOf(true) }
     var repoUrl by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
     val context = LocalContext.current
@@ -269,31 +273,34 @@ fun DeepChatScreen(state: UiState, viewModel: MainViewModel, onBack: () -> Unit,
                 Text(project.title, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = TextMain, maxLines = 1)
                 Text("Deep Agent · ${project.status}", style = MaterialTheme.typography.labelSmall, color = TextMuted)
             }
-            TextButton(
-                onClick = { viewModel.developDeepProject(projectId) },
-                enabled = !state.busy
-            ) {
-                Text(if (project.villaId > 0) "Entwicklung fortsetzen" else "Autonom umsetzen", color = NeonCyan, fontSize = 11.sp)
-            }
             if (state.busy) CircularProgressIndicator(Modifier.size(20.dp), color = NeonCyan)
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            TextButton(onClick = { showWorkflow = false }, modifier = Modifier.weight(1f)) {
-                Text("Chat & Live", color = if (!showWorkflow) NeonCyan else TextMuted)
-            }
-            TextButton(onClick = { showWorkflow = true }, modifier = Modifier.weight(1f)) {
-                Text("Workflow", color = if (showWorkflow) NeonCyan else TextMuted)
-            }
         }
         if (showWorkflow) {
             DeepWorkflowPanel(
+                modifier = Modifier.weight(1f),
+                title = project.title,
+                projectStatus = project.status,
                 completion = completion,
                 error = workspace?.optString("error").orEmpty(),
                 villaId = project.villaId,
-                busy = state.busy,
-                onDevelop = { viewModel.developDeepProject(projectId) },
+                runningTasks = state.villas.find { it.id == project.villaId }?.runningTasks.orEmpty(),
+                preview = {
+                    if (completion?.optBoolean("liveViewAvailable") == true && entry.isNotBlank()) {
+                        DeepPreview(previewUrl, previewReloadKey, state.serverUrl, viewModel)
+                    } else Text("Noch keine Live-Vorschau verfügbar.", color = TextMuted)
+                },
                 onOpenVilla = { onOpenVilla(project.villaId) }
             )
+            Button(
+                onClick = { viewModel.developDeepProject(projectId) },
+                enabled = !state.busy,
+                colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent),
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(Brush.horizontalGradient(listOf(Color(0xFF00BCD4), Color(0xFF3352A4), Color(0xFFFF7869))))
+            ) {
+                Text(if (state.busy) "Bitte warten …" else if (project.villaId > 0) "Entwicklung fortsetzen" else "Entwicklung starten", color = Color.White)
+            }
         } else {
         Spacer(Modifier.height(8.dp))
 
@@ -307,7 +314,7 @@ fun DeepChatScreen(state: UiState, viewModel: MainViewModel, onBack: () -> Unit,
                     NeonChip(
                         when {
                             completion?.optBoolean("ready") == true -> "ABNAHMEBEREIT"
-                            project.villaId > 0 -> "ENTWICKLUNG AKTIV"
+                            project.villaId > 0 -> "VILLA VERKNÜPFT"
                             else -> "PLANUNG / GATES"
                         },
                         if (completion?.optBoolean("ready") == true) NeonCyan else ElectricBlue
@@ -318,68 +325,7 @@ fun DeepChatScreen(state: UiState, viewModel: MainViewModel, onBack: () -> Unit,
                         Text(if (showPreview) "Live-Vorschau schließen" else "Live-App-Vorschau öffnen", color = NeonCyan)
                     }
                     if (showPreview && entry.isNotBlank()) {
-                        AndroidView(
-                            modifier = Modifier.fillMaxWidth().height(170.dp).clip(RoundedCornerShape(12.dp)),
-                            factory = { ctx ->
-                                WebView(ctx).apply {
-                                    settings.javaScriptEnabled = true
-                                    settings.domStorageEnabled = true
-                                    settings.allowFileAccess = false
-                                    settings.allowContentAccess = false
-                                    webViewClient = object : WebViewClient() {
-                                        override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
-                                            val target = request?.url?.toString() ?: return null
-                                            return try {
-                                                val targetUrl = URL(target)
-                                                val hubOrigin = URL(state.serverUrl)
-                                                val sameOrigin = targetUrl.protocol.equals(hubOrigin.protocol, ignoreCase = true) &&
-                                                    targetUrl.host.equals(hubOrigin.host, ignoreCase = true) &&
-                                                    (if (targetUrl.port >= 0) targetUrl.port else targetUrl.defaultPort) ==
-                                                    (if (hubOrigin.port >= 0) hubOrigin.port else hubOrigin.defaultPort)
-                                                // Project HTML/JavaScript is untrusted. Never lend it the user's
-                                                // Hub bearer for arbitrary same-origin API requests: credentials
-                                                // are attached only to this project's confined preview subtree.
-                                                val previewPathPrefix = URL(previewUrl)
-                                                    .path.substringBefore("/preview/") + "/preview/"
-                                                if (!sameOrigin || !targetUrl.path.startsWith(previewPathPrefix)) return null
-                                                val connection = targetUrl.openConnection() as HttpURLConnection
-                                                connection.instanceFollowRedirects = false
-                                                connection.connectTimeout = 8000
-                                                connection.readTimeout = 15000
-                                                viewModel.authHeader()?.let { connection.setRequestProperty("Authorization", it) }
-                                                connection.connect()
-                                                val contentType = connection.contentType.orEmpty()
-                                                val mime = contentType.substringBefore(';').ifBlank { "application/octet-stream" }
-                                                val charsetName = Regex("(?i)charset\\s*=\\s*[\"']?([^;\"'\\s]+)")
-                                                    .find(contentType)?.groupValues?.get(1)
-                                                val charset = charsetName?.takeIf {
-                                                    runCatching { java.nio.charset.Charset.forName(it) }.isSuccess
-                                                } ?: "UTF-8"
-                                                val statusCode = connection.responseCode.takeIf { it in 100..599 } ?: 200
-                                                val reasonPhrase = connection.responseMessage?.takeIf { it.isNotBlank() }
-                                                    ?: if (statusCode in 200..299) "OK" else "HTTP $statusCode"
-                                                val responseHeaders = connection.headerFields
-                                                    .mapNotNull { (key, values) -> key?.let { it to values.joinToString(", ") } }
-                                                    .toMap()
-                                                val responseBody = if (statusCode >= 400) {
-                                                    connection.errorStream ?: connection.inputStream
-                                                } else connection.inputStream
-                                                WebResourceResponse(mime, charset, statusCode, reasonPhrase, responseHeaders, responseBody)
-                                            } catch (_: Exception) { null }
-                                        }
-                                    }
-                                    // Credentials are restricted to this project's preview path and exact Hub origin.
-                                    tag = previewReloadKey
-                                    loadUrl(previewUrl)
-                                }
-                            },
-                            update = { webView ->
-                                if (webView.tag != previewReloadKey) {
-                                    webView.tag = previewReloadKey
-                                    webView.loadUrl(previewUrl)
-                                }
-                            }
-                        )
+                        DeepPreview(previewUrl, previewReloadKey, state.serverUrl, viewModel)
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
@@ -567,23 +513,109 @@ fun DeepChatScreen(state: UiState, viewModel: MainViewModel, onBack: () -> Unit,
             ) { Icon(Icons.Filled.Send, "senden", tint = NeonCyan) }
         }
         }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            TextButton(onClick = { showWorkflow = false }, modifier = Modifier.weight(1f)) {
+                Text("Chat & Live", color = if (!showWorkflow) NeonCyan else TextMuted)
+            }
+            TextButton(onClick = { showWorkflow = true }, modifier = Modifier.weight(1f)) {
+                Text("Workflow", color = if (showWorkflow) NeonCyan else TextMuted)
+            }
+        }
     }
 }
 
 @Composable
+private fun DeepPreview(previewUrl: String, previewReloadKey: String, serverUrl: String, viewModel: MainViewModel) {
+                        AndroidView(
+                            modifier = Modifier.fillMaxWidth().height(170.dp).clip(RoundedCornerShape(12.dp)),
+                            factory = { ctx ->
+                                WebView(ctx).apply {
+                                    settings.javaScriptEnabled = true
+                                    settings.domStorageEnabled = true
+                                    settings.allowFileAccess = false
+                                    settings.allowContentAccess = false
+                                    webViewClient = object : WebViewClient() {
+                                        override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+                                            val target = request?.url?.toString() ?: return null
+                                            return try {
+                                                val targetUrl = URL(target)
+                                                val hubOrigin = URL(serverUrl)
+                                                val sameOrigin = targetUrl.protocol.equals(hubOrigin.protocol, ignoreCase = true) &&
+                                                    targetUrl.host.equals(hubOrigin.host, ignoreCase = true) &&
+                                                    (if (targetUrl.port >= 0) targetUrl.port else targetUrl.defaultPort) ==
+                                                    (if (hubOrigin.port >= 0) hubOrigin.port else hubOrigin.defaultPort)
+                                                // Project HTML/JavaScript is untrusted. Never lend it the user's
+                                                // Hub bearer for arbitrary same-origin API requests: credentials
+                                                // are attached only to this project's confined preview subtree.
+                                                val previewPathPrefix = URL(previewUrl)
+                                                    .path.substringBefore("/preview/") + "/preview/"
+                                                if (!sameOrigin || !targetUrl.path.startsWith(previewPathPrefix)) return null
+                                                val connection = targetUrl.openConnection() as HttpURLConnection
+                                                connection.instanceFollowRedirects = false
+                                                connection.connectTimeout = 8000
+                                                connection.readTimeout = 15000
+                                                viewModel.authHeader()?.let { connection.setRequestProperty("Authorization", it) }
+                                                connection.connect()
+                                                val contentType = connection.contentType.orEmpty()
+                                                val mime = contentType.substringBefore(';').ifBlank { "application/octet-stream" }
+                                                val charsetName = Regex("(?i)charset\\s*=\\s*[\"']?([^;\"'\\s]+)")
+                                                    .find(contentType)?.groupValues?.get(1)
+                                                val charset = charsetName?.takeIf {
+                                                    runCatching { java.nio.charset.Charset.forName(it) }.isSuccess
+                                                } ?: "UTF-8"
+                                                val statusCode = connection.responseCode.takeIf { it in 100..599 } ?: 200
+                                                val reasonPhrase = connection.responseMessage?.takeIf { it.isNotBlank() }
+                                                    ?: if (statusCode in 200..299) "OK" else "HTTP $statusCode"
+                                                val responseHeaders = connection.headerFields
+                                                    .mapNotNull { (key, values) -> key?.let { it to values.joinToString(", ") } }
+                                                    .toMap()
+                                                val responseBody = if (statusCode >= 400) {
+                                                    connection.errorStream ?: connection.inputStream
+                                                } else connection.inputStream
+                                                WebResourceResponse(mime, charset, statusCode, reasonPhrase, responseHeaders, responseBody)
+                                            } catch (_: Exception) { null }
+                                        }
+                                    }
+                                    // Credentials are restricted to this project's preview path and exact Hub origin.
+                                    tag = previewReloadKey
+                                    loadUrl(previewUrl)
+                                }
+                            },
+                            update = { webView ->
+                                if (webView.tag != previewReloadKey) {
+                                    webView.tag = previewReloadKey
+                                    webView.loadUrl(previewUrl)
+                                }
+                            }
+                        )
+}
+
+@Composable
 private fun DeepWorkflowPanel(
+    modifier: Modifier = Modifier,
+    title: String,
+    projectStatus: String,
     completion: org.json.JSONObject?,
     error: String,
     villaId: Long,
-    busy: Boolean,
-    onDevelop: () -> Unit,
+    runningTasks: List<String>,
+    preview: @Composable () -> Unit,
     onOpenVilla: () -> Unit
 ) {
     Column(
-        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 8.dp),
+        modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text("PROJEKT-WORKFLOW", color = TextMain, fontWeight = FontWeight.Bold)
+        Text("DEEPAGENT", color = NeonCyan, style = MaterialTheme.typography.labelSmall)
+        Text("Autonome Entwicklung", color = TextMain, fontWeight = FontWeight.ExtraBold, fontSize = 24.sp)
+        GlassCard(accent = NeonCyan, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                Text("PROJEKT-WORKSPACE", color = TextMuted, style = MaterialTheme.typography.labelSmall)
+                Text(title, color = TextMain, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                Text("Status: $projectStatus" + if (villaId > 0) " · Villa #$villaId" else "", color = TextMuted)
+            }
+        }
+        Text("WORKFLOW", color = TextMain, fontWeight = FontWeight.Bold)
         if (error.isNotBlank()) {
             Text("Workflow-Status nicht erreichbar: $error", color = NeonPink)
         } else if (completion == null) {
@@ -618,8 +650,18 @@ private fun DeepWorkflowPanel(
                 Text("NÄCHSTE SCHRITTE", color = TextMain, fontWeight = FontWeight.Bold)
                 for (i in 0 until actions.length()) Text("• ${actions.optString(i)}", color = TextMuted, style = MaterialTheme.typography.bodySmall)
             }
-            TextButton(onClick = onDevelop, enabled = !busy) {
-                Text(if (villaId > 0) "Entwicklung fortsetzen" else "Entwicklung starten", color = NeonCyan)
+            GlassCard(accent = NeonCyan, modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("LIVE-VORSCHAU", color = TextMain, fontWeight = FontWeight.Bold)
+                    preview()
+                }
+            }
+            GlassCard(accent = Color(0xFFFF7869), modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("AKTUELLE AUFGABEN", color = TextMain, fontWeight = FontWeight.Bold)
+                    if (runningTasks.isEmpty()) Text("Keine laufende Aufgabe gemeldet.", color = TextMuted)
+                    else runningTasks.forEach { Text("• $it", color = TextMain) }
+                }
             }
             if (villaId > 0) TextButton(onClick = onOpenVilla) { Text("Villa #$villaId öffnen", color = NeonCyan) }
         }

@@ -162,9 +162,11 @@ function projectDir(id) {
   return join(DEEP_DIR, String(id));
 }
 
-/** Projektordner (Export fuer das Produkt-Gate). */
+/** The linked Villa writes to its own source tree; uploads stay in the Deep folder. */
 export function deepProjectDir(id) {
-  return projectDir(Number(id));
+  const projectId = Number(id);
+  const source = db.prepare('SELECT v.source_path FROM deep_project_villas link JOIN villas v ON v.id = link.villa_id WHERE link.project_id = ?').get(projectId)?.source_path;
+  return source ? resolve(source) : projectDir(projectId);
 }
 
 /** Projekt-Kontext fuer den Deep Agent: Idee, Anhaenge, Verlauf, Gedaechtnis. */
@@ -437,7 +439,7 @@ export function addDeepFile(projectId, name, mime, dataBase64) {
 
 /** Sicher begrenzte statische Auslieferung des Deep-Projekt-Web-Builds. */
 export function deepPreviewFile(projectId, rest) {
-  const dir = projectDir(Number(projectId));
+  const dir = deepProjectDir(Number(projectId));
   let decoded;
   try { decoded = decodeURIComponent(String(rest || '')); } catch { return null; }
   const clean = decoded.replace(/\\/g, '/').split('/').filter(Boolean);

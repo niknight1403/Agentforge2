@@ -2,7 +2,7 @@ import './_env.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { TMP } from './_env.mjs';
 import { createUser, createSession, destroyToken } from '../auth.mjs';
@@ -38,6 +38,7 @@ test('DeepAgent endpoints require login and isolate projects, chat and files by 
     "      if (command.type === 'linkVilla') {",
     "        const ts = Date.now();",
     "        const id = Number(db.prepare('INSERT INTO villas (name, idea, status, max_agents, autonomy, created_at, updated_at) VALUES (?,?,?,?,?,?,?)').run('Deep · Private Project A', 'Private project idea belonging to user A', 'PLANNING', 12, 1, ts, ts).lastInsertRowid);",
+    "        db.prepare('UPDATE villas SET source_path=? WHERE id=?').run(command.sourcePath, id);",
     "        linkDeepProjectVilla(Number(command.projectId), id);",
     "        const agentId = insertAgent(id, 'Private Agent A', 'WORKER');",
     "        const personaId = createPersona(id, {name: 'Private Persona A'}).id;",
@@ -144,7 +145,7 @@ test('DeepAgent endpoints require login and isolate projects, chat and files by 
       } else if (failed) { clearTimeout(timeout); child.stdout.off('data', onData); reject(new Error(failed[1])); }
     };
     child.stdout.on('data', onData);
-    child.stdin.write(JSON.stringify({ type: 'linkVilla', projectId }) + '\n');
+    child.stdin.write(JSON.stringify({ type: 'linkVilla', projectId, sourcePath: join(TMP, 'private-villa-source') }) + '\n');
   });
   const ownerVillas = await fetch(`${base}/api/villas`, { headers: auth(tokenA) }).then((response) => response.json());
   const otherVillas = await fetch(`${base}/api/villas`, { headers: auth(tokenB) }).then((response) => response.json());
@@ -250,12 +251,16 @@ test('DeepAgent endpoints require login and isolate projects, chat and files by 
   assert.ok(!otherStats.maturity.some((villa) => Number(villa.villaId) === villaId), 'stats must not reveal another owner\'s Villa name or id');
   assert.ok(adminStats.maturity.some((villa) => Number(villa.villaId) === villaId), 'administrators retain full stats visibility');
 
-  const previewDir = join(TMP, 'deep-projects', String(projectId), 'dist');
+  const villaRoot = join(TMP, 'private-villa-source');
+  const previewDir = join(villaRoot, 'dist');
   mkdirSync(previewDir, { recursive: true });
   writeFileSync(join(previewDir, 'index.html'), '<!doctype html><html><head><link rel="stylesheet" href="/assets/app.css"></head><body><script src="/assets/app.js"></script><script type="module" src="//cdn.example.test/app.js"></script></body></html>');
   mkdirSync(join(previewDir, 'assets'), { recursive: true });
   writeFileSync(join(previewDir, 'assets', 'app.css'), "body{color:#123456}.hero{background-image:url('/assets/hero.png')}@import '/assets/theme.css';");
   writeFileSync(join(previewDir, 'assets', 'app.js'), 'window.__deepPreviewSmoke = true;');
+  const outside = join(TMP, 'outside-preview-secret.txt');
+  writeFileSync(outside, 'private-outside-data');
+  symlinkSync(outside, join(previewDir, 'escape.txt'));
 
   const previewPath = `${base}/api/deep/projects/${projectId}/preview/dist/assets/app.js`;
   const previewPreflight = await fetch(previewPath, {
@@ -273,6 +278,8 @@ test('DeepAgent endpoints require login and isolate projects, chat and files by 
   assert.equal(anonymousPreview.status, 401, 'public CORS preflight must not make the actual preview public');
   const otherPreview = await fetch(`${base}/api/deep/projects/${projectId}/preview/dist/index.html`, { headers: auth(tokenB) });
   assert.equal(otherPreview.status, 404, 'a different project owner cannot access this preview');
+  const escapedPreview = await fetch(`${base}/api/deep/projects/${projectId}/preview/dist/escape.txt`, { headers: auth(tokenA) });
+  assert.equal(escapedPreview.status, 404, 'a linked Villa cannot expose files outside its workspace through a symlink');
 
   const ownerPreview = await fetch(`${base}/api/deep/projects/${projectId}/preview/dist/index.html`, { headers: auth(tokenA) });
   assert.equal(ownerPreview.status, 200);
@@ -289,7 +296,7 @@ test('DeepAgent endpoints require login and isolate projects, chat and files by 
   assert.match(ownerCssText, /@import ['"]\/api\/deep\/projects\/\d+\/preview\/dist\/assets\/theme\.css['"]/);
 
   // Root-level assets are their own preview root; do not duplicate the assets/ segment.
-  const rootAssetsDir = join(TMP, 'deep-projects', String(projectId), 'assets');
+  const rootAssetsDir = join(villaRoot, 'assets');
   mkdirSync(rootAssetsDir, { recursive: true });
   writeFileSync(join(rootAssetsDir, 'app.css'), "body{background:url('/assets/root-hero.png')}@import '/assets/root-theme.css';");
   writeFileSync(join(rootAssetsDir, 'root-hero.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
