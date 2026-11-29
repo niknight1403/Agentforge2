@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createMcpAdminApi } from '../mcp-admin-api.mjs';
 import { createMcpRuntimeSupervisor } from '../mcp-runtime-supervisor.mjs';
 
-function fixture() {
+function fixture(externalProviderStatus) {
   const servers = new Map([['server_1', {
     id: 'server_1', name: 'local tools', transport: 'stdio', status: 'pending',
     credentialRef: 'vault-secret-ref', config: { featureFlag: true },
@@ -37,7 +37,7 @@ function fixture() {
     async stopServer(id) { calls.push(['stop', id]); },
     getSnapshot: () => ({ connectedServerIds: [] }),
   };
-  return { api: createMcpAdminApi({ registry, supervisor }), servers, tools, calls };
+  return { api: createMcpAdminApi({ registry, supervisor, externalProviderStatus }), servers, tools, calls };
 }
 
 test('MCP admin API denies non-admin callers before touching registry', async () => {
@@ -313,4 +313,16 @@ test('MCP supervisor bounds stop during pending startup and cleans a late adapte
   await assert.rejects(starting, { code: 'MCP_RUNTIME_START_CANCELLED' });
   assert.equal(closeCount, 1);
   assert.deepEqual(supervisor.getSnapshot().cleanupBlockedServerIds, ['server-1']);
+});
+
+test('external provider status is admin-only and strictly redacted',async()=>{
+ let reads=0;
+ const {api}=fixture(()=>{reads++;return [{id:'github',status:'disabled',reason:'missing_token',credentialEnv:'GITHUB_TOKEN',token:'fixture-secret'}];});
+ const request={method:'GET',pathname:'/api/admin/mcp/providers'};
+ assert.equal((await api(request)).status,403);
+ assert.equal(reads,0);
+ const result=await api({...request,isAdmin:true});
+ assert.equal(result.status,200);
+ assert.deepEqual(result.body,{providers:[{id:'github',status:'disabled',reason:'missing_token'}]});
+ assert.equal(reads,1);
 });
