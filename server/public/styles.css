@@ -210,6 +210,8 @@ h1 span { background: linear-gradient(90deg, var(--cyan), var(--purple)); -webki
 .row-actions { display: flex; gap: 8px; align-items: center; margin-top: 8px; flex-wrap: wrap; }
 button.compact { font-size: 11px; font-weight: 700; padding: 7px 10px; border-radius: 10px; border: 1px solid var(--border); color: var(--text); background: rgba(0, 229, 255, 0.06); min-height: 36px; }
 .route-row.off { opacity: 0.55; }
+.route-control select { display: block; width: 100%; min-height: 46px; box-sizing: border-box; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; color: var(--text); background: rgba(7, 9, 14, 0.6); font: inherit; color-scheme: dark; }
+.route-control select:focus-visible { border-color: var(--cyan); outline: 2px solid var(--cyan); outline-offset: 2px; }
 .advanced { margin-top: 10px; border: 1px solid var(--border); border-radius: 12px; padding: 10px; }
 .advanced summary { font-size: 13px; font-weight: 700; color: var(--cyan); min-height: 44px; display: flex; align-items: center; }
 .advanced summary::marker { color: var(--cyan); }

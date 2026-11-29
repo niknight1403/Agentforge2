@@ -22,12 +22,41 @@ const PROVIDERS = Object.freeze({
 
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
 
+const ROUTE_PROVIDER_PRESETS = Object.freeze([
+  { provider: 'groq', label: 'Groq', baseUrl: 'https://api.groq.com/openai/v1', keyEnv: 'GROQ_API_KEY' },
+  { provider: 'cerebras', label: 'Cerebras', baseUrl: 'https://api.cerebras.ai/v1', keyEnv: 'CEREBRAS_API_KEY' },
+  { provider: 'gemini-openai', label: 'Google Gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', keyEnv: 'GEMINI_API_KEY' },
+  { provider: 'mistral', label: 'Mistral', baseUrl: 'https://api.mistral.ai/v1', keyEnv: 'MISTRAL_API_KEY' },
+  { provider: 'openrouter', label: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', keyEnv: 'OPENROUTER_API_KEY' },
+  { provider: 'huggingface', label: 'Hugging Face', baseUrl: 'https://router.huggingface.co/v1', keyEnv: 'HUGGINGFACE_API_KEY' },
+  { provider: 'xai', label: 'xAI', baseUrl: 'https://api.x.ai/v1', keyEnv: 'XAI_API_KEY' },
+  { provider: 'fal', label: 'Fal.ai', baseUrl: 'https://fal.run/openrouter/router/openai/v1', keyEnv: 'FAL_KEY' },
+  { provider: 'sambanova', label: 'SambaNova', baseUrl: 'https://api.sambanova.ai/v1', keyEnv: 'SAMBANOVA_API_KEY' },
+  { provider: 'nvidia', label: 'NVIDIA NIM', baseUrl: 'https://integrate.api.nvidia.com/v1', keyEnv: 'NVIDIA_API_KEY' },
+  { provider: 'zhipu', label: 'Zhipu', baseUrl: 'https://open.bigmodel.cn/api/paas/v4', keyEnv: 'ZHIPU_API_KEY' },
+  { provider: 'chutes', label: 'Chutes', baseUrl: 'https://llm.chutes.ai/v1', keyEnv: 'CHUTES_API_KEY' },
+  { provider: 'hyperbolic', label: 'Hyperbolic', baseUrl: 'https://api.hyperbolic.xyz/v1', keyEnv: 'HYPERBOLIC_API_KEY' },
+  { provider: 'together', label: 'Together AI', baseUrl: 'https://api.together.xyz/v1', keyEnv: 'TOGETHER_API_KEY' },
+  { provider: 'pollinations', label: 'Pollinations', baseUrl: 'https://text.pollinations.ai/openai', keyEnv: '' },
+  { provider: 'ollama', label: 'Ollama (localhost)', baseUrl: 'http://127.0.0.1:11434/v1', keyEnv: '' },
+  { provider: 'lmstudio', label: 'LM Studio (localhost)', baseUrl: 'http://127.0.0.1:1234/v1', keyEnv: '' },
+]);
+
+export function listLlmRouteProviderPresets() {
+  return ROUTE_PROVIDER_PRESETS.map((preset) => ({ ...preset }));
+}
+
 export function validateLlmRouteInput(input = {}) {
-  const provider = String(input.provider || '').trim().toLowerCase();
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    return { ok: false, error: 'ROUTE_INPUT_INVALID' };
+  }
+  if (typeof input.provider !== 'string') return { ok: false, error: 'PROVIDER_NOT_ALLOWED' };
+  const provider = input.provider.trim().toLowerCase();
   const policy = PROVIDERS[provider];
   if (!policy) return { ok: false, error: 'PROVIDER_NOT_ALLOWED' };
 
-  const raw = String(input.baseUrl || '').trim();
+  if (typeof input.baseUrl !== 'string') return { ok: false, error: 'ENDPOINT_INVALID' };
+  const raw = input.baseUrl.trim();
   if (!raw || raw.length > 2048) return { ok: false, error: 'ENDPOINT_INVALID' };
   let url;
   try { url = new URL(raw); } catch { return { ok: false, error: 'ENDPOINT_INVALID' }; }
@@ -44,7 +73,8 @@ export function validateLlmRouteInput(input = {}) {
     if (url.protocol !== 'https:' || !policy.hosts.includes(host)) return { ok: false, error: 'ENDPOINT_NOT_ALLOWED' };
   }
 
-  const keyEnv = String(input.keyEnv || '').trim();
+  if (input.keyEnv != null && typeof input.keyEnv !== 'string') return { ok: false, error: 'KEY_ENV_NOT_ALLOWED' };
+  const keyEnv = (input.keyEnv || '').trim();
   if (keyEnv && !policy.keyEnvs.includes(keyEnv)) return { ok: false, error: 'KEY_ENV_NOT_ALLOWED' };
   if (provider === 'lmstudio' && keyEnv) return { ok: false, error: 'KEY_ENV_NOT_ALLOWED' };
 

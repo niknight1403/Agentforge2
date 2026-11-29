@@ -514,8 +514,30 @@ async function renderChain(targetId, chain) {
   if (!Array.isArray(chain) || !chain.length) { el.innerHTML = '<p class="hint">Keine passende, konfigurierte Route verfügbar.</p>'; return; }
   el.innerHTML = chain.map((r, i) => `<div class="chain-node"><span class="chain-position">${i + 1}</span><div><b>${esc(r.name)}</b><small>${esc(r.model || r.provider)} · ${r.local ? 'lokal' : r.free ? 'kostenlos' : 'Cloud'}</small></div>${i < chain.length - 1 ? '<span class="chain-arrow" aria-hidden="true">↓</span>' : ''}</div>`).join('');
 }
+let routeProviderPresetsLoaded = false;
+async function loadRouteProviderPresets() {
+  const presets = await api('/api/llm/providers');
+  if (!Array.isArray(presets)) return false;
+  const select = $('#rProvider');
+  if (!select) return false;
+  select.innerHTML = presets.map((preset) => `<option value="${esc(preset.provider)}" data-base-url="${esc(preset.baseUrl)}" data-key-env="${esc(preset.keyEnv)}">${esc(preset.label)}</option>`).join('');
+  if (!select.dataset.changeBound) {
+    select.addEventListener('change', syncRouteProviderPreset);
+    select.dataset.changeBound = '1';
+  }
+  routeProviderPresetsLoaded = true;
+  syncRouteProviderPreset();
+  return true;
+}
+function syncRouteProviderPreset() {
+  const option = $('#rProvider')?.selectedOptions?.[0];
+  if (!option) return;
+  $('#rUrl').value = option.dataset.baseUrl || '';
+  $('#rKeyEnv').value = option.dataset.keyEnv || '';
+}
 async function loadRoutes() {
   const [routes, status] = await Promise.all([api('/api/routes'), api('/api/llm/status')]);
+  if (!routeProviderPresetsLoaded) await loadRouteProviderPresets();
   if (!Array.isArray(routes)) return;
   $('#routeCount').textContent = routes.length;
   if (!status.error) {
@@ -615,10 +637,20 @@ async function loadCustomThemes() {
   if (stored && themes[stored]) applyTheme(stored);
 }
 async function addRoute() {
-  const name = $('#rName').value.trim(); const url = $('#rUrl').value.trim();
-  if (!name || !url) { toast('Name und Base URL angeben'); return; }
-  await api('/api/routes', { method: 'POST', body: { name, provider: 'openai-compatible', baseUrl: url, model: $('#rModel').value.trim(), keyEnv: $('#rKeyEnv').value.trim(), priority: 10 } });
-  toast('Route gespeichert'); loadRoutes();
+  const name = $('#rName').value.trim();
+  const provider = $('#rProvider').value;
+  const model = $('#rModel').value.trim();
+  if (!name || !provider || !model) { toast('Name, Anbieter und Modell angeben'); return; }
+  const option = $('#rProvider').selectedOptions[0];
+  const result = await api('/api/routes', {
+    method: 'POST',
+    body: { name, provider, baseUrl: option.dataset.baseUrl, model, keyEnv: option.dataset.keyEnv || '', priority: 10 }
+  });
+  if (result.error) { toast(result.error); return; }
+  $('#rName').value = '';
+  $('#rModel').value = '';
+  toast('Route gespeichert');
+  loadRoutes();
 }
 async function loadSecrets() {
   const list = await api('/api/secrets');

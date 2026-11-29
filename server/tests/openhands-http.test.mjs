@@ -32,6 +32,38 @@ test('OpenHands Canvas integration endpoint returns a sanitized, configured brow
 });
 
 
+test('provider endpoint lists only the curated route presets', async () => {
+  const response = await fetch(`${base}/api/llm/providers`, { signal: AbortSignal.timeout(10000) });
+  assert.equal(response.status, 200);
+  const providers = await response.json();
+  assert.ok(Array.isArray(providers) && providers.length > 0);
+  assert.equal(providers.some((provider) => provider.provider === 'modal'), false);
+  for (const provider of providers) {
+    assert.deepEqual(Object.keys(provider).sort(), ['baseUrl', 'keyEnv', 'label', 'provider']);
+  }
+});
+
+test('public route inventory omits endpoint and secret-reference metadata', async () => {
+  const response = await fetch(`${base}/api/routes`, { signal: AbortSignal.timeout(10000) });
+  assert.equal(response.status, 200);
+  const routes = await response.json();
+  assert.ok(Array.isArray(routes));
+  for (const route of routes) {
+    assert.equal(Object.hasOwn(route, 'base_url'), false);
+    assert.equal(Object.hasOwn(route, 'key_env'), false);
+  }
+});
+
+test('MCP tool transport requires an authenticated administrator', async () => {
+  const response = await fetch(`${base}/api/mcp`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: {} }),
+    signal: AbortSignal.timeout(10000)
+  });
+  assert.equal(response.status, 401);
+});
+
 test('open mode never grants anonymous LLM route mutation privileges', async () => {
   const headers = { 'Content-Type': 'application/json' };
   const create = await fetch(`${base}/api/routes`, {

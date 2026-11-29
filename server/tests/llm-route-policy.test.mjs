@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { validateLlmRouteInput } from '../llm-route-policy.mjs';
+import { listLlmRouteProviderPresets, validateLlmRouteInput } from '../llm-route-policy.mjs';
 
 test('allows only canonical HTTPS provider endpoints and provider-specific key aliases', () => {
   assert.deepEqual(validateLlmRouteInput({
@@ -14,6 +14,28 @@ test('allows only canonical HTTPS provider endpoints and provider-specific key a
   assert.equal(validateLlmRouteInput({
     provider: 'ollama', baseUrl: 'http://127.0.0.1:11434/v1', keyEnv: ''
   }).ok, true);
+});
+
+test('provider presets use only endpoints accepted by the route policy', () => {
+  const presets = listLlmRouteProviderPresets();
+  assert.ok(presets.length > 0);
+  assert.ok(presets.every((preset) => preset.provider !== 'modal'));
+  for (const preset of presets) {
+    const result = validateLlmRouteInput(preset);
+    assert.equal(result.ok, true, `${preset.provider}: ${result.error}`);
+    assert.equal(result.provider, preset.provider);
+    assert.equal(result.baseUrl, preset.baseUrl);
+    assert.equal(result.keyEnv, preset.keyEnv);
+  }
+});
+
+test('rejects non-object route payloads without throwing', () => {
+  for (const input of [null, [], 'groq', 4]) {
+    assert.deepEqual(validateLlmRouteInput(input), { ok: false, error: 'ROUTE_INPUT_INVALID' });
+  }
+  assert.equal(validateLlmRouteInput({ provider: ['groq'], baseUrl: 'https://api.groq.com/v1', keyEnv: 'GROQ_API_KEY' }).ok, false);
+  assert.equal(validateLlmRouteInput({ provider: 'groq', baseUrl: ['https://api.groq.com/v1'], keyEnv: 'GROQ_API_KEY' }).ok, false);
+  assert.equal(validateLlmRouteInput({ provider: 'groq', baseUrl: 'https://api.groq.com/v1', keyEnv: 0 }).ok, false);
 });
 
 test('rejects attacker-controlled hosts, protocols, paths, credentials and secret aliases', () => {

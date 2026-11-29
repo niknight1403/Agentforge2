@@ -10,7 +10,8 @@ import { activeDirections,consumeDirections,directorHistory,directorStatus,postI
 import { burnTitle,freeMediaStatus,imagesToVideo,mediaToolInventory,resizeImage,videoThumbnail } from './free-media-tools.mjs';
 import { syncCascadeRoutes, syncFreeRouteFlags, isFreeRoute, freeOnlyEnabled, seedRouteCatalog } from './llm-config.mjs';
 import { mediaCapabilities } from './media.mjs';
-import { validateLlmRouteInput } from './llm-route-policy.mjs';
+import { listLlmRouteProviderPresets, validateLlmRouteInput } from './llm-route-policy.mjs';
+import { validateMcpToolCall } from './mcp-http-policy.mjs';
 import http from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
 import { pipeline } from 'node:stream';
@@ -238,6 +239,26 @@ function readBody(req) {
   });
 }
 
+async function readRouteBody(req) {
+  let body;
+  try {
+    body = await readBody(req);
+  } catch (error) {
+    if (error?.statusCode === 413) throw error;
+    const invalid = new Error('Invalid JSON request body.');
+    invalid.statusCode = 400;
+    invalid.code = 'REQUEST_BODY_INVALID';
+    throw invalid;
+  }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    const invalid = new Error('Route request body must be a JSON object.');
+    invalid.statusCode = 400;
+    invalid.code = 'ROUTE_BODY_INVALID';
+    throw invalid;
+  }
+  return body;
+}
+
 function readRawBody(req, limit = 5_000_000) {
   return new Promise((resolveP, reject) => {
     const chunks = []; let size = 0;
@@ -407,10 +428,19 @@ async function api(req, res, url) {
     if (!isAdmin) {
       return json(res, 401, { jsonrpc: '2.0', error: { code: -32000, message: 'Admin-Login erforderlich (Bearer-Token).' }, id: null });
     }
-    const body = await readBody(req).catch(() => null);
-    const rid = body && body.id !== undefined ? body.id : null;
+    let body;
+    try {
+      body = await readBody(req);
+    } catch (error) {
+      if (error?.statusCode === 413) return json(res, 413, { error: 'Request body too large.', code: 'BODY_TOO_LARGE' });
+      body = null;
+    }
+    const requestedId = body && body.id !== undefined ? body.id : null;
+    const validId = requestedId === null || (typeof requestedId === 'string' && requestedId.length <= 256)
+      || (typeof requestedId === 'number' && Number.isFinite(requestedId));
+    const rid = validId ? requestedId : null;
     const rpcErr = (code, message) => json(res, 200, { jsonrpc: '2.0', error: { code, message }, id: rid });
-    if (!body || body.jsonrpc !== '2.0' || typeof body.method !== 'string') {
+    if (!validId || !body || typeof body !== 'object' || Array.isArray(body) || body.jsonrpc !== '2.0' || typeof body.method !== 'string') {
       return rpcErr(-32600, 'Ungueltige JSON-RPC-2.0-Anfrage (jsonrpc und method noetig).');
     }
     if (body.method === 'initialize') {
@@ -440,20 +470,16 @@ async function api(req, res, url) {
       });
     }
     if (body.method === 'tools/call') {
-      const name = body.params?.name;
-      const a = body.params?.arguments || {};
-      if (!name) return rpcErr(-32602, 'params.name fehlt.');
-      const villaId = Number(a.villa_id ?? a.villaId ?? 0);
-      if (!villaId) return rpcErr(-32602, 'params.arguments.villa_id fehlt — Werkzeuge laufen im Villa-Kontext.');
+      const call = validateMcpToolCall(body.params);
+      if (!call.ok) return rpcErr(-32602, call.error);
       try {
-        const toolArgs = a.args && typeof a.args === 'object' ? a.args : a;
-        const out = await runTool({ villaId, agentId: 0 }, name, toolArgs);
+        const out = await runTool({ villaId: call.villaId, agentId: 0 }, call.name, call.toolArgs);
         return json(res, 200, { jsonrpc: '2.0', result: { content: [{ type: 'text', text: String(out).slice(0, 60000) }] }, id: rid });
       } catch (err) {
         return rpcErr(-32000, `Werkzeugaufruf fehlgeschlagen: ${String(err?.message || err).slice(0, 300)}`);
       }
     }
-    return rpcErr(-32601, `Unbekannte Methode: ${body.method}`);
+    return rpcErr(-32601, `Unbekannte Methode: ${body.method.slice(0, 160)}`);
   }
   if (p === '/api/system/runtime-capabilities' && m === 'GET') {
     if (!openMode && !isAdmin) return json(res, 403, { error: 'Administrator role required.' });
@@ -804,24 +830,44 @@ async function api(req, res, url) {
     } catch(e) { return json(res,503,{error:String(e?.message||e).slice(0,300)}); }
   }
   if (p === '/api/llm/status' && m === 'GET') return json(res,200,routingStatus());
+  if (p === '/api/llm/providers' && m === 'GET') return json(res, 200, listLlmRouteProviderPresets());
   if (p === '/api/routes' && m === 'GET') {
     const rows = db.prepare('SELECT * FROM routes ORDER BY priority ASC, id ASC').all();
-    return json(res, 200, rows.map((r) => ({ ...r, hasKey: r.provider === 'offline' || !!resolveKey(r.key_env) })));
+    if (isAdmin) return json(res, 200, rows.map((r) => ({ ...r, hasKey: r.provider === 'offline' || !!resolveKey(r.key_env) })));
+    return json(res, 200, rows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      provider: r.provider,
+      model: r.model,
+      is_free: r.is_free,
+      enabled: r.enabled,
+      priority: r.priority,
+      status: r.status,
+      ok: r.ok,
+      fail: r.fail,
+      lat_ms: r.lat_ms,
+      tokens: r.tokens,
+      last_used: r.last_used,
+      hasKey: r.provider === 'offline' || !!resolveKey(r.key_env)
+    })));
   }
   if (p === '/api/routes' && m === 'POST') {
     if (!isAdmin) return json(res, 403, { error: 'Administrator role required.' });
-    const b = await readBody(req);
+    const b = await readRouteBody(req);
     const validation = validateLlmRouteInput(b);
     if (!validation.ok) return json(res, 400, { error: validation.error });
     const model = String(b.model || '').trim();
     if (!model || model.length > 160 || !/^[a-z0-9._:/-]+$/i.test(model)) return json(res, 400, { error: 'MODEL_INVALID' });
+    if (b.name != null && typeof b.name !== 'string') return json(res, 400, { error: 'ROUTE_NAME_INVALID' });
     const name = String(b.name || 'Route').trim().slice(0, 120) || 'Route';
     const route = { provider: validation.provider, base_url: validation.baseUrl, model };
     const free = isFreeRoute(route) ? 1 : 0;
-    const priority = Number.isInteger(Number(b.priority)) ? Math.max(1, Math.min(999, Number(b.priority))) : 10;
+    if (b.priority != null && !['number', 'string'].includes(typeof b.priority)) return json(res, 400, { error: 'ROUTE_PRIORITY_INVALID' });
+    const requestedPriority = b.priority == null ? 10 : Number(b.priority);
+    if (!Number.isInteger(requestedPriority) || requestedPriority < 1 || requestedPriority > 999) return json(res, 400, { error: 'ROUTE_PRIORITY_INVALID' });
     const id = db.prepare(
       'INSERT INTO routes (name, provider, base_url, model, key_env, is_free, enabled, priority, weight, status, ok, fail, last_used) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)'
-    ).run(name, validation.provider, validation.baseUrl, model, validation.keyEnv, free, 0, priority, 1, 'NEW', 0, 0, 0).lastInsertRowid;
+    ).run(name, validation.provider, validation.baseUrl, model, validation.keyEnv, free, 0, requestedPriority, 1, 'NEW', 0, 0, 0).lastInsertRowid;
     return json(res, 201, { id });
   }
   if (parts[0] === 'api' && parts[1] === 'routes' && parts[2] && m === 'PATCH') {
@@ -829,10 +875,15 @@ async function api(req, res, url) {
     const routeId = Number(parts[2]);
     if (!Number.isSafeInteger(routeId) || routeId < 1) return json(res, 400, { error: 'ROUTE_ID_INVALID' });
     if (!db.prepare('SELECT id FROM routes WHERE id = ?').get(routeId)) return json(res, 404, { error: 'ROUTE_NOT_FOUND' });
-    const b = await readBody(req);
-    const priority = b.priority == null ? null : Number(b.priority);
+    const b = await readRouteBody(req);
+    const hasEnabled = Object.hasOwn(b, 'enabled');
+    const hasPriority = Object.hasOwn(b, 'priority') && b.priority != null;
+    if (!hasEnabled && !hasPriority) return json(res, 400, { error: 'ROUTE_UPDATE_EMPTY' });
+    if (hasEnabled && typeof b.enabled !== 'boolean') return json(res, 400, { error: 'ROUTE_ENABLED_INVALID' });
+    if (hasPriority && !['number', 'string'].includes(typeof b.priority)) return json(res, 400, { error: 'ROUTE_PRIORITY_INVALID' });
+    const priority = hasPriority ? Number(b.priority) : null;
     if (priority != null && (!Number.isInteger(priority) || priority < 1 || priority > 999)) return json(res, 400, { error: 'ROUTE_PRIORITY_INVALID' });
-    if (typeof b.enabled === 'boolean') db.prepare('UPDATE routes SET enabled = ? WHERE id = ?').run(b.enabled ? 1 : 0, routeId);
+    if (hasEnabled) db.prepare('UPDATE routes SET enabled = ? WHERE id = ?').run(b.enabled ? 1 : 0, routeId);
     if (priority != null) db.prepare('UPDATE routes SET priority = ? WHERE id = ?').run(priority, routeId);
     return json(res, 200, { ok: true });
   }
