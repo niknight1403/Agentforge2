@@ -206,10 +206,12 @@ export function llmRequestTimeoutMs(route, opts = {}) {
 }
 const localModels=new Map();
 async function callOpenAiCompatibleRaw(route, messages, opts) {
-  // Validate persisted routes before transmitting any credential. Test fixtures
-  // use isolated loopback HTTP servers with synthetic provider credentials.
+  // Validate persisted routes before transmitting any credential. Self-hosted
+  // routes (loopback / .local) are deployment-owned and bypass the public
+  // provider allowlist; every other route must pass strict endpoint policy.
+  // The offline route never reaches this function (filtered upstream).
   const validation = validateLlmRouteInput({ provider: route.provider, baseUrl: route.base_url, keyEnv: route.key_env });
-  if (!validation.ok && !(process.env.VF_TEST === '1' && isLocalRoute(route))) {
+  if (!validation.ok && !isLocalEndpoint(route.base_url)) {
     throw Object.assign(new Error('LLM route rejected by endpoint policy'), { code: validation.error });
   }
   const timeoutMs = llmRequestTimeoutMs(route, opts);
