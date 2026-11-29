@@ -63,7 +63,7 @@ function validateServerInput(input) {
  * Runtime launch policy and SDK constructors remain server-owned dependencies
  * of the injected supervisor, never fields accepted from an API request.
  */
-export function createMcpAdminApi({ registry, supervisor, externalProviderStatus } = {}) {
+export function createMcpAdminApi({ registry, supervisor, externalProviderStatus, externalProviderProbe } = {}) {
   const requiredRegistryMethods = [
     'registerMcpServer', 'listMcpServers', 'getMcpServer', 'listMcpTools',
     'setMcpToolPolicy', 'setMcpServerStatus', 'removeMcpServer',
@@ -80,6 +80,9 @@ export function createMcpAdminApi({ registry, supervisor, externalProviderStatus
     }
 
     try {
+      if (method === 'POST' && pathname === '/api/admin/mcp/providers/probe' && typeof externalProviderProbe === 'function') {
+        return response(200, { providers: (await externalProviderProbe()).map(({id,status,reason,discovery})=>({id,status,reason,discovery})) });
+      }
       if (method === 'GET' && pathname === '/api/admin/mcp/providers' && typeof externalProviderStatus === 'function') {
         return response(200, { providers: externalProviderStatus().map(({id,status,reason})=>({id,status,reason})) });
       }
