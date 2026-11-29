@@ -12,3 +12,18 @@ for(const [name,mutate] of [
  ['unexpected secret field',p=>p[1].token='fixture'],
  ['premature activation',p=>p[0].status='active']
 ])test('catalog rejects '+name,()=>{const c=loadCatalog();mutate(c.providers);assert.throws(()=>validateCatalog(c));});
+
+import {listExternalMcpProviderStatus} from '../mcp-external-provider-status.mjs';
+test('missing credentials disable authenticated providers without blocking discovery status',()=>{
+ const status=listExternalMcpProviderStatus({});
+ assert.equal(status.find(p=>p.id==='github').reason,'missing_token');
+ assert.equal(status.find(p=>p.id==='context7').reason,'missing_token');
+ assert.equal(status.find(p=>p.id==='deepwiki').reason,'pending_verification');
+});
+test('credential fallback is ordered and never exposes credential values',()=>{
+ const status=listExternalMcpProviderStatus({GITHUB_MCP_TOKEN:' ',GITHUB_TOKEN:'fixture-value',GH_TOKEN:'other',CONTEXT7_TOKEN:'fixture-value'});
+ assert.equal(status.find(p=>p.id==='github').credentialEnv,'GITHUB_TOKEN');
+ assert.equal(status.find(p=>p.id==='context7').credentialEnv,'CONTEXT7_TOKEN');
+ assert.ok(status.every(p=>p.status==='disabled'));
+ assert.ok(!JSON.stringify(status).includes('fixture-value'));
+});
