@@ -1,27 +1,91 @@
 name: Build Android APK
 
 on:
-  # Production signing is only available from the protected main workflow context.
-  # Do not execute a tag's potentially unreviewed workflow definition with release secrets.
   workflow_dispatch:
   workflow_run:
-    workflows: [Hub-Deploy]
+    workflows: [Hub-Deploy, VillaForge Tag Intake]
     types: [completed]
-    branches: [main]
 
 concurrency:
-  group: villaforge-apk-${{ github.ref }}
+  group: villaforge-apk-${{ github.event.workflow_run.head_sha || github.sha }}
   cancel-in-progress: true
 
 permissions:
-  contents: write
-  id-token: write
-  attestations: write
-  artifact-metadata: write
+  contents: read
 
 jobs:
+  validate-version:
+    runs-on: ubuntu-latest
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      release_tag: ${{ steps.verify-tag.outputs.release_tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Untrusted Tag-Metadaten aus Tag-Intake-Lauf holen
+        if: github.event_name == 'workflow_run' && github.event.workflow_run.name == 'VillaForge Tag Intake'
+        uses: actions/download-artifact@v4
+        with:
+          name: villaforge-release-tag
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ github.event.workflow_run.id }}
+          path: ${{ runner.temp }}/villaforge-tag
+
+      - name: Tag, Commit, Main-Abstammung und Android-Version erneut prüfen
+        id: verify-tag
+        if: github.event_name == 'workflow_run' && github.event.workflow_run.name == 'VillaForge Tag Intake'
+        shell: bash
+        env:
+          TAG_RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          TAG_FILE="$RUNNER_TEMP/villaforge-tag/tag.txt"
+          test -s "$TAG_FILE" || { echo "::error::Tag-Metadaten fehlen."; exit 1; }
+          TAG="$(cat "$TAG_FILE")"
+          git show "$TAG_RUN_SHA:app/build.gradle.kts" > "$RUNNER_TEMP/tag-build.gradle.kts"
+          node scripts/validate-android-release-tag.mjs "$TAG" "$RUNNER_TEMP/tag-build.gradle.kts"
+          git fetch --no-tags origin "refs/tags/$TAG:refs/tags/$TAG"
+          TAG_SHA="$(git rev-parse "$TAG^{commit}")"
+          if [[ "$TAG_SHA" != "$TAG_RUN_SHA" ]]; then
+            echo "::error::Tag $TAG zeigt nicht auf den Commit des validierten Tag-Intake-Laufs."
+            exit 1
+          fi
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "$TAG_SHA" FETCH_HEAD; then
+            echo "::error::Tag $TAG zeigt nicht auf einen Commit, der in main enthalten ist."
+            exit 1
+          fi
+          NOTES="$(git show "$TAG_SHA:docs/releases/$TAG.md" 2>/dev/null || true)"
+          VERSION="${TAG#v}"
+          if ! grep -Fqx "## VillaForge $VERSION" <<<"$NOTES"; then
+            echo "::error::Release-Notizen für $TAG fehlen oder haben eine unpassende Überschrift."
+            exit 1
+          fi
+          echo "release_tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "Tag $TAG, Zielcommit und Android-Version wurden im vertrauenswürdigen Workflow geprüft."
+
   apk:
-    if: (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') && (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main')
+    needs: validate-version
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        ((github.event.workflow_run.name == 'Hub-Deploy' && github.event.workflow_run.head_branch == 'main') ||
+         github.event.workflow_run.name == 'VillaForge Tag Intake'))
+    outputs:
+      build_sha: ${{ steps.build-meta.outputs.build_sha }}
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+      artifact-metadata: write
     env:
       VF_BUILD_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
     runs-on: ubuntu-latest
@@ -29,6 +93,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.VF_BUILD_SHA }}
+          persist-credentials: false
+
+      - name: Verifizierten Build-Commit ausgeben
+        id: build-meta
+        run: echo "build_sha=$VF_BUILD_SHA" >> "$GITHUB_OUTPUT"
 
       - name: JDK 17 einrichten
         uses: actions/setup-java@v4
@@ -94,13 +163,40 @@ jobs:
             echo "The APK signature matches the configured protected release keystore."
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Release-Tag mit Android-Version abgleichen
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Gebaute APK-Metadaten gegen Gradle und Release-Tag prüfen
+        env:
+          RELEASE_TAG: ${{ needs.validate-version.outputs.release_tag }}
         run: |
-          APP_VERSION=$(sed -nE 's/.*versionName = "([^"]+)".*/\1/p' app/build.gradle.kts)
-          test "v$APP_VERSION" = "$GITHUB_REF_NAME" || {
-            echo "Tag $GITHUB_REF_NAME passt nicht zur Android-Version $APP_VERSION"; exit 1;
-          }
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, re, subprocess
+          from pathlib import Path
+
+          gradle = Path('app/build.gradle.kts').read_text()
+          version_matches = re.findall(r'^\s*versionName\s*=\s*"([^"\r\n]+)"\s*$', gradle, re.M)
+          code_matches = re.findall(r'^\s*versionCode\s*=\s*(\d+)\s*$', gradle, re.M)
+          if len(version_matches) != 1 or len(code_matches) != 1:
+              raise SystemExit('Expected exactly one versionName and versionCode in app/build.gradle.kts')
+          metadata = json.loads(Path('app/build/outputs/apk/release/output-metadata.json').read_text())
+          apk = next((item for item in metadata.get('elements', []) if item.get('outputFile') == 'app-release.apk'), None)
+          expected_version, expected_code = version_matches[0], int(code_matches[0])
+          if metadata.get('applicationId') != 'dev.villaforge.app' or not apk:
+              raise SystemExit('Release APK metadata is missing or has the wrong application ID')
+          if apk.get('versionName') != expected_version or int(apk.get('versionCode', -1)) != expected_code:
+              raise SystemExit('APK version metadata does not match app/build.gradle.kts')
+          android_home = Path(os.environ['ANDROID_HOME'])
+          build_tools = sorted((android_home / 'build-tools').glob('*/aapt'), key=lambda p: tuple(int(v) for v in p.parent.name.split('.')))
+          if not build_tools:
+              raise SystemExit('Android aapt tool is unavailable; cannot inspect the APK manifest')
+          manifest = subprocess.run([str(build_tools[-1]), 'dump', 'badging', 'app/build/outputs/apk/release/app-release.apk'], check=True, capture_output=True, text=True).stdout
+          package = re.search(r"^package: name='([^']+)' versionCode='([^']+)' versionName='([^']*)'", manifest, re.M)
+          if not package or package.group(1) != 'dev.villaforge.app' or package.group(2) != str(expected_code) or package.group(3) != expected_version:
+              raise SystemExit('APK manifest package/version does not match app/build.gradle.kts')
+          tag = os.environ.get('RELEASE_TAG', '')
+          if tag and tag != f'v{expected_version}':
+              raise SystemExit(f'Release tag {tag} does not match built APK version {expected_version}')
+          print(f'APK metadata verified: {metadata["applicationId"]} {expected_version} ({expected_code})')
+          PY
 
       - name: APK umbenennen
         run: cp app/build/outputs/apk/release/app-release.apk VillaForge.apk
@@ -169,40 +265,63 @@ jobs:
           fi
           node scripts/live-llm-smoke.mjs
 
-      - name: GitHub-Release mit getesteter APK erstellen
-        if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main'
+
+  publish-release:
+    needs: [validate-version, apk]
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.name == 'VillaForge Tag Intake' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      needs.validate-version.outputs.release_tag != ''
+    permissions:
+      actions: read
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.apk.outputs.build_sha }}
+          persist-credentials: false
+
+      - name: APK-Artefakt herunterladen
+        uses: actions/download-artifact@v4
+        with:
+          name: villaforge-apk
+          path: release-assets/apk
+
+      - name: Web-Artefakt herunterladen
+        uses: actions/download-artifact@v4
+        with:
+          name: villaforge-web
+          path: release-assets/web
+
+      - name: Verifizierte Assets unveränderlich veröffentlichen
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ needs.validate-version.outputs.release_tag }}
+          VF_BUILD_SHA: ${{ needs.apk.outputs.build_sha }}
         run: |
-          if [ "$GITHUB_REF" = "refs/heads/main" ]; then TAG="v$(sed -nE 's/.*versionName = "([^"]+)".*/\1/p' app/build.gradle.kts)"; fi
-          if [ "$GITHUB_REF" = "refs/heads/main" ]; then
-            LATEST_SHA=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
-            if [ "$LATEST_SHA" != "$VF_BUILD_SHA" ]; then
-              echo "Superseded build; retain artifacts but do not publish a release."
-              exit 0
-            fi
+          set -euo pipefail
+          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || {
+            echo "::error::Verified release tag is missing or malformed."; exit 1;
+          }
+          test -s release-assets/apk/VillaForge.apk
+          test -s release-assets/web/VillaForge-Web.zip
+          TAG_SHA=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq '.sha')
+          if [ "$TAG_SHA" != "$VF_BUILD_SHA" ]; then
+            echo "::error::Tag $TAG moved after preflight or no longer points at the built commit."
+            exit 1
           fi
-          # gh gibt bei 404/422 den Fehler-Body auf stdout aus; ohne Pruefung
-          # gilt "No commit found for SHA: v1.60.6" faelschlich als Tag-SHA und
-          # jede frische Version wird verweigert. Nur echte SHAs zaehlen.
-          TAG_SHA=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq '.sha' 2>/dev/null || true)
-          printf '%s' "$TAG_SHA" | grep -Eq '^[0-9a-f]{40}$' || TAG_SHA=""
-          if [ -n "$TAG_SHA" ] && [ "$TAG_SHA" != "$VF_BUILD_SHA" ]; then
-            # Kein Fehler: derselbe Versionsstand kann mehrere Commits haben
-            # (Doku-, Ops- oder Workflow-Aenderungen heben versionName nicht an).
-            # Der fremde Release bleibt unangetastet, die Artefakte liegen am Lauf.
-            echo "::notice::Release $TAG gehoert zu $TAG_SHA; dieser Build ist $VF_BUILD_SHA. Kein Upload, Artefakte bleiben am Lauf."
-            exit 0
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Release $TAG already exists; automatic releases are immutable and will not be overwritten."
+            exit 1
           fi
           NOTES="docs/releases/${TAG}.md"
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            if [ -f "$NOTES" ]; then gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file "$NOTES"; fi
-            gh release upload "$TAG" VillaForge.apk VillaForge-Web.zip --repo "$GITHUB_REPOSITORY" --clobber
-          elif [ -f "$NOTES" ]; then
-            gh release create "$TAG" VillaForge.apk VillaForge-Web.zip --target "$VF_BUILD_SHA" --repo "$GITHUB_REPOSITORY" \
-              --title "VillaForge $TAG" --notes-file "$NOTES"
-          else
-            gh release create "$TAG" VillaForge.apk VillaForge-Web.zip --target "$VF_BUILD_SHA" --repo "$GITHUB_REPOSITORY" \
-              --title "VillaForge $TAG" --generate-notes
+          if [ ! -s "$NOTES" ] || ! grep -Fqx "## VillaForge ${TAG#v}" "$NOTES"; then
+            echo "::error::Verified release notes are missing or have the wrong heading."
+            exit 1
           fi
+          gh release create "$TAG" release-assets/apk/VillaForge.apk release-assets/web/VillaForge-Web.zip \
+            --target "$VF_BUILD_SHA" --repo "$GITHUB_REPOSITORY" \
+            --title "VillaForge $TAG" --notes-file "$NOTES"

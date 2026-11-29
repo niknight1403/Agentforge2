@@ -1,0 +1,43 @@
+name: VillaForge Tag Intake
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  validate-tag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Validate tag format and Android version
+        run: node scripts/validate-android-release-tag.mjs "$GITHUB_REF_NAME"
+
+      - name: Prepare tag metadata for trusted workflow
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/villaforge-tag"
+          printf '%s\n' "$GITHUB_REF_NAME" > "$RUNNER_TEMP/villaforge-tag/tag.txt"
+
+      - name: Upload untrusted tag metadata only
+        uses: actions/upload-artifact@v4
+        with:
+          name: villaforge-release-tag
+          path: ${{ runner.temp }}/villaforge-tag/tag.txt
+          if-no-files-found: error
+          retention-days: 1
