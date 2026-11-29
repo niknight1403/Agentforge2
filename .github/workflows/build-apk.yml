@@ -7,7 +7,7 @@ on:
     types: [completed]
 
 concurrency:
-  group: villaforge-apk-${{ github.event.workflow_run.head_sha || github.sha }}
+  group: villaforge-apk-${{ github.event.workflow_run.id || github.run_id }}
   cancel-in-progress: true
 
 permissions:

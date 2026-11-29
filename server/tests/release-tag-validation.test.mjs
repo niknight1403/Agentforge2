@@ -53,6 +53,7 @@ test('tag intake workflow is read-only and does not receive secrets', () => {
 
 test('privileged workflow revalidates tag provenance before building and publishing', () => {
   assert.match(releaseWorkflow, /workflows: \[Hub-Deploy, VillaForge Tag Intake\]/);
+  assert.match(releaseWorkflow, /group: villaforge-apk-\$\{\{ github\.event\.workflow_run\.id \|\| github\.run_id \}\}/);
   assert.match(releaseWorkflow, /git merge-base --is-ancestor/);
   assert.match(releaseWorkflow, /head_repository\.full_name == github\.repository/);
   assert.match(releaseWorkflow, /needs: validate-version/);
