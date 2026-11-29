@@ -156,9 +156,24 @@ export function classifyProbe({ status = 0, ms = 0, responseValid = true } = {})
   return { state: 'ERROR', cooldownMs: 30_000, dead: 0, enabled: 1 };
 }
 
-/** Eine Route mit Mini-Prompt pruefen und Ergebnis in die DB schreiben. */
+/** Eine Route mit Mini-Prompt pruefen und Ergebnis in die DB schreiben.
+ * SSRF-/Leak-Schutz: Ein Credential wird nur an allowlistete Provider-Hosts
+ * (llm-route-policy) oder Loopback/.local-Endpunkte gesendet. Routen ohne
+ * Credential (key_env leer oder unaufloesbar) werden wie bisher ohne
+ * Netzaufruf als NOKEY abgewiesen. */
 export async function probeRoute(route, { fetchImpl = fetch, timeoutMs = 15_000 } = {}) {
+  const { validateLlmRouteInput } = await import('./llm-route-policy.mjs');
+  const { isLocalEndpoint } = await import('./route-selection.mjs');
+  const validation = validateLlmRouteInput({ provider: route.provider, baseUrl: route.base_url, keyEnv: route.key_env });
+  const credentialAllowed = validation.ok || isLocalEndpoint(route.base_url);
+  // Only attach a credential when the endpoint is allowlisted/local.
+  // Keyless routes (no key_env) are probed unauthenticated, as before.
+  const hasKeyEnv = Boolean(route.key_env);
+  const willSendCredential = credentialAllowed && hasKeyEnv;
   const headers = { 'Content-Type': 'application/json' };
+  if (hasKeyEnv && !credentialAllowed) {
+    return { id: route.id, name: route.name, state: 'NOKEY', ms: 0, status: 0 };
+  }
   if (route.key_env) {
     const row = db.prepare('SELECT value FROM secrets WHERE name = ?').get(route.key_env);
     const value = row?.value || process.env[route.key_env] || '';

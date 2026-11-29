@@ -58,3 +58,9 @@ test('allows the canonical keyless Pollinations endpoint', () => {
     ok: true, provider: 'pollinations', baseUrl: 'https://text.pollinations.ai/openai', keyEnv: ''
   });
 });
+
+test('rejects inherited object properties as provider names', () => {
+  for (const provider of ['constructor', '__proto__']) {
+    assert.equal(validateLlmRouteInput({ provider, baseUrl: 'https://api.groq.com/openai/v1', keyEnv: 'GROQ_API_KEY' }).ok, false);
+  }
+});

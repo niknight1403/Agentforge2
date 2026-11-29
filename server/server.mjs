@@ -824,8 +824,13 @@ async function api(req, res, url) {
     if (!isAdmin) return json(res, 403, { error: 'Administrator role required.' });
     const routeId = Number(parts[2]);
     if (!Number.isSafeInteger(routeId) || routeId < 1) return json(res, 400, { error: 'ROUTE_ID_INVALID' });
-    if (!db.prepare('SELECT id FROM routes WHERE id = ?').get(routeId)) return json(res, 404, { error: 'ROUTE_NOT_FOUND' });
+    const existingRoute = db.prepare('SELECT * FROM routes WHERE id = ?').get(routeId);
+    if (!existingRoute) return json(res, 404, { error: 'ROUTE_NOT_FOUND' });
     const b = await readBody(req);
+    if (b.enabled === true && existingRoute.provider !== 'offline') {
+      const validation = validateLlmRouteInput({ provider: existingRoute.provider, baseUrl: existingRoute.base_url, keyEnv: existingRoute.key_env });
+      if (!validation.ok) return json(res, 400, { error: validation.error });
+    }
     const priority = b.priority == null ? null : Number(b.priority);
     if (priority != null && (!Number.isInteger(priority) || priority < 1 || priority > 999)) return json(res, 400, { error: 'ROUTE_PRIORITY_INVALID' });
     if (typeof b.enabled === 'boolean') db.prepare('UPDATE routes SET enabled = ? WHERE id = ?').run(b.enabled ? 1 : 0, routeId);
