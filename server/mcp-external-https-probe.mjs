@@ -17,11 +17,12 @@ export function pinnedMcpOptions(providerId, addresses, allowedAddresses){
  }}};
 }
 export function postMcpProbe({providerId,addresses,allowedAddresses,payload,env=process.env}){
- const {url,options}=pinnedMcpOptions(providerId,addresses,allowedAddresses);
  const provider=loadCatalog().providers.find(p=>p.id===providerId);
+ if(!provider) throw new Error('Unknown MCP provider');
  if(!['initialize','notifications/initialized','tools/list'].includes(payload?.method)) throw new Error('Probe method not allowed');
  const key=provider.envRefs.find(k=>typeof env[k]==='string'&&env[k].trim());
  if(provider.auth==='bearer'&&!key) return Promise.resolve({status:'disabled',reason:'missing_token'});
+ const {url,options}=pinnedMcpOptions(providerId,addresses,allowedAddresses);
  const body=JSON.stringify(payload);
  if(Buffer.byteLength(body)>65536) throw new Error('Probe too large');
  return new Promise((resolve,reject)=>{
