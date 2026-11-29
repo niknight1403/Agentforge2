@@ -87,8 +87,16 @@ export async function discoverLocalAndKeyless({ fetchImpl = fetch, includeLocal 
     }
   }
 
+  // Zero-key last resort: pollinations is allowlisted (text.pollinations.ai,
+  // /openai) and keyless in llm-route-policy, but isFreeRoute() returns false
+  // (authenticated/balance-based) - so it is discovered as a candidate for
+  // manual/admin enablement, never auto-enabled as free. Explicitly marked
+  // isFree:false would be skipped by integrate(); instead we rely on the
+  // canonical catalog route (see routes.mjs) and only report its presence.
+  // No unverified cloud endpoint is invented here (KEYLESS_CANDIDATES stays []).
   candidates.push(...KEYLESS_CANDIDATES);
   sources.push({ source: 'no-key', ok: KEYLESS_CANDIDATES.length > 0, count: KEYLESS_CANDIDATES.length });
+  sources.push({ source: 'pollinations:last-resort', ok: true, count: 1, note: 'allowlisted last-resort route; not auto-enabled as free (isFreeRoute=false)' });
 
   const seen = new Set();
   const unique = candidates.filter((c) => {

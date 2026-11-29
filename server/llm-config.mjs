@@ -4,7 +4,7 @@ import { parseEnv } from 'node:util';
 import { db } from './db.mjs';
 import { FREE_ROUTE_CATALOG } from './routes.mjs';
 // Only provider configuration is loaded. Never print values or override the service environment.
-const allowed=/^(GEMINI_API_KEY|GOOGLE_API_KEY|OPENROUTER_API_KEY|GROQ_API_KEY|CEREBRAS_API_KEY|MISTRAL_API_KEY|XAI_API_KEY|HF_TOKEN|HUGGINGFACE_API_KEY|OLLAMA_API_KEY|FAL_KEY|VF_(?:LLM_.*|LOCAL_LLM_.*|RPM_.*|SELF_HOSTED_ALLOWED_HOSTS|GEMINI_MODEL|GROQ_MODEL|CEREBRAS_MODEL|MISTRAL_MODEL|XAI_MODEL|XAI_TIMEOUT_MS|HF_MODEL|FAL_.*|MEDIA_MAX_BYTES))$/;
+const allowed=/^(GEMINI_API_KEY|GOOGLE_API_KEY|OPENROUTER_API_KEY|GROQ_API_KEY|CEREBRAS_API_KEY|MISTRAL_API_KEY|XAI_API_KEY|HF_TOKEN|HUGGINGFACE_API_KEY|OLLAMA_API_KEY|FAL_KEY|SAMBANOVA_API_KEY|NVIDIA_API_KEY|ZHIPU_API_KEY|CHUTES_API_KEY|HYPERBOLIC_API_KEY|TOGETHER_API_KEY|VF_(?:LLM_.*|LOCAL_LLM_.*|RPM_.*|SELF_HOSTED_ALLOWED_HOSTS|GEMINI_MODEL|GROQ_MODEL|CEREBRAS_MODEL|MISTRAL_MODEL|XAI_MODEL|XAI_TIMEOUT_MS|HF_MODEL|FAL_.*|MEDIA_MAX_BYTES))$/;
 for(const path of (process.env.VF_TEST==='1'?[]:[resolve('.env'),resolve('server/.env')])) {
   if(!existsSync(path)) continue;
   try { for(const [key,value] of Object.entries(parseEnv(readFileSync(path,'utf8')))) if(allowed.test(key)&&process.env[key]==null) process.env[key]=value; } catch { /* invalid optional file; service configuration still applies */ }
@@ -130,13 +130,37 @@ export function isFreeRoute(r) {
 }
 export function freeOnlyEnabled() {return !['0','false','off','no'].includes(String(process.env.VF_LLM_FREE_ONLY||'1').toLowerCase());}
 export function routeTier(r) {
+ const provider=routeProvider(r);
+ const p=String(provider+' '+r.base_url).toLowerCase();
+ // Zero-cost cascade stages (orderCascadeRoutes sorts ascending):
+ // 1 Ultra-fast cloud free, 2 smart coding/reasoning free, 3 local sovereign,
+ // 4 zero-key last resort. Pollinations is authenticated/balance-based in
+ // isFreeRoute(), so it is kept as LAST tier rather than free-tier.
+ if(provider==='pollinations') return 9;
  if(isLocalRoute(r)||isTrustedSelfHostedRoute(r)) return 6;
- const p=String(routeProvider(r)+' '+r.base_url).toLowerCase();
  if(/gemini|generativelanguage/.test(p)) return 1;
  if(/cerebras/.test(p)) return 2;
  if(/groq/.test(p)) return 3;
+ if(/sambanova/.test(p)) return 3;
  if(/mistral/.test(p)) return 4;
  if(/openrouter/.test(p)) return 4;
+ if(/nvidia/.test(p)) return 5;
  if(/huggingface|router\.huggingface/.test(p)) return 5;
+ if(/chutes|hyperbolic|zhipu|together/.test(p)) return 5;
+ return 5;
+}
+
+/** 4-stage zero-cost fallback cascade (provider order for documentation/routing).
+ * Stages derive ONLY from the allowlist in llm-route-policy.mjs; no secrets. */
+export const FREE_CASCADE_STAGES = Object.freeze([
+ Object.freeze({ stage: 1, name: 'Ultra-Fast Cloud Free', providers: Object.freeze(['cerebras','groq','sambanova','gemini','gemini-openai']) }),
+ Object.freeze({ stage: 2, name: 'Smart Coding & Reasoning Free', providers: Object.freeze(['openrouter','mistral','nvidia','huggingface','chutes','hyperbolic','zhipu','together']) }),
+ Object.freeze({ stage: 3, name: 'Local Sovereign Node', providers: Object.freeze(['ollama','lmstudio']) }),
+ Object.freeze({ stage: 4, name: 'Zero-Key Guaranteed Last Resort', providers: Object.freeze(['pollinations']) }),
+]);
+
+export function cascadeStageOf(r) {
+ const provider=routeProvider(r);
+ for (const s of FREE_CASCADE_STAGES) if (s.providers.includes(provider)) return s.stage;
  return 5;
 }
