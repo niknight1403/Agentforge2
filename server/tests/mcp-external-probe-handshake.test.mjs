@@ -37,3 +37,12 @@ test('invalid initialize response still cleans up assigned session',async()=>{
  }),/Unsupported/);
  assert.equal(cleaned,true);
 });
+
+test('successful discovery fails closed when cleanup fails',async()=>{
+ await assert.rejects(probeExternalMcp({},async req=>{
+  if(req.closeSession) throw new Error('fixture');
+  if(req.payload.method==='initialize') return {...reply(1,{protocolVersion:'2025-03-26',capabilities:{tools:{}}}),sessionId:'fixture-session'};
+  if(req.payload.method==='notifications/initialized') return {status:'received'};
+  return reply(2,{tools:[]});
+ }),/cleanup unconfirmed/);
+});
