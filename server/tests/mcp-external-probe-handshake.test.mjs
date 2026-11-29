@@ -28,3 +28,12 @@ test('missing credentials stop handshake immediately',async()=>{
 test('unsupported capabilities fail closed',async()=>{
  await assert.rejects(probeExternalMcp({},async()=>reply(1,{protocolVersion:'2025-03-26',capabilities:{}})),/Unsupported/);
 });
+
+test('invalid initialize response still cleans up assigned session',async()=>{
+ let cleaned=false;
+ await assert.rejects(probeExternalMcp({},async req=>{
+  if(req.closeSession){cleaned=true;assert.equal(req.sessionId,'fixture-session');return {status:'received'};}
+  return {...reply(1,{protocolVersion:'invalid',capabilities:{}}),sessionId:'fixture-session'};
+ }),/Unsupported/);
+ assert.equal(cleaned,true);
+});
