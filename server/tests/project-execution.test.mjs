@@ -38,3 +38,14 @@ test('shared npm cache is never mounted implicitly; only an explicit per-job cac
   assert.ok(perJob.args.includes('type=bind,source='+realpathSync(tmpdir())+',target=/npm-cache'));
  }finally{if(before===undefined)delete process.env.VF_NPM_CACHE_DIR;else process.env.VF_NPM_CACHE_DIR=before;}
 });
+
+test('Rust sandbox uses configured dedicated image and rejects mutable tags',()=>{
+ const previous=process.env.VF_PROJECT_SANDBOX_RUST_IMAGE;
+ try {
+  const image='sha256:'+'c'.repeat(64);
+  process.env.VF_PROJECT_SANDBOX_RUST_IMAGE=image;
+  assert.deepEqual(projectExecution(tmpdir(),'cargo',['test'],{mode:'docker'}).args.slice(-3),[image,'cargo','test']);
+  process.env.VF_PROJECT_SANDBOX_RUST_IMAGE='rust:latest';
+  assert.throws(()=>projectExecution(tmpdir(),'cargo',['test'],{mode:'docker'}),/PINNED_IMAGE/);
+ } finally {if(previous===undefined)delete process.env.VF_PROJECT_SANDBOX_RUST_IMAGE;else process.env.VF_PROJECT_SANDBOX_RUST_IMAGE=previous;}
+});
