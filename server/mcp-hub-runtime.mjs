@@ -41,9 +41,28 @@ export const mcpRuntimeSupervisor = createMcpRuntimeSupervisor({
   },
 });
 
+// Coalesce concurrent administrator probes and retain only sanitized status.
+let externalProbeInFlight;
+let externalProbeSnapshot;
+let externalProbeAt=0;
+function externalStatus(){
+ return Date.now()-externalProbeAt<60000&&externalProbeSnapshot
+  ? externalProbeSnapshot : listExternalMcpProviderStatus();
+}
+function refreshExternalStatus(){
+ if(externalProbeInFlight) return externalProbeInFlight;
+ if(externalProbeSnapshot&&Date.now()-externalProbeAt<60000) return Promise.resolve(externalProbeSnapshot);
+ externalProbeInFlight=checkExternalMcpProviders({approvedAddresses:readApprovedMcpAddresses()})
+  .then(rows=>{
+   externalProbeSnapshot=rows.map(({id,status,reason,discovery})=>({id,status,reason,discovery}));
+   externalProbeAt=Date.now();
+   return externalProbeSnapshot;
+  }).finally(()=>{externalProbeInFlight=undefined;});
+ return externalProbeInFlight;
+}
 export const handleMcpAdminRequest = createMcpAdminApi({
   registry,
   supervisor: mcpRuntimeSupervisor,
-  externalProviderStatus: listExternalMcpProviderStatus,
-  externalProviderProbe: () => checkExternalMcpProviders({approvedAddresses:readApprovedMcpAddresses()}),
+  externalProviderStatus: externalStatus,
+  externalProviderProbe: refreshExternalStatus,
 });
