@@ -1,3 +1,4 @@
+import {aggregateAuditCheckCounts} from './villa-audit-diagnostics.mjs';
 /** Authenticated read-only production audit; outputs findings, never raw prompts or credentials. */
 import {writeFileSync,mkdirSync} from 'node:fs';
 import {dirname,resolve} from 'node:path';
@@ -52,6 +53,6 @@ export async function auditLiveVillas({baseUrl,email,password,fetchImpl=fetch}={
 }
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
  const path=resolve(process.env.VF_AUDIT_OUTPUT||'artifacts/villa-configuration/report.json');
- try{const report=await auditLiveVillas({baseUrl:process.env.VF_AUDIT_BASE_URL||'https://hub.cybersarah-ki.com',email:process.env.VF_ADMIN_EMAIL,password:process.env.VF_ADMIN_PASSWORD});mkdirSync(dirname(path),{recursive:true});writeFileSync(path,JSON.stringify(report,null,2)+'\n');console.log(JSON.stringify({source:report.source,summary:report.summary,complete:report.complete,productAcceptanceBlockers:report.productAcceptanceBlockers}));process.exitCode=report.complete&&!report.summary.blocked&&!report.summary.needsReview&&!report.source.testFixture?0:1;}
+ try{const report=await auditLiveVillas({baseUrl:process.env.VF_AUDIT_BASE_URL||'https://hub.cybersarah-ki.com',email:process.env.VF_ADMIN_EMAIL,password:process.env.VF_ADMIN_PASSWORD});mkdirSync(dirname(path),{recursive:true});writeFileSync(path,JSON.stringify(report,null,2)+'\n');console.log(JSON.stringify({source:report.source,summary:report.summary,complete:report.complete,productAcceptanceBlockers:report.productAcceptanceBlockers,checkCounts:aggregateAuditCheckCounts(report)}));process.exitCode=report.complete&&!report.summary.blocked&&!report.summary.needsReview&&!report.source.testFixture?0:1;}
  catch(error){console.error(formatAuditFailure(error));process.exitCode=2;}
 }
