@@ -37,3 +37,24 @@ test('swarm atomically creates role-bound agents and tasks within villa capacity
   assert.ok(rows.every(r => r.description.includes('Akzeptanz:') && r.description.includes('Liefervertrag:')));
   assert.equal(new Set(rows.map(r => r.agent_id)).size, 2);
 });
+
+
+test('builder roles bind to real agents and bounded tasks with role-specific tools', async () => {
+  const roles = ['AGENT_BUILDER','AUTOPILOT_BUILDER','TOOL_BUILDER','ROUTE_BUILDER','MULTI_OPTIMIZER'];
+  const villa = await agents.createVilla({ name: 'Builder', idea: 'Build and verify a useful app', agentCount: 2 });
+  const tasks = roles.map(role => ({ role, title: `${role} implementieren`, goal: 'Implementiere eine konkrete Projektfunktion', acceptance: 'Projektdateien und Tests belegen das Ergebnis' }));
+  const result = JSON.parse(await agents.runTool({ villaId: villa.villaId, agentId: villa.rootId }, 'swarm_dispatch', { tasks }));
+  assert.equal(result.dispatched, 5);
+  const rows = db.prepare('SELECT a.role,a.system_prompt,t.description,t.status FROM tasks t JOIN agents a ON a.id=t.agent_id WHERE t.villa_id=? AND a.role IN (?,?,?,?,?)').all(villa.villaId, ...roles);
+  assert.equal(rows.length, 5);
+  for (const row of rows) {
+    assert.ok(roles.includes(row.role));
+    assert.match(row.system_prompt, /project_run/);
+    assert.match(row.description, /Akzeptanz:/);
+    assert.equal(row.status, 'PENDING');
+  }
+  assert.match(agents.buildSystemPrompt('ROUTE_BUILDER'), /Free-Only/);
+  assert.match(agents.buildSystemPrompt('TOOL_BUILDER'), /Berechtigungs-/);
+  for (const role of roles) assert.equal(agents.guessRole({title: 'Aufgabe', description: `Rolle: ${role}.`}), role);
+  assert.equal(agents.guessRole({title:'Autopilot-Builder entwickeln',description:''}), 'AUTOPILOT_BUILDER');
+});

@@ -3,17 +3,20 @@ import assert from 'node:assert/strict';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { once } from 'node:events';
 
 process.env.VF_DB=join(mkdtempSync(join(tmpdir(),'vf-gateway-http-')),'test.db');
-process.env.PORT=String(42100+Math.floor(Math.random()*300));
+process.env.VF_TEST='1';
+process.env.PORT='0';
 process.env.HOST='127.0.0.1';
 process.env.VF_GATEWAY_JWT_SECRET='gateway-test-secret-minimum-length-32-bytes';
 delete process.env.REDIS_URL;
 const {db,now}=await import('../db.mjs');
 const {upsertUser}=await import('../auth.mjs');
 const {server}=await import('../server.mjs');
+if (!server.listening) await once(server,'listening');
 after(()=>server.close());
-const BASE=`http://127.0.0.1:${process.env.PORT}`;
+const BASE=`http://127.0.0.1:${server.address().port}`;
 async function api(path,method='GET',token,body,extra={}){const r=await fetch(BASE+path,{method,headers:{...(token?{'authorization':`Bearer ${token}`}:{ }),...(body?{'content-type':'application/json'}:{}),...extra},...(body?{body:JSON.stringify(body)}:{})});return {status:r.status,body:await r.json()};}
 
 test('gateway JWT and Redis-backed API key enforce scope and immediate revocation over HTTP',async()=>{

@@ -25,7 +25,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ inputs.tag }}
         run: |
-          RID=$(gh api "repos/niknight1403/Agentforge2/actions/workflows/build-apk.yml/runs" -f branch="$TAG" -f status=success -f per_page=20 --jq '[.workflow_runs[] | select(.head_branch == env.TAG and .conclusion == "success")][0].id')
+          RID=$(gh api --method GET "repos/niknight1403/Agentforge2/actions/workflows/build-apk.yml/runs" -f branch="$TAG" -f status=success -f per_page=20 --jq '[.workflow_runs[] | select(.head_branch == env.TAG and .conclusion == "success")][0].id')
           [ -z "$RID" ] || [ "$RID" = "null" ] && { echo "Kein erfolgreicher APK-Build fuer $TAG"; exit 1; }
           echo "Build-Lauf: $RID"
           AID=$(gh api "repos/niknight1403/Agentforge2/actions/runs/$RID/artifacts" --jq '[.artifacts[] | select(.name=="villaforge-apk")][0].id')

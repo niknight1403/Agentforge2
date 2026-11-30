@@ -58,3 +58,19 @@ test('scanner finds free models beyond 500 paid entries and rejects missing pric
   assert.equal(malformed.ok,false);
   assert.equal(db.prepare("SELECT enabled FROM routes WHERE model='vendor/late-free:free'").get().enabled,1);
 });
+
+test('large catalogs are discovered over multiple scans without disabling models beyond the batch limit', async () => {
+  const data = Array.from({length: 105}, (_, i) => ({id: `batch/model-${i}:free`, pricing: {prompt:'0', completion:'0'}}));
+  const fetchFn = async () => new Response(JSON.stringify({data}));
+  const first = await scanFreeRoutes({fetchFn});
+  assert.equal(first.freeCount, 105);
+  assert.equal(first.discovered, 100);
+  const second = await scanFreeRoutes({fetchFn});
+  assert.equal(second.discovered, 5);
+  const third = await scanFreeRoutes({fetchFn});
+  assert.equal(third.discovered, 0);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM routes WHERE model LIKE 'batch/%' AND enabled=1").get().n, 105);
+  data.splice(104, 1);
+  await scanFreeRoutes({fetchFn});
+  assert.equal(db.prepare("SELECT enabled FROM routes WHERE model='batch/model-104:free'").get().enabled, 0);
+});

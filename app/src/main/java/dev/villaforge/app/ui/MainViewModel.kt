@@ -231,12 +231,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun refreshDeepMessages(id: Long) {
         if (_state.value.busy) return
         try {
-            val (_, messages) = client.deepProjectDetail(id)
+            val (project, messages) = client.deepProjectDetail(id)
             _state.update { current ->
                 if (current.deepActiveProject?.id != id || current.busy) current
                 else {
                     val localOnly = current.deepMessages.filter { it.id == 0L }
-                    current.copy(deepMessages = messages + localOnly)
+                    current.copy(deepActiveProject = project, deepMessages = messages + localOnly)
                 }
             }
         } catch (_: Exception) { }

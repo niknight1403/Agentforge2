@@ -444,15 +444,17 @@ body {
 
 export const TAILWIND_CONFIG = `/** Tailwind scannt nur die eigenen Quellen, damit der Build klein bleibt. */
 export default {
-  content: ['./index.html', './src/**/*.{js,jsx}'],
+  content: { relative: true, files: ['./index.html', './src/**/*.{js,jsx}'] },
   theme: { extend: {} },
   plugins: [],
 };
 `;
 
-export const POSTCSS_CONFIG = `export default {
+export const POSTCSS_CONFIG = `import { fileURLToPath } from 'node:url';
+
+export default {
   plugins: {
-    tailwindcss: {},
+    tailwindcss: { config: fileURLToPath(new URL('./tailwind.config.js', import.meta.url)) },
     autoprefixer: {},
   },
 };

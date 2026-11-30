@@ -42,11 +42,9 @@ import { systemAudit, healTick, healActions } from './heal.mjs';
 import { startBuild, buildStatus, buildArtifact, previewInfo, previewFile, maybeAutoBuild } from './builds.mjs';
 import {deliveryEvidence} from './delivery-evidence.mjs';
 import { productGateForProjectDir } from './deep-product-gate.mjs';
-import { deepMissionBrief } from './deep-mission.mjs';
 import { classifyDeepDevelopmentIntent } from './deep-intent.mjs';
-import { villaLessonsContext } from './villa-knowledge.mjs';
 import { scanHandoverArtifacts } from './handover-artifacts.mjs';
-import { createDeepProject, listDeepProjects, deepProjectDetail, deepProjectDevelopmentStatus, deepChat, addDeepFile, deepFileById, deepPreviewFile, deleteDeepProject, deepProjectDir, linkDeepProjectVilla, isDeepProjectDeveloping, isInitialPlanPending, waitForInitialPlan, prepareDeepProjectHandover, runDeepProjectDevelopmentOnce } from './deepagent.mjs';
+import { createDeepProject, listDeepProjects, deepProjectDetail, deepProjectDevelopmentStatus, deepChat, addDeepFile, deepFileById, deepPreviewFile, deleteDeepProject, deepProjectDir, linkDeepProjectVilla, isDeepProjectDeveloping, isInitialPlanPending, prepareDeepProjectHandover, runDeepProjectDevelopmentOnce } from './deepagent.mjs';
 import { projectReadiness } from './deep-completion.mjs';
 import { keyforgeTick, keyforgeStatus } from './keyforge.mjs';
 import { routeforgeTick, routeforgeStatus } from './routeforge.mjs';
@@ -82,7 +80,8 @@ const deepProjectChatFn = process.env.VF_TEST === '1'
   ? async () => ({ content: 'CI fixture: Projekt verstanden. Stack und Meilensteine werden in den E2E-Tests separat verifiziert.' })
   : undefined;
 const PUBLIC_DIR = resolve(process.cwd(), 'server/public');
-const portIssue = !Number.isInteger(PORT) || PORT < 1 || PORT > 65535;
+// Only isolated tests may request an OS-assigned ephemeral port.
+const portIssue = !Number.isInteger(PORT) || PORT < (process.env.VF_TEST === '1' ? 0 : 1) || PORT > 65535;
 if (portIssue) {
   console.error(`Ungueltige PORT-Konfiguration: ${process.env.PORT}. Erlaubt ist eine ganze Zahl von 1 bis 65535.`);
   process.exit(1);
@@ -1560,12 +1559,6 @@ async function api(req, res, url) {
         const previousVillaId = Number(currentDetail.project.villa_id || 0);
         let villaId = previousVillaId;
         if (!villaId || !db.prepare('SELECT id FROM villas WHERE id=?').get(villaId)) {
-          const context = currentDetail.messages
-            .filter((message) => message.role === 'user' || message.role === 'assistant')
-            .slice(-8)
-            .map((message) => `${message.role === 'user' ? 'Nutzer' : 'Projekt-Experte'}: ${String(message.content).slice(0, 900)}`)
-            .join('\n');
-          const buildIdea = `${currentDetail.project.idea}\n\n${deepMissionBrief(currentDetail.project.idea)}\n\n${villaLessonsContext()}\n\nProjektanforderungen und DeepAgent-Plan:\n${context}`.slice(0, 9000);
           // Produkt-Gate (Nikos Auftrag 2026-11-02): Die Villa entsteht erst,
           // wenn das Projekt ein belegtes Produkt hervorgebracht hat. Fehlt ein
           // Beleg, antwortet der Endpunkt mit den konkreten Blockern.
@@ -1603,8 +1596,8 @@ async function api(req, res, url) {
           }
           // Apply product and handover gates before waiting on an LLM. A missing
           // provider must never mask a deterministic 409 gate response.
-          const initialPlan = await waitForInitialPlan(projectId);
-          if (initialPlan.offline) {
+          const prepared = await prepareDeepProjectHandover(projectId);
+          if (!prepared.ok) {
             return json(res, 503, {
               ok: false,
               projectId,
@@ -1613,7 +1606,7 @@ async function api(req, res, url) {
               message: 'Kein Sprachmodell erreichbar. Das Projekt bleibt gespeichert; bitte nach Wiederherstellung einer LLM-Route erneut starten.'
             });
           }
-          const built = await createVilla({ name: `Deep · ${detail.project.title}`.slice(0, 60), idea: buildIdea, agentCount: 12, mode: 'BUILD', force: true, ownerUserId: deepProjectOwnerUserId(projectId) });
+          const built = await createVilla({ name: `Deep · ${detail.project.title}`.slice(0, 60), idea: prepared.idea, agentCount: 12, mode: 'BUILD', force: true, ownerUserId: deepProjectOwnerUserId(projectId) });
           villaId = linkDeepProjectVilla(projectId, built.villaId);
         }
         const scheduled = isRunning(villaId)
@@ -2022,9 +2015,10 @@ const refreshedPrompts = refreshAgentPrompts();
 if (refreshedPrompts > 0) log(`Prompt-Upgrade v${PROMPT_VERSION}: ${refreshedPrompts} Agent(en) aktualisiert.`);
 
 server.listen(PORT, HOST, () => {
-  log(`Hub laeuft auf http://${HOST}:${PORT}`);
-  log(`UI:      http://localhost:${PORT}/`);
-  log(`Health:  http://localhost:${PORT}/api/health`);
+  const listeningPort = server.address().port;
+  log(`Hub laeuft auf http://${HOST}:${listeningPort}`);
+  log(`UI:      http://localhost:${listeningPort}/`);
+  log(`Health:  http://localhost:${listeningPort}/api/health`);
   const usageLoop=setInterval(()=>flushStripeUsage().catch(error=>logError('Stripe usage outbox:',error?.code||error?.name||'ERROR')),30_000); usageLoop.unref();
   // Alerting-Agent: gescheiterte Workflows isolieren, begrenzt neu einreihen, sonst eskalieren.
   let dlqLoop=null;
