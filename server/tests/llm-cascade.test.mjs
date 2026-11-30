@@ -10,7 +10,7 @@ const {syncCascadeRoutes,syncFreeRouteFlags,isFreeRoute,isLocalRoute,isTrustedSe
 const {db}=await import('../db.mjs');
 const {chat,resolveKey,routingStatus}=await import('../llm.mjs');
 function route(id,provider,key_env='',extra={}){const local=['ollama','lmstudio'].includes(provider);const base_url=local?`http://127.0.0.1:${11430+id}/v1`:`http://${provider}`;return {id,name:provider,provider,base_url,model:'test',key_env,priority:id,...extra};}
-function makeCascade(options){return createCascade({freeOnly:false,...options});}
+function makeCascade(options){const run=createCascade({freeOnly:false,...options});return Object.assign((messages,opts={})=>run(messages,{allowPaidFallback:true,...opts}),{stats:run.stats});}
 const answer={content:'Echte Antwort',model:'test'};
 test('Quality-Rollen eskalieren Cloud-first und fallen lokal zurück',async()=>{
  const rows=[route(1,'ollama'),route(2,'huggingface'),route(3,'groq'),route(4,'gemini')],seen=[];
@@ -324,3 +324,9 @@ test('Interaktive Anfrage bekommt freie Spur, auch wenn Villen alle Ollama-Plaet
   else process.env.OLLAMA_MAX_PARALLEL=previousParallel;
  }
 });
+
+ test('Paid fallback requires explicit authorization even with global free-only disabled',async()=>{
+ const seen=[];const run=createCascade({freeOnly:false,routes:()=>[route(1,'xai'),route(2,'ollama')],key:()=>'',call:async r=>{seen.push(r.id);return answer;}});
+ await run([],{strategy:'FALLBACK'});assert.deepEqual(seen,[2]);seen.length=0;
+ await run([],{strategy:'FALLBACK',allowPaidFallback:true});assert.deepEqual(seen,[1]);
+ });
