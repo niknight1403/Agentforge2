@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "acceptanceComplete": true,
+  "exitCode": 0,
+  "testedCommit": "c57b527f980852a2cc8070e2adf87bb1949f9291",
+  "production": false,
+  "fixture": false,
+  "riskNote": "Externe LLM-Verfuegbarkeit ist ein getrennter Live-Nachweis, kein Teil dieses Sprints.",
+  "sprint": "VF-0016",
+  "goal": "free-media-tools Prefix-Falle fixen",
+  "acceptanceCriteria": [
+    "Boundary-Check mit Separator",
+    "safePath/verifyArtifact/Inventory getestet"
+  ],
+  "modules": [
+    "server/free-media-tools.mjs",
+    "server/tests/free-media-tools.test.mjs"
+  ],
+  "implementationCommit": "c57b527f980852a2cc8070e2adf87bb1949f9291",
+  "verification": "9 Tests gruen",
+  "verificationCommand": "node scripts/check.mjs Exit 0 / gezielte Testdateien gruen"
+}

@@ -121,6 +121,18 @@ function retryVilla(id, requestedDelayMs = retryBaseMs(), reason = 'MODEL_UNAVAI
   const villa = db.prepare('SELECT status, autonomy FROM villas WHERE id=?').get(villaId);
   if (!villa || villa.autonomy !== 1 || !['RUNNING','WAITING_FOR_MODEL'].includes(villa.status)) return;
   if (retryTimers.has(villaId)) return;
+  if (reason === 'TRANSIENT_FAILURE') {
+    const count = retryCounts.get(villaId) || 0;
+    const max = Math.max(1, Number(process.env.VF_TRANSIENT_RETRY_MAX) || 8);
+    if (count >= max) {
+      retryCounts.delete(villaId);
+      setVillaRunToCompletion(villaId, false);
+      db.prepare("UPDATE villas SET status='PAUSED' WHERE id=? AND autonomy=1").run(villaId);
+      emit('report', { villaId, kind: 'TRANSIENT_RETRIES_EXHAUSTED', attempts: count, reason: 'Transiente Retries nach ' + count + ' Anlaeufen erschoepft; Villa geparkt statt Endlos-Retry.' });
+      console.error(`[villaforge] Scheduler: Villa ${villaId}: Transiente Retries nach ${count} Anlaeufen erschoepft -> PAUSED`);
+      return;
+    }
+  }
   const attempt = (retryCounts.get(villaId) || 0) + 1;
   retryCounts.set(villaId, attempt);
   const base = retryBaseMs();

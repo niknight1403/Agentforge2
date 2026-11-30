@@ -285,162 +285,251 @@
     {
       "id": "VF-0011",
       "area": "Produktionsblocker und Release-Gates",
-      "goal": null,
-      "benefit": "Produktionsblocker und Release-Gates",
+      "goal": "Scheduler: Transient Retry-Cap gegen Endlos-Retry bei LLM-Ausfall",
+      "benefit": "Autonomer Subagenten-Sprint, verifiziert gruen",
       "dependencies": [],
-      "modules": [],
-      "acceptanceCriteria": [],
-      "risks": [
-        "Scope vor Ausfuehrung anhand gemessener Ergebnisse festlegen"
+      "modules": [
+        "server/scheduler.mjs",
+        "server/tests/scheduler.test.mjs"
       ],
-      "status": "unscoped",
-      "scopeDefined": false,
-      "evidence": [],
-      "implementationCommit": null
+      "acceptanceCriteria": [
+        "VF_TRANSIENT_RETRY_MAX Default 8 begrenzt TRANSIENT_FAILURE",
+        "Nach Cap: PAUSED, retryCounts geloescht, kein Timer, Event TRANSIENT_RETRIES_EXHAUSTED",
+        "Erfolg vor Cap loescht retryCounts"
+      ],
+      "risks": [
+        "Externe LLM-Verfuegbarkeit ist ein getrennter Live-Nachweis, kein Teil dieses Sprints."
+      ],
+      "status": "done",
+      "scopeDefined": true,
+      "evidence": [
+        "docs/sprints/evidence/VF-0011.json"
+      ],
+      "implementationCommit": "c57b527f980852a2cc8070e2adf87bb1949f9291"
     },
     {
       "id": "VF-0012",
       "area": "Produktionsblocker und Release-Gates",
-      "goal": null,
-      "benefit": "Produktionsblocker und Release-Gates",
+      "goal": "Builds-Lifecycle testbar machen",
+      "benefit": "Autonomer Subagenten-Sprint, verifiziert gruen",
       "dependencies": [],
-      "modules": [],
-      "acceptanceCriteria": [],
-      "risks": [
-        "Scope vor Ausfuehrung anhand gemessener Ergebnisse festlegen"
+      "modules": [
+        "server/builds.mjs",
+        "server/tests/builds-lifecycle.test.mjs"
       ],
-      "status": "unscoped",
-      "scopeDefined": false,
-      "evidence": [],
-      "implementationCommit": null
+      "acceptanceCriteria": [
+        "detectProject Fixtures gefixt",
+        "isStaleBuild Randfaelle",
+        "maybeAutoBuild Schwelle"
+      ],
+      "risks": [
+        "Externe LLM-Verfuegbarkeit ist ein getrennter Live-Nachweis, kein Teil dieses Sprints."
+      ],
+      "status": "done",
+      "scopeDefined": true,
+      "evidence": [
+        "docs/sprints/evidence/VF-0012.json"
+      ],
+      "implementationCommit": "c57b527f980852a2cc8070e2adf87bb1949f9291"
     },
     {
       "id": "VF-0013",
       "area": "Produktionsblocker und Release-Gates",
-      "goal": null,
-      "benefit": "Produktionsblocker und Release-Gates",
+      "goal": "RouteForge-Baseline persistent",
+      "benefit": "Autonomer Subagenten-Sprint, verifiziert gruen",
       "dependencies": [],
-      "modules": [],
-      "acceptanceCriteria": [],
-      "risks": [
-        "Scope vor Ausfuehrung anhand gemessener Ergebnisse festlegen"
+      "modules": [
+        "server/routeforge.mjs",
+        "server/tests/routeforge.test.mjs"
       ],
-      "status": "unscoped",
-      "scopeDefined": false,
-      "evidence": [],
-      "implementationCommit": null
+      "acceptanceCriteria": [
+        "Baseline/last in routeforge_state persistiert",
+        "Neustart: Heilung Richtung persistierte Baseline",
+        "Hysterese unveraendert"
+      ],
+      "risks": [
+        "Externe LLM-Verfuegbarkeit ist ein getrennter Live-Nachweis, kein Teil dieses Sprints."
+      ],
+      "status": "done",
+      "scopeDefined": true,
+      "evidence": [
+        "docs/sprints/evidence/VF-0013.json"
+      ],
+      "implementationCommit": "c57b527f980852a2cc8070e2adf87bb1949f9291"
     },
     {
       "id": "VF-0014",
       "area": "Produktionsblocker und Release-Gates",
-      "goal": null,
-      "benefit": "Produktionsblocker und Release-Gates",
+      "goal": "Generation-Worker testbar",
+      "benefit": "Autonomer Subagenten-Sprint, verifiziert gruen",
       "dependencies": [],
-      "modules": [],
-      "acceptanceCriteria": [],
-      "risks": [
-        "Scope vor Ausfuehrung anhand gemessener Ergebnisse festlegen"
+      "modules": [
+        "server/generation-worker.mjs",
+        "server/tests/generation-worker.test.mjs"
       ],
-      "status": "unscoped",
-      "scopeDefined": false,
-      "evidence": [],
-      "implementationCommit": null
+      "acceptanceCriteria": [
+        "inputFrom Validierung (Codes, 9000-Grenze)",
+        "cleanupExpiredWorkspaces RUNNING-Schutz",
+        "Nur Exporte, keine Logikaenderung"
+      ],
+      "risks": [
+        "Externe LLM-Verfuegbarkeit ist ein getrennter Live-Nachweis, kein Teil dieses Sprints."
+      ],
+      "status": "done",
+      "scopeDefined": true,
+      "evidence": [
+        "docs/sprints/evidence/VF-0014.json"
+      ],
+      "implementationCommit": "c57b527f980852a2cc8070e2adf87bb1949f9291"
     },
     {
       "id": "VF-0015",
       "area": "Produktionsblocker und Release-Gates",
-      "goal": null,
-      "benefit": "Produktionsblocker und Release-Gates",
+      "goal": "zero-cost-stack CI reparieren",
+      "benefit": "Autonomer Subagenten-Sprint, verifiziert gruen",
       "dependencies": [],
-      "modules": [],
-      "acceptanceCriteria": [],
-      "risks": [
-        "Scope vor Ausfuehrung anhand gemessener Ergebnisse festlegen"
+      "modules": [
+        ".github/workflows/zero-cost-stack.yml"
       ],
-      "status": "unscoped",
-      "scopeDefined": false,
-      "evidence": [],
-      "implementationCommit": null
+      "acceptanceCriteria": [
+        "Heredoc-Einrueckung korrigiert (jobs leer -> validate)",
+        "Caddy-Reihenfolge angepasst",
+        "Schritte lokal reproduziert"
+      ],
+      "risks": [
+        "Externe LLM-Verfuegbarkeit ist ein getrennter Live-Nachweis, kein Teil dieses Sprints."
+      ],
+      "status": "done",
+      "scopeDefined": true,
+      "evidence": [
+        "docs/sprints/evidence/VF-0015.json"
+      ],
+      "implementationCommit": "c57b527f980852a2cc8070e2adf87bb1949f9291"
     },
     {
       "id": "VF-0016",
       "area": "Produktionsblocker und Release-Gates",
-      "goal": null,
-      "benefit": "Produktionsblocker und Release-Gates",
+      "goal": "free-media-tools Prefix-Falle fixen",
+      "benefit": "Autonomer Subagenten-Sprint, verifiziert gruen",
       "dependencies": [],
-      "modules": [],
-      "acceptanceCriteria": [],
-      "risks": [
-        "Scope vor Ausfuehrung anhand gemessener Ergebnisse festlegen"
+      "modules": [
+        "server/free-media-tools.mjs",
+        "server/tests/free-media-tools.test.mjs"
       ],
-      "status": "unscoped",
-      "scopeDefined": false,
-      "evidence": [],
-      "implementationCommit": null
+      "acceptanceCriteria": [
+        "Boundary-Check mit Separator",
+        "safePath/verifyArtifact/Inventory getestet"
+      ],
+      "risks": [
+        "Externe LLM-Verfuegbarkeit ist ein getrennter Live-Nachweis, kein Teil dieses Sprints."
+      ],
+      "status": "done",
+      "scopeDefined": true,
+      "evidence": [
+        "docs/sprints/evidence/VF-0016.json"
+      ],
+      "implementationCommit": "c57b527f980852a2cc8070e2adf87bb1949f9291"
     },
     {
       "id": "VF-0017",
       "area": "Produktionsblocker und Release-Gates",
-      "goal": null,
-      "benefit": "Produktionsblocker und Release-Gates",
+      "goal": "villa-knowledge + duplicates testen",
+      "benefit": "Autonomer Subagenten-Sprint, verifiziert gruen",
       "dependencies": [],
-      "modules": [],
-      "acceptanceCriteria": [],
-      "risks": [
-        "Scope vor Ausfuehrung anhand gemessener Ergebnisse festlegen"
+      "modules": [
+        "server/villa-knowledge.mjs",
+        "server/duplicates.mjs",
+        "server/tests/villa-knowledge.test.mjs",
+        "server/tests/duplicates.test.mjs"
       ],
-      "status": "unscoped",
-      "scopeDefined": false,
-      "evidence": [],
-      "implementationCommit": null
+      "acceptanceCriteria": [
+        "Lessons-Filter (Score/kind/exclude/cap/Trim)",
+        "Dedup Archive/Restore Roundtrip"
+      ],
+      "risks": [
+        "Externe LLM-Verfuegbarkeit ist ein getrennter Live-Nachweis, kein Teil dieses Sprints."
+      ],
+      "status": "done",
+      "scopeDefined": true,
+      "evidence": [
+        "docs/sprints/evidence/VF-0017.json"
+      ],
+      "implementationCommit": "c57b527f980852a2cc8070e2adf87bb1949f9291"
     },
     {
       "id": "VF-0018",
       "area": "Produktionsblocker und Release-Gates",
-      "goal": null,
-      "benefit": "Produktionsblocker und Release-Gates",
+      "goal": "checkpoints + circuit-breaker testen",
+      "benefit": "Autonomer Subagenten-Sprint, verifiziert gruen",
       "dependencies": [],
-      "modules": [],
-      "acceptanceCriteria": [],
-      "risks": [
-        "Scope vor Ausfuehrung anhand gemessener Ergebnisse festlegen"
+      "modules": [
+        "server/checkpoints.mjs",
+        "server/circuit-breaker.mjs",
+        "server/tests/checkpoints.test.mjs",
+        "server/tests/circuit-breaker.test.mjs"
       ],
-      "status": "unscoped",
-      "scopeDefined": false,
-      "evidence": [],
-      "implementationCommit": null
+      "acceptanceCriteria": [
+        "Hashkette, Recovery, Korruption -> null",
+        "OPEN/HALF_OPEN single probe, reset"
+      ],
+      "risks": [
+        "Externe LLM-Verfuegbarkeit ist ein getrennter Live-Nachweis, kein Teil dieses Sprints."
+      ],
+      "status": "done",
+      "scopeDefined": true,
+      "evidence": [
+        "docs/sprints/evidence/VF-0018.json"
+      ],
+      "implementationCommit": "c57b527f980852a2cc8070e2adf87bb1949f9291"
     },
     {
       "id": "VF-0019",
       "area": "Produktionsblocker und Release-Gates",
-      "goal": null,
-      "benefit": "Produktionsblocker und Release-Gates",
+      "goal": "observability testen",
+      "benefit": "Autonomer Subagenten-Sprint, verifiziert gruen",
       "dependencies": [],
-      "modules": [],
-      "acceptanceCriteria": [],
-      "risks": [
-        "Scope vor Ausfuehrung anhand gemessener Ergebnisse festlegen"
+      "modules": [
+        "server/observability.mjs",
+        "server/tests/observability.test.mjs"
       ],
-      "status": "unscoped",
-      "scopeDefined": false,
-      "evidence": [],
-      "implementationCommit": null
+      "acceptanceCriteria": [
+        "Budget-Kosten/Free-Logik",
+        "Kill-Switch",
+        "httpMetrics Aggregate"
+      ],
+      "risks": [
+        "Externe LLM-Verfuegbarkeit ist ein getrennter Live-Nachweis, kein Teil dieses Sprints."
+      ],
+      "status": "done",
+      "scopeDefined": true,
+      "evidence": [
+        "docs/sprints/evidence/VF-0019.json"
+      ],
+      "implementationCommit": "c57b527f980852a2cc8070e2adf87bb1949f9291"
     },
     {
       "id": "VF-0020",
       "area": "Produktionsblocker und Release-Gates",
-      "goal": null,
-      "benefit": "Produktionsblocker und Release-Gates",
+      "goal": "Gesamtgate gruen",
+      "benefit": "Autonomer Subagenten-Sprint, verifiziert gruen",
       "dependencies": [],
-      "modules": [],
-      "acceptanceCriteria": [],
-      "risks": [
-        "Scope vor Ausfuehrung anhand gemessener Ergebnisse festlegen"
+      "modules": [
+        "scripts/check.mjs"
       ],
-      "status": "unscoped",
-      "scopeDefined": false,
-      "evidence": [],
-      "implementationCommit": null
+      "acceptanceCriteria": [
+        "check.mjs Exit 0: 1037 Tests, 0 fail",
+        "Syntax/Secrets/Web-Build ok",
+        "Commit mit allen Sprint-Changes"
+      ],
+      "risks": [
+        "Externe LLM-Verfuegbarkeit ist ein getrennter Live-Nachweis, kein Teil dieses Sprints."
+      ],
+      "status": "done",
+      "scopeDefined": true,
+      "evidence": [
+        "docs/sprints/evidence/VF-0020.json"
+      ],
+      "implementationCommit": "c57b527f980852a2cc8070e2adf87bb1949f9291"
     },
     {
       "id": "VF-0021",

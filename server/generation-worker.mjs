@@ -38,7 +38,7 @@ async function publish(type,taskId,metadata={}) {
  if(!messageId) throw Object.assign(new Error('GENERATION_EVENT_PUBLISH_FAILED'),{code:'GENERATION_EVENT_PUBLISH_FAILED'});
 }
 
-function inputFrom(event) {
+export function inputFrom(event) {
  const p=event?.payload||event?.data||event||{};
  const prompt=String(p.prompt||p.idea||p.request||'').trim();
  const taskId=String(p.taskId||p.requestId||event?.id||'').slice(0,100);
@@ -48,7 +48,7 @@ function inputFrom(event) {
  return {prompt,taskId,projectId};
 }
 
-function cleanupExpiredWorkspaces() {
+export function cleanupExpiredWorkspaces() {
  const cutoff=Date.now()-(30*24*60*60*1000);
  const active=new Set(db.prepare("SELECT workspace FROM generation_jobs WHERE status='RUNNING'").all().map(row=>resolve(row.workspace)));
  let removed=0;

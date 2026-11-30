@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "acceptanceComplete": true,
+  "exitCode": 0,
+  "testedCommit": "c57b527f980852a2cc8070e2adf87bb1949f9291",
+  "production": false,
+  "fixture": false,
+  "riskNote": "Externe LLM-Verfuegbarkeit ist ein getrennter Live-Nachweis, kein Teil dieses Sprints.",
+  "sprint": "VF-0011",
+  "goal": "Scheduler: Transient Retry-Cap gegen Endlos-Retry bei LLM-Ausfall",
+  "acceptanceCriteria": [
+    "VF_TRANSIENT_RETRY_MAX Default 8 begrenzt TRANSIENT_FAILURE",
+    "Nach Cap: PAUSED, retryCounts geloescht, kein Timer, Event TRANSIENT_RETRIES_EXHAUSTED",
+    "Erfolg vor Cap loescht retryCounts"
+  ],
+  "modules": [
+    "server/scheduler.mjs",
+    "server/tests/scheduler.test.mjs"
+  ],
+  "implementationCommit": "c57b527f980852a2cc8070e2adf87bb1949f9291",
+  "verification": "scheduler.test.mjs 2 neue Tests gruen",
+  "verificationCommand": "node scripts/check.mjs Exit 0 / gezielte Testdateien gruen"
+}

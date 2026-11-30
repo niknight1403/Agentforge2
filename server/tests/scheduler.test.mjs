@@ -308,6 +308,60 @@ test('Abschlusslauf parkt nach dem Retry-Budget statt endlos neu zu starten', as
 });
 
 
+test('Sprint 1: transient retry cap parks villa after max attempts without further timers', async () => {
+  _resetScheduler();
+  process.env.VF_RETRY_MIN_MS='1'; process.env.VF_TRANSIENT_RETRY_MAX='2';
+  try {
+    const { villaRunToCompletion } = await import('../scheduler.mjs');
+    const id=villa('Transient cap',0,1);
+    db.prepare('UPDATE villas SET autonomy=1 WHERE id=?').run(id);
+    configureScheduler({start: async () => { throw Object.assign(new Error('x'),{code:'LLM_UNAVAILABLE', retryAfter: 0.001}); }});
+    // scheduleVilla setzt runToCompletion=true wie im PRODUCT-Pfad
+    scheduleVilla(id,{force:true});
+    for(let i=0;i<200;i++){
+      if(db.prepare('SELECT status FROM villas WHERE id=?').get(id).status==='PAUSED') break;
+      await new Promise((r)=>setTimeout(r,5));
+    }
+    assert.equal(db.prepare('SELECT status FROM villas WHERE id=?').get(id).status,'PAUSED');
+    assert.equal(villaRunToCompletion(id),false);
+    assert.ok(!schedulerStatus().retrying.includes(id), 'kein Retry-Timer nach Cap');
+    assert.deepEqual(schedulerStatus().retrying,[]);
+    // Nach Pause keine weiteren Starts: Timer loeschen und warten - Status bleibt PAUSED
+    const before = db.prepare('SELECT status FROM villas WHERE id=?').get(id).status;
+    await new Promise((r)=>setTimeout(r,10));
+    assert.equal(before,'PAUSED');
+    assert.equal(db.prepare('SELECT status FROM villas WHERE id=?').get(id).status,'PAUSED');
+  } finally { delete process.env.VF_RETRY_MIN_MS; delete process.env.VF_TRANSIENT_RETRY_MAX; _resetScheduler(); }
+});
+
+test('Sprint 1: successful completion before transient cap deletes retryCounts and does not pause', async () => {
+  _resetScheduler();
+  process.env.VF_RETRY_MIN_MS='1'; process.env.VF_TRANSIENT_RETRY_MAX='8';
+  try {
+    const id=villa('Transient success before cap',0,1);
+    db.prepare('UPDATE villas SET autonomy=1 WHERE id=?').run(id);
+    let calls=0;
+    configureScheduler({start: async () => {
+      calls++;
+      if(calls===1) throw Object.assign(new Error('x'),{code:'LLM_UNAVAILABLE', retryAfter: 0.001});
+      return {status:'COMPLETED'};
+    }});
+    scheduleVilla(id,{force:true});
+    // Warte bis abgeschlossen (COMPLETED + retrying leer + nicht WAITING)
+    for(let i=0;i<200;i++){
+      const st=db.prepare('SELECT status FROM villas WHERE id=?').get(id).status;
+      if(calls>=2 && !schedulerStatus().retrying.includes(id) && !schedulerStatus().active.includes(id)) break;
+      await new Promise((r)=>setTimeout(r,5));
+    }
+    assert.ok(calls>=2, 'Retry hat stattgefunden');
+    assert.notEqual(db.prepare('SELECT status FROM villas WHERE id=?').get(id).status,'PAUSED');
+    assert.deepEqual(schedulerStatus().retrying,[]);
+    // Erfolg vor Cap loescht retryCounts (Zeile ~206): erneuter Fehlstart wuerde bei 1 beginnen
+    // Indirekt pruefbar: nach Erfolg kein PAUSED und keine Timer
+    assert.equal(schedulerStatus().retryDetails[id], undefined);
+  } finally { delete process.env.VF_RETRY_MIN_MS; delete process.env.VF_TRANSIENT_RETRY_MAX; _resetScheduler(); }
+});
+
 test('neural network activation dispatches one run through the configured production scheduler', async () => {
   _resetScheduler();
   const id = villa('Neural dispatch', 0, 1);

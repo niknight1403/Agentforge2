@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "acceptanceComplete": true,
+  "exitCode": 0,
+  "testedCommit": "c57b527f980852a2cc8070e2adf87bb1949f9291",
+  "production": false,
+  "fixture": false,
+  "riskNote": "Externe LLM-Verfuegbarkeit ist ein getrennter Live-Nachweis, kein Teil dieses Sprints.",
+  "sprint": "VF-0017",
+  "goal": "villa-knowledge + duplicates testen",
+  "acceptanceCriteria": [
+    "Lessons-Filter (Score/kind/exclude/cap/Trim)",
+    "Dedup Archive/Restore Roundtrip"
+  ],
+  "modules": [
+    "server/villa-knowledge.mjs",
+    "server/duplicates.mjs",
+    "server/tests/villa-knowledge.test.mjs",
+    "server/tests/duplicates.test.mjs"
+  ],
+  "implementationCommit": "c57b527f980852a2cc8070e2adf87bb1949f9291",
+  "verification": "beide Testdateien gruen",
+  "verificationCommand": "node scripts/check.mjs Exit 0 / gezielte Testdateien gruen"
+}

@@ -21,6 +21,47 @@ const baseline = new Map(); // routeId -> Basis-Prioritaet beim ersten Blick
 const last = new Map();     // routeId -> { ok, fail } beim letzten Tick
 const MAX_DRIFT = 10;       // hoechstens +10 ueber der Basis
 
+// Persistenz: Baseline/Last ueberleben einen Neustart (Muster:
+// generation-worker). Die Maps oben bleiben nur ein Cache; die DB ist
+// die Wahrheit, damit eine degradierte Route nach Neustart nicht als
+// neue Baseline festgeschrieben wird und die Drift-Heilung weiterlaeuft.
+db.exec(`
+ CREATE TABLE IF NOT EXISTS routeforge_state (
+  route_id INTEGER PRIMARY KEY, baseline INTEGER NOT NULL,
+  last_ok INTEGER, last_fail INTEGER
+ );
+`);
+
+function loadPersistedState(routeId) {
+  try {
+    return db.prepare(
+      'SELECT baseline, last_ok, last_fail FROM routeforge_state WHERE route_id = ?'
+    ).get(routeId);
+  } catch { return undefined; }
+}
+
+function persistBaseline(routeId, base, ok, fail) {
+  db.prepare(
+    'INSERT INTO routeforge_state(route_id, baseline, last_ok, last_fail) VALUES (?, ?, ?, ?) ' +
+    'ON CONFLICT(route_id) DO UPDATE SET baseline = excluded.baseline, ' +
+    'last_ok = excluded.last_ok, last_fail = excluded.last_fail'
+  ).run(routeId, base, ok, fail);
+}
+
+function persistLast(routeId, base, ok, fail) {
+  const res = db.prepare(
+    'UPDATE routeforge_state SET last_ok = ?, last_fail = ? WHERE route_id = ?'
+  ).run(ok, fail, routeId);
+  if (!res.changes) persistBaseline(routeId, base, ok, fail);
+}
+
+export function _resetRouteForgeForTests() {
+  // Nur die In-Memory-Caches leeren — die DB (routeforge_state) bleibt
+  // erhalten und simuliert damit einen Neustart ohne Datenverlust.
+  baseline.clear();
+  last.clear();
+}
+
 export function routeforgeTick() {
   // Nur Cloud-Routen bewerten (P < 40); Ollama/Kaskade bleiben unberuehrt.
   const rows = db.prepare(
@@ -30,9 +71,23 @@ export function routeforgeTick() {
   for (const r of rows) {
     const ok = Number(r.ok) || 0;
     const fail = Number(r.fail) || 0;
-    const prev = last.get(r.id);
+    const persisted = loadPersistedState(r.id);
+    const prev = last.get(r.id) ?? (
+      persisted?.last_ok != null && persisted?.last_fail != null
+        ? { ok: Number(persisted.last_ok) || 0, fail: Number(persisted.last_fail) || 0 }
+        : undefined
+    );
     last.set(r.id, { ok, fail });
-    if (!baseline.has(r.id)) baseline.set(r.id, Number(r.priority) || 10);
+    if (!baseline.has(r.id)) {
+      // Persistierte Baseline gewinnt (Neustart-Fall); nur beim allerersten
+      // Blick wird die aktuelle Priority als Basis uebernommen.
+      baseline.set(r.id, persisted?.baseline != null
+        ? Number(persisted.baseline)
+        : (Number(r.priority) || 10));
+      persistBaseline(r.id, baseline.get(r.id), ok, fail);
+    } else {
+      persistLast(r.id, baseline.get(r.id), ok, fail);
+    }
     if (!prev) continue;
 
     const base = baseline.get(r.id);

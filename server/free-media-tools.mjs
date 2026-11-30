@@ -13,7 +13,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { existsSync, mkdirSync, statSync } from 'node:fs';
-import { basename, extname, isAbsolute, join, resolve } from 'node:path';
+import { basename, extname, isAbsolute, join, resolve, sep } from 'node:path';
 
 const run = promisify(execFile);
 const TIMEOUT_MS = 120_000;
@@ -73,7 +73,7 @@ export function safePath(input, { mustExist = false } = {}) {
   const raw = String(input ?? '').trim();
   if (!raw) throw new Error('PFAD_FEHLT');
   const absolute = isAbsolute(raw) ? resolve(raw) : resolve(MEDIA_ROOT, raw);
-  if (!absolute.startsWith(MEDIA_ROOT)) throw new Error('PFAD_AUSSERHALB_MEDIENVERZEICHNIS');
+  if (!(absolute === MEDIA_ROOT || absolute.startsWith(MEDIA_ROOT + sep))) throw new Error('PFAD_AUSSERHALB_MEDIENVERZEICHNIS');
   if (mustExist && !existsSync(absolute)) throw new Error(`DATEI_FEHLT:${basename(absolute)}`);
   return absolute;
 }

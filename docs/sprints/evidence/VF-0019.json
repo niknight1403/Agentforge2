@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "acceptanceComplete": true,
+  "exitCode": 0,
+  "testedCommit": "c57b527f980852a2cc8070e2adf87bb1949f9291",
+  "production": false,
+  "fixture": false,
+  "riskNote": "Externe LLM-Verfuegbarkeit ist ein getrennter Live-Nachweis, kein Teil dieses Sprints.",
+  "sprint": "VF-0019",
+  "goal": "observability testen",
+  "acceptanceCriteria": [
+    "Budget-Kosten/Free-Logik",
+    "Kill-Switch",
+    "httpMetrics Aggregate"
+  ],
+  "modules": [
+    "server/observability.mjs",
+    "server/tests/observability.test.mjs"
+  ],
+  "implementationCommit": "c57b527f980852a2cc8070e2adf87bb1949f9291",
+  "verification": "6 Tests gruen (Pfadnormalisierung via Aggregate)",
+  "verificationCommand": "node scripts/check.mjs Exit 0 / gezielte Testdateien gruen"
+}

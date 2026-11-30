@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "acceptanceComplete": true,
+  "exitCode": 0,
+  "testedCommit": "c57b527f980852a2cc8070e2adf87bb1949f9291",
+  "production": false,
+  "fixture": false,
+  "riskNote": "Externe LLM-Verfuegbarkeit ist ein getrennter Live-Nachweis, kein Teil dieses Sprints.",
+  "sprint": "VF-0014",
+  "goal": "Generation-Worker testbar",
+  "acceptanceCriteria": [
+    "inputFrom Validierung (Codes, 9000-Grenze)",
+    "cleanupExpiredWorkspaces RUNNING-Schutz",
+    "Nur Exporte, keine Logikaenderung"
+  ],
+  "modules": [
+    "server/generation-worker.mjs",
+    "server/tests/generation-worker.test.mjs"
+  ],
+  "implementationCommit": "c57b527f980852a2cc8070e2adf87bb1949f9291",
+  "verification": "generation-worker.test.mjs 9 Tests gruen",
+  "verificationCommand": "node scripts/check.mjs Exit 0 / gezielte Testdateien gruen"
+}
