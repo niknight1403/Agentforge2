@@ -111,9 +111,10 @@ export function createCascade({routes,key,call,success=()=>{},failure=()=>{},clo
  // lokal oder entfernt. Sonst belegt sie bei Ollama-Knoten alle Plaetze und die
  // interaktive Anfrage bekommt nur BUSY, obwohl das Modell warm ist.
  const admissionLimit=opts.priority!=='interactive'&&limit>1?limit-1:limit;
-   if(!await acquire(endpoint,admissionLimit,slotDeadline,opts.signal,opts.priority)){attempted.push({route:r.name,code:'BUSY'});busyEndpoints.add(endpoint);earliestRetryAt=Math.min(earliestRetryAt,clock()+15000);continue;}
+   if(!await acquire(endpoint,admissionLimit,slotDeadline,opts.signal,opts.priority)){if(!isLocalRoute(r))cloudRemaining=Math.max(0,cloudRemaining-(clock()-routeStarted));attempted.push({route:r.name,code:'BUSY'});busyEndpoints.add(endpoint);earliestRetryAt=Math.min(earliestRetryAt,clock()+15000);continue;}
    if(opts.signal?.aborted){release(endpoint);opts.signal.throwIfAborted();}
    if(clock()>=deadline){release(endpoint);break;}
+   if(!isLocalRoute(r)&&clock()>=cloudDeadline){release(endpoint);cloudRemaining=Math.max(0,cloudRemaining-(clock()-routeStarted));continue;}
     const started=clock();
    try {
     opts.signal?.throwIfAborted();
