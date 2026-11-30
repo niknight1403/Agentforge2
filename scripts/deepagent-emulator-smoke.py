@@ -64,9 +64,9 @@ try:
     # run while Workflow is selected; scrolling is required because the
     # preview block sits below the workflow stages.
     wait("Live-Vorschau · Webansicht verfügbar", scroll=True)
-    # PR #250: in the Workflow panel the downloads entry is the villa link,
-    # shown as "Villa #1 öffnen" (Build & Downloads only exists in Chat).
-    wait("Villa #1 öffnen", scroll=True)
+    # Workflow panel exposes the downloads action as "Build & Downloads"
+    # (af556c1f); Chat keeps the same label.
+    wait("Build & Downloads", scroll=True)
     wait("Entwicklung fortsetzen", scroll=True)
     capture("01-chat-preview")
 
