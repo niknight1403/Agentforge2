@@ -795,7 +795,9 @@ private fun DeepWorkflowPanel(
                     else runningTasks.forEach { Text("• $it", color = TextMain) }
                 }
             }
-            if (villaId > 0) TextButton(onClick = onOpenVilla) { Text("Villa #$villaId öffnen", color = NeonCyan) }
+            if (villaId > 0) TextButton(onClick = onOpenVilla, modifier = Modifier.heightIn(min = 44.dp)) {
+                Text("Build & Downloads", color = NeonCyan)
+            }
         }
     }
 }
