@@ -32,7 +32,7 @@ test('Studio workflow shows real task states, escapes task content and retries f
   assert.equal(node('#studioDownload').hidden, false);
   assert.match(node('#studioDownloadHint').textContent, /produkt.apk/);
   assert.match(node('#studioWorkflowTasks').innerHTML, /&lt;script&gt;/);
-  assert.doesNotMatch(node('#studioWorkflowTasks').innerHTML, /<script>/);
+  assert.equal(node('#studioWorkflowTasks').innerHTML.toLowerCase().includes('<script>'), false);
   await retry.onclick();
   assert.ok(calls.some(c => c.path === '/api/villas/12/tasks/7/retry' && c.options.method === 'POST'));
 });
