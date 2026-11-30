@@ -68,18 +68,19 @@ export async function scanFreeRoutes({ fetchFn = fetch, clock = now } = {}) {
     const body = await response.json();
     if (!Array.isArray(body?.data)) throw new Error('Invalid OpenRouter model catalog');
     const models = body.data;
-    const freeModels = models.filter(freeOpenRouterModel).slice(0, MAX_MODELS_PER_SCAN);
+    const allFreeModels = models.filter(freeOpenRouterModel);
+    const freeModels = allFreeModels.slice(0, MAX_MODELS_PER_SCAN);
     const before = new Set(db.prepare("SELECT model_id FROM free_route_discoveries WHERE provider='openrouter'").all().map((row) => row.model_id));
     const addable = freeModels.slice(0, 100);
     for (const model of addable) addRoute(model, timestamp);
-    const seen = new Set(addable.map((model) => String(model.id)));
+    const seen = new Set(allFreeModels.map((model) => String(model.id).trim()));
     db.prepare("UPDATE free_route_discoveries SET active=0 WHERE provider='openrouter'").run();
     for (const id of seen) db.prepare("UPDATE free_route_discoveries SET active=1,last_seen=? WHERE model_id=? AND provider='openrouter'").run(timestamp, id);
     db.prepare(`UPDATE routes SET enabled=0,status='STALE_FREE_CATALOG'
       WHERE provider='openrouter' AND model IN (
         SELECT model_id FROM free_route_discoveries WHERE provider='openrouter' AND active=0
       )`).run();
-    const discovered = addable.filter((model) => !before.has(String(model.id))).length;
+    const discovered = addable.filter((model) => !before.has(String(model.id).trim())).length;
     db.prepare('INSERT INTO free_route_scans(scanned_at,provider,discovered,status,detail) VALUES(?,?,?,?,?)')
       .run(timestamp, 'openrouter', discovered, 'OK', `${freeModels.length} explicitly zero-priced free model(s) found`);
     return { ok: true, provider: 'openrouter', scannedAt: timestamp, catalogCount: models.length, freeCount: freeModels.length, discovered };
