@@ -52,8 +52,8 @@ async function listAllTools(client) {
   for (let page = 0; page < MAX_PAGES; page++) {
     const result = await client.listTools(cursor === undefined ? undefined : { cursor });
     if (!Array.isArray(result?.tools)) throw fail('MCP_INVALID_TOOLS_LIST', 'MCP tools/list did not return an array');
-    tools.push(...result.tools);
-    if (tools.length > MAX_TOOLS) throw fail('MCP_TOOL_LIMIT_EXCEEDED', `MCP server advertised more than ${MAX_TOOLS} tools`);
+    if (result.tools.length > MAX_TOOLS - tools.length) throw fail('MCP_TOOL_LIMIT_EXCEEDED', `MCP server advertised more than ${MAX_TOOLS} tools`);
+    for (const tool of result.tools) tools.push(tool);
     if (result.nextCursor === undefined) return tools;
     if (typeof result.nextCursor !== 'string' || !result.nextCursor || cursors.has(result.nextCursor)) {
       throw fail('MCP_INVALID_CURSOR', 'MCP tools/list returned an invalid or repeated cursor');
