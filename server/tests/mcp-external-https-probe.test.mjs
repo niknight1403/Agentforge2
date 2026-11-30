@@ -21,3 +21,10 @@ test('missing credentials require no DNS or connection',async()=>{
 test('probe rejects tool execution',()=>{
  assert.throws(()=>postMcpProbe({providerId:'deepwiki',payload:{method:'tools/call'}}),/not allowed/);
 });
+
+test('malformed credentials are rejected without DNS, HTTP or credential disclosure',async()=>{
+ for(const token of ['private\r\nheader','private token','x'.repeat(8193),'private\u2603']){
+  const result=await postMcpProbe({providerId:'github',env:{GITHUB_MCP_TOKEN:token},payload:{method:'initialize'}});
+  assert.deepEqual(result,{status:'disabled',reason:'invalid_token'});
+ }
+});
