@@ -1,0 +1,2042 @@
+{
+ "generated": "2026-11-30",
+ "main_head": "6f4c3372e42c8107a6e80d4b5446afcb4b25db2d",
+ "branch_count": 226,
+ "delete_approved_count": 62,
+ "branches": [
+  {
+   "branch": "agent/cax31-discovery",
+   "head_sha": "b6e879c9726c120dc41e72780e596cdde6b3b0e4",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 0,
+   "classification": "A/B",
+   "strategy": "patch-equivalent in main - delete approved after backup",
+   "delete_approved": true
+  },
+  {
+   "branch": "apk/build-only-v1.66.3-20261129",
+   "head_sha": "418888d0860ec14ef81398e472340451b4160181",
+   "unique_plus": 9,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "autonomous/10-sprints-media-acceptance",
+   "head_sha": "7c6c7d2905b9fbb4783d935e50081025a6138771",
+   "unique_plus": 18,
+   "patch_equivalent_minus": 0,
+   "classification": "D/E",
+   "strategy": "historical duplicate stack - verify file content, likely superseded by mainline ports",
+   "delete_approved": false
+  },
+  {
+   "branch": "capability-probe-20261103",
+   "head_sha": "a20ea425ac0089ac3883b60818b63265ca1421cc",
+   "unique_plus": 3,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "checkpoint/preserve-paused-villas-20261103",
+   "head_sha": "0b6656de8f43b21b21150f50a4b2c5abb2b1857e",
+   "unique_plus": 1,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "chore/platform-stack-refresh-2026-11-21",
+   "head_sha": "a2cca7887de4316bffd52cdf63a9a1348092923e",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 1,
+   "classification": "A/B",
+   "strategy": "patch-equivalent in main - delete approved after backup",
+   "delete_approved": true
+  },
+  {
+   "branch": "chore/stripe-23-1",
+   "head_sha": "0943e5cfad075b022402aaaff3a19fefd606b144",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 1,
+   "classification": "A/B",
+   "strategy": "patch-equivalent in main - delete approved after backup",
+   "delete_approved": true
+  },
+  {
+   "branch": "codex/deepagent-tools-reliability",
+   "head_sha": "3a1f7808f1199fb4b45b5d70c3718d16979a6c55",
+   "unique_plus": 13,
+   "patch_equivalent_minus": 0,
+   "classification": "D/E",
+   "strategy": "historical duplicate stack - verify file content, likely superseded by mainline ports",
+   "delete_approved": false
+  },
+  {
+   "branch": "codex/free-cascade-147",
+   "head_sha": "77df78e51085cc2c201d4d76b22d6b3794da5444",
+   "unique_plus": 15,
+   "patch_equivalent_minus": 0,
+   "classification": "D/E",
+   "strategy": "historical duplicate stack - verify file content, likely superseded by mainline ports",
+   "delete_approved": false
+  },
+  {
+   "branch": "codex/github-telegram-changelog-149",
+   "head_sha": "943df6b0d8484a58b21ac6b5dfac89a76073b1af",
+   "unique_plus": 13,
+   "patch_equivalent_minus": 7,
+   "classification": "D/E",
+   "strategy": "historical duplicate stack - verify file content, likely superseded by mainline ports",
+   "delete_approved": false
+  },
+  {
+   "branch": "codex/honest-health",
+   "head_sha": "491d830588188887456274854a1413341696177d",
+   "unique_plus": 5,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "codex/max-stability-2026-10-18",
+   "head_sha": "1d5afbdb7fdb81c9777ad1b282079359b77329f1",
+   "unique_plus": 4,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "codex/mission-console-android-release",
+   "head_sha": "e6b00d2842d2165090e14328f9b5c9798aa973fd",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 0,
+   "classification": "A/B",
+   "strategy": "patch-equivalent in main - delete approved after backup",
+   "delete_approved": true
+  },
+  {
+   "branch": "codex/mission-console-free-secret-routes",
+   "head_sha": "2e8a84ef226ec37c6d2b3ec7afec14450b1eaf2b",
+   "unique_plus": 3,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "codex/multi-villa-control-148",
+   "head_sha": "a1d34caad4925d1f787f46cf92b90c48a1d2fb27",
+   "unique_plus": 16,
+   "patch_equivalent_minus": 0,
+   "classification": "D/E",
+   "strategy": "historical duplicate stack - verify file content, likely superseded by mainline ports",
+   "delete_approved": false
+  },
+  {
+   "branch": "codex/openhands-agent-canvas-bridge",
+   "head_sha": "aa3fa11db92750fa0e46e2b89bc9aeaf42309528",
+   "unique_plus": 2,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "codex/pro-master-agent-deepagent-quality",
+   "head_sha": "f5e95050f608c9b0901f3d4cfe285d97ff31fa8f",
+   "unique_plus": 5,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "codex/ui-quality-upgrade",
+   "head_sha": "4531b734255163bd1af1a5091cb9b07f3f74bc96",
+   "unique_plus": 13,
+   "patch_equivalent_minus": 0,
+   "classification": "D/E",
+   "strategy": "historical duplicate stack - verify file content, likely superseded by mainline ports",
+   "delete_approved": false
+  },
+  {
+   "branch": "codex/ui-refresh-146",
+   "head_sha": "bf71cc8de19826eee07bfe7d3f9476a6d0f11c88",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 1,
+   "classification": "A/B",
+   "strategy": "patch-equivalent in main - delete approved after backup",
+   "delete_approved": true
+  },
+  {
+   "branch": "dateiagent-lite-apk",
+   "head_sha": "7b60f35e3900cbcc08234789399df6adb8d75434",
+   "unique_plus": 10,
+   "patch_equivalent_minus": 0,
+   "classification": "D/E",
+   "strategy": "historical duplicate stack - verify file content, likely superseded by mainline ports",
+   "delete_approved": false
+  },
+  {
+   "branch": "deepagent-auto-intent-20261103",
+   "head_sha": "5b055962eabebe9535a1a2ae599feeabe0ee0950",
+   "unique_plus": 5,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "dependabot/github_actions/actions-798297b876",
+   "head_sha": "d371449d74d657efa13606255444c69e362359a1",
+   "unique_plus": 1,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "dependabot/gradle/gradle-plugins-e8608f26a3",
+   "head_sha": "68e66659f8aa752578bfa1942f3389c244a6b209",
+   "unique_plus": 1,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "dependabot/gradle/gradle-plugins-f8d2778470",
+   "head_sha": "12227a9cad2d2a6b1fc192b9bc06663991045a5e",
+   "unique_plus": 1,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "design/orbit-command",
+   "head_sha": "886b8ea1409e53203a05e7d5584557bc31789ad1",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 0,
+   "classification": "A/B",
+   "strategy": "patch-equivalent in main - delete approved after backup",
+   "delete_approved": true
+  },
+  {
+   "branch": "diagnose/pilot-webhook-safe-errors-20261103",
+   "head_sha": "ea7fe18d6bcf28110a4c0b71aa0ef6e730e13d97",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 1,
+   "classification": "A/B",
+   "strategy": "patch-equivalent in main - delete approved after backup",
+   "delete_approved": true
+  },
+  {
+   "branch": "diagnostics/villa39-agent-failure-codes",
+   "head_sha": "c2733f3ade5717543ed44915979037560f1d41bd",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 1,
+   "classification": "A/B",
+   "strategy": "patch-equivalent in main - delete approved after backup",
+   "delete_approved": true
+  },
+  {
+   "branch": "diagnostics/villa39-live-build-blockers",
+   "head_sha": "ad88b53ed8ae255f2cc1073721ec0415003e502c",
+   "unique_plus": 2,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "docs/mcp-credential-channel-rfc-20261121",
+   "head_sha": "1fc11674948f8c1eabb2fc4d8ef4d059fda95d63",
+   "unique_plus": 7,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "docs/mcp-runtime-deployment-hardening",
+   "head_sha": "f0db6f5c486eb822f4729daf212fe65a53997371",
+   "unique_plus": 88,
+   "patch_equivalent_minus": 0,
+   "classification": "D/E",
+   "strategy": "historical duplicate stack - verify file content, likely superseded by mainline ports",
+   "delete_approved": false
+  },
+  {
+   "branch": "docs/production-sandbox-evidence-20261103",
+   "head_sha": "06642b5b0fe1475d984f84dfba822d3f0cb10e10",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 1,
+   "classification": "A/B",
+   "strategy": "patch-equivalent in main - delete approved after backup",
+   "delete_approved": true
+  },
+  {
+   "branch": "feat/abnahme-sperrt-quellstand",
+   "head_sha": "6dab57c27b2a1c2b44e90ce54379a6fa0199e273",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 1,
+   "classification": "A/B",
+   "strategy": "patch-equivalent in main - delete approved after backup",
+   "delete_approved": true
+  },
+  {
+   "branch": "feat/agent-academy-integration",
+   "head_sha": "fc7d5fb85c5042d864b6004ed8e2e8dbf9d5e7ee",
+   "unique_plus": 56,
+   "patch_equivalent_minus": 1,
+   "classification": "D/E",
+   "strategy": "historical duplicate stack - verify file content, likely superseded by mainline ports",
+   "delete_approved": false
+  },
+  {
+   "branch": "feat/agent-dynamic-mcp-connector-tools",
+   "head_sha": "39f55df3cabc5af3623b758fbb211f69d8b42e78",
+   "unique_plus": 11,
+   "patch_equivalent_minus": 0,
+   "classification": "D/E",
+   "strategy": "historical duplicate stack - verify file content, likely superseded by mainline ports",
+   "delete_approved": false
+  },
+  {
+   "branch": "feat/agent-mcp-connector-tools-mainline",
+   "head_sha": "da2c673c4d392fdf714d9a338cae4a61611df2ac",
+   "unique_plus": 9,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "feat/agent-mcp-connectors-rebased",
+   "head_sha": "6f474ba9e550c1d006b7baeaa9815f05df4c2242",
+   "unique_plus": 11,
+   "patch_equivalent_minus": 0,
+   "classification": "D/E",
+   "strategy": "historical duplicate stack - verify file content, likely superseded by mainline ports",
+   "delete_approved": false
+  },
+  {
+   "branch": "feat/android-chat-file-manager",
+   "head_sha": "3f61112d6f39bdc978eb0567ec997b5e575061bf",
+   "unique_plus": 11,
+   "patch_equivalent_minus": 0,
+   "classification": "D/E",
+   "strategy": "historical duplicate stack - verify file content, likely superseded by mainline ports",
+   "delete_approved": false
+  },
+  {
+   "branch": "feat/android-file-manager-mainline",
+   "head_sha": "2f6a948d1bf4619282a47e9910547fbeb115fdb2",
+   "unique_plus": 14,
+   "patch_equivalent_minus": 0,
+   "classification": "D/E",
+   "strategy": "historical duplicate stack - verify file content, likely superseded by mainline ports",
+   "delete_approved": false
+  },
+  {
+   "branch": "feat/android-production-signing",
+   "head_sha": "ce231e45715d2f13115a0cc240c84a7e2cb97365",
+   "unique_plus": 10,
+   "patch_equivalent_minus": 0,
+   "classification": "D/E",
+   "strategy": "historical duplicate stack - verify file content, likely superseded by mainline ports",
+   "delete_approved": false
+  },
+  {
+   "branch": "feat/apollo-first-customer-qualifier-20261103",
+   "head_sha": "021a0a9250130ce8ac6f4c09cc87d0ca610501c8",
+   "unique_plus": 4,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "feat/bolt-style-generation-worker",
+   "head_sha": "9a1dad592f3ab7de6c8b836644730f16a8b2f398",
+   "unique_plus": 56,
+   "patch_equivalent_minus": 5,
+   "classification": "D/E",
+   "strategy": "historical duplicate stack - verify file content, likely superseded by mainline ports",
+   "delete_approved": false
+  },
+  {
+   "branch": "feat/council-rubric-dissent",
+   "head_sha": "cd09de5add7b6afe667d285d21295c53e3985294",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 1,
+   "classification": "A/B",
+   "strategy": "patch-equivalent in main - delete approved after backup",
+   "delete_approved": true
+  },
+  {
+   "branch": "feat/custom-themes",
+   "head_sha": "ee7052cd8c6bc1debdcd000fd1f755b96b20e684",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 0,
+   "classification": "A/B",
+   "strategy": "patch-equivalent in main - delete approved after backup",
+   "delete_approved": true
+  },
+  {
+   "branch": "feat/deep-product-gate",
+   "head_sha": "4698b5674aa38804e059e99bc3066753593c1500",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 1,
+   "classification": "A/B",
+   "strategy": "patch-equivalent in main - delete approved after backup",
+   "delete_approved": true
+  },
+  {
+   "branch": "feat/deep-villa-development-tool-readiness-20261102",
+   "head_sha": "01926bb7f80425ec9f8ee44a9b54b8ceb6724f42",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 1,
+   "classification": "A/B",
+   "strategy": "patch-equivalent in main - delete approved after backup",
+   "delete_approved": true
+  },
+  {
+   "branch": "feat/deep-villa-exclusive-focus-20261102",
+   "head_sha": "8abeb0d8308a7c6bc4fdb67a2e6dc11cc05cbb75",
+   "unique_plus": 3,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "feat/deepagent-autonomous-workspace",
+   "head_sha": "9055a1876c2e56c92c6c8775da0cd17bb9788b57",
+   "unique_plus": 2,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "feat/deepagent-live-workspace",
+   "head_sha": "317ae8e5f1fcf8e023e8e0083ba77dd2d4fb7a34",
+   "unique_plus": 238,
+   "patch_equivalent_minus": 3,
+   "classification": "D/E",
+   "strategy": "historical duplicate stack - verify file content, likely superseded by mainline ports",
+   "delete_approved": false
+  },
+  {
+   "branch": "feat/deepagent-product-first-prompt",
+   "head_sha": "81743c0ff13c4ea50356c2e84d79fff8f4f13c79",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 1,
+   "classification": "A/B",
+   "strategy": "patch-equivalent in main - delete approved after backup",
+   "delete_approved": true
+  },
+  {
+   "branch": "feat/generation-worker-mainline",
+   "head_sha": "f9fe8133908862c783bd47c779056b8c00fe4234",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 0,
+   "classification": "A/B",
+   "strategy": "patch-equivalent in main - delete approved after backup",
+   "delete_approved": true
+  },
+  {
+   "branch": "feat/handover-artifacts-gate",
+   "head_sha": "9be89f059126c1651888c0c329a7fe3f3cb3610e",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 1,
+   "classification": "A/B",
+   "strategy": "patch-equivalent in main - delete approved after backup",
+   "delete_approved": true
+  },
+  {
+   "branch": "feat/llm-oracle-hetzner-routing-20261022",
+   "head_sha": "b01b450b73dce85c3c396fc50d9f840802bb213b",
+   "unique_plus": 2,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "feat/master-chat-browser-tts",
+   "head_sha": "1c493434530eda7b08aaccb4ef3489a36f5eba36",
+   "unique_plus": 10,
+   "patch_equivalent_minus": 0,
+   "classification": "D/E",
+   "strategy": "historical duplicate stack - verify file content, likely superseded by mainline ports",
+   "delete_approved": false
+  },
+  {
+   "branch": "feat/mcp-admin-api-surface",
+   "head_sha": "99eceb610c500f0b8fd1d4ed51aa0adab5948a8a",
+   "unique_plus": 73,
+   "patch_equivalent_minus": 2,
+   "classification": "D/E",
+   "strategy": "historical duplicate stack - verify file content, likely superseded by mainline ports",
+   "delete_approved": false
+  },
+  {
+   "branch": "feat/mcp-deployment-owned-rootless-profiles",
+   "head_sha": "ba03cbbf1c31fe69379aadc7a61bdacf500a558c",
+   "unique_plus": 140,
+   "patch_equivalent_minus": 2,
+   "classification": "D/E",
+   "strategy": "historical duplicate stack - verify file content, likely superseded by mainline ports",
+   "delete_approved": false
+  },
+  {
+   "branch": "feat/mcp-hub-admin-integration",
+   "head_sha": "2a49432ab1face2369ff2f4aeab0348f7af2b766",
+   "unique_plus": 147,
+   "patch_equivalent_minus": 0,
+   "classification": "D/E",
+   "strategy": "historical duplicate stack - verify file content, likely superseded by mainline ports",
+   "delete_approved": false
+  },
+  {
+   "branch": "feat/mcp-orchestration-registry",
+   "head_sha": "b2cf5e538a2982d8014668a2c33030abdc6b5bc1",
+   "unique_plus": 45,
+   "patch_equivalent_minus": 1,
+   "classification": "D/E",
+   "strategy": "historical duplicate stack - verify file content, likely superseded by mainline ports",
+   "delete_approved": false
+  },
+  {
+   "branch": "feat/mcp-rootless-podman-supervisor-wiring",
+   "head_sha": "129c4015ec69cc7d068bb6ddc75723d09fec333f",
+   "unique_plus": 212,
+   "patch_equivalent_minus": 3,
+   "classification": "D/E",
+   "strategy": "historical duplicate stack - verify file content, likely superseded by mainline ports",
+   "delete_approved": false
+  },
+  {
+   "branch": "feat/mcp-runtime-supervisor",
+   "head_sha": "a6d24ec4366bbfcd3f0c111c689baa277365da0c",
+   "unique_plus": 94,
+   "patch_equivalent_minus": 2,
+   "classification": "D/E",
+   "strategy": "historical duplicate stack - verify file content, likely superseded by mainline ports",
+   "delete_approved": false
+  },
+  {
+   "branch": "feat/mcp-runtime-supervisor-clean",
+   "head_sha": "972833091a973fe3f111be4385154bdeb3d04cdb",
+   "unique_plus": 70,
+   "patch_equivalent_minus": 2,
+   "classification": "D/E",
+   "strategy": "historical duplicate stack - verify file content, likely superseded by mainline ports",
+   "delete_approved": false
+  },
+  {
+   "branch": "feat/mcp-runtime-supervisor-rebased",
+   "head_sha": "c24c25c8393dcfd07562ca6832aaa17718d4230a",
+   "unique_plus": 68,
+   "patch_equivalent_minus": 2,
+   "classification": "D/E",
+   "strategy": "historical duplicate stack - verify file content, likely superseded by mainline ports",
+   "delete_approved": false
+  },
+  {
+   "branch": "feat/mcp-sdk-production-dependency",
+   "head_sha": "f658a148e4384c792179ff97e8c4779c3c0fb17f",
+   "unique_plus": 87,
+   "patch_equivalent_minus": 2,
+   "classification": "D/E",
+   "strategy": "historical duplicate stack - verify file content, likely superseded by mainline ports",
+   "delete_approved": false
+  },
+  {
+   "branch": "feat/mcp-stdio-runtime-adapter",
+   "head_sha": "0c020cd0de68b56570531953ab71f03027dd59d2",
+   "unique_plus": 90,
+   "patch_equivalent_minus": 0,
+   "classification": "D/E",
+   "strategy": "historical duplicate stack - verify file content, likely superseded by mainline ports",
+   "delete_approved": false
+  },
+  {
+   "branch": "feat/medien-produkt-video",
+   "head_sha": "5e7db0ffb823147e9480e3ba970cf252a02e1fc9",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 1,
+   "classification": "A/B",
+   "strategy": "patch-equivalent in main - delete approved after backup",
+   "delete_approved": true
+  },
+  {
+   "branch": "feat/neural-agent-network",
+   "head_sha": "19ddaa0698283790392e3c9dd3a72d41056142a9",
+   "unique_plus": 9,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "feat/neural-agent-network-mainline",
+   "head_sha": "472e3dee2a89e1ca865e7be3d473c7c84ae44107",
+   "unique_plus": 40,
+   "patch_equivalent_minus": 0,
+   "classification": "D/E",
+   "strategy": "historical duplicate stack - verify file content, likely superseded by mainline ports",
+   "delete_approved": false
+  },
+  {
+   "branch": "feat/nexussphere-immutable-release",
+   "head_sha": "5dacc5dc27f85977fea3a34b51e28c66ab631f04",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 1,
+   "classification": "A/B",
+   "strategy": "patch-equivalent in main - delete approved after backup",
+   "delete_approved": true
+  },
+  {
+   "branch": "feat/pilot-first-sale-funnel-report-20261103",
+   "head_sha": "51633bd1ad7b0a6d17215b09bfd2c43d6c9046b0",
+   "unique_plus": 4,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "feat/pilot-organic-first-sale-20261103",
+   "head_sha": "26fcfb4bcabb3641f452f6d12733bb679e775ad1",
+   "unique_plus": 3,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "feat/render-github-secrets-bridge",
+   "head_sha": "355ec7d7af887db0983b77e07c911f54aa6147f8",
+   "unique_plus": 3,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "feat/route-generator-agent-20261022",
+   "head_sha": "ef5a63a3e0410b0824bf3a2f9d44422e8c60a793",
+   "unique_plus": 2,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "feat/supreme-autonomy-core-2026-10-22",
+   "head_sha": "d80e2e557c4556f1373838ed19ff473f0edbae4c",
+   "unique_plus": 12,
+   "patch_equivalent_minus": 0,
+   "classification": "D/E",
+   "strategy": "historical duplicate stack - verify file content, likely superseded by mainline ports",
+   "delete_approved": false
+  },
+  {
+   "branch": "feat/telemetry-metrics",
+   "head_sha": "f250f1666bd2944251aba753c74cf2bea1920abc",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 1,
+   "classification": "A/B",
+   "strategy": "patch-equivalent in main - delete approved after backup",
+   "delete_approved": true
+  },
+  {
+   "branch": "feat/unified-provider-api-tool-routing-20261120",
+   "head_sha": "98712f443a69d9d10ec9f3f850e44e4a0c55a5d5",
+   "unique_plus": 74,
+   "patch_equivalent_minus": 0,
+   "classification": "D/E",
+   "strategy": "historical duplicate stack - verify file content, likely superseded by mainline ports",
+   "delete_approved": false
+  },
+  {
+   "branch": "feat/villaforge-clear-ai-workspace-20261022",
+   "head_sha": "5e8be807cac84499bfba1c60877077d2e5479352",
+   "unique_plus": 15,
+   "patch_equivalent_minus": 0,
+   "classification": "D/E",
+   "strategy": "historical duplicate stack - verify file content, likely superseded by mainline ports",
+   "delete_approved": false
+  },
+  {
+   "branch": "feat/zero-cost-ai-stack",
+   "head_sha": "d3eb471926ec9c823261c9065abc75d6f11793bd",
+   "unique_plus": 27,
+   "patch_equivalent_minus": 0,
+   "classification": "D/E",
+   "strategy": "historical duplicate stack - verify file content, likely superseded by mainline ports",
+   "delete_approved": false
+  },
+  {
+   "branch": "feat/zero-cost-runtime-acceptance",
+   "head_sha": "bc97bdf1f578cbeeee3fba22cfe9eadddbebe4e3",
+   "unique_plus": 6,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "feat/zero-cost-runtime-acceptance-v2",
+   "head_sha": "cee701be07ed5cd2c3e8e8223db09eb7aafbac1a",
+   "unique_plus": 24,
+   "patch_equivalent_minus": 0,
+   "classification": "D/E",
+   "strategy": "historical duplicate stack - verify file content, likely superseded by mainline ports",
+   "delete_approved": false
+  },
+  {
+   "branch": "feature/android-emulator-release-smoke-20261103",
+   "head_sha": "fdf05d5d47bc1ea79e805a501937ab8857050244",
+   "unique_plus": 2,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "feature/apex-omega-ultra-agent",
+   "head_sha": "71ea824089bf61b9909999e1b6a66e020f86be81",
+   "unique_plus": 12,
+   "patch_equivalent_minus": 0,
+   "classification": "D/E",
+   "strategy": "historical duplicate stack - verify file content, likely superseded by mainline ports",
+   "delete_approved": false
+  },
+  {
+   "branch": "feature/apex-ultra-agents",
+   "head_sha": "d3d8d7fbac81fd93ae5a692ace31ab27187e5054",
+   "unique_plus": 5,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "feature/cerebras-credit-guard-20261028",
+   "head_sha": "0e326129ee9a724d20566e31bae43ee22505f0c8",
+   "unique_plus": 3,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "feature/deepagent-autonomous-bootstrap-knowledge",
+   "head_sha": "d122927d61ff386198397677f10b2fd49a5b5a05",
+   "unique_plus": 8,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "feature/deepagent-task-aware-routing",
+   "head_sha": "6df9405e7a6599af000372ac490d503971cc2dfd",
+   "unique_plus": 8,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "feature/delivery-artifact-contract-20261103",
+   "head_sha": "06efd7756de9d6a17ffa82edf95b2d7eee5eaba5",
+   "unique_plus": 3,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "feature/delivery-evidence-20261103",
+   "head_sha": "b2c0332161f3c89c8ca9acae18e6135ea59fe589",
+   "unique_plus": 4,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "feature/production-prompt-e2e-proof-20261103",
+   "head_sha": "e30d6fb00e97db47ce7892125b7850b8a24f0957",
+   "unique_plus": 3,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "feature/redis-streams-mesh-20261028",
+   "head_sha": "afd36c643560878ca9e0a8d6285cf2853405c8c6",
+   "unique_plus": 2,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "feature/reference-apk-release-20261103",
+   "head_sha": "ca232c03f57689b0e3f8d2a04517b83bf9826f51",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 1,
+   "classification": "A/B",
+   "strategy": "patch-equivalent in main - delete approved after backup",
+   "delete_approved": true
+  },
+  {
+   "branch": "feature/verified-reference-apk-20261103",
+   "head_sha": "6d7288d86fc9e47a9fab16d19c4d8fe7cf938b75",
+   "unique_plus": 8,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "feature/verify-apk-download-pipeline-20261103",
+   "head_sha": "a22b2d62bbffb15d3522b48bd1f1263a8ab51983",
+   "unique_plus": 6,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "fix/android-agp9-okhttp5",
+   "head_sha": "ebcc7531a745874eec8e7ed0cec9c9f69e357817",
+   "unique_plus": 2,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "fix/android-deepagent-loading-navigation-20261121",
+   "head_sha": "30180851745a8ef64c97539c3ee4e45f7ae77284",
+   "unique_plus": 3,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "fix/android-file-manager-review-followups",
+   "head_sha": "aedd18fc1364fa379ae6ab76cfd7bf2ff8ea6187",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 1,
+   "classification": "A/B",
+   "strategy": "patch-equivalent in main - delete approved after backup",
+   "delete_approved": true
+  },
+  {
+   "branch": "fix/anfragepilot-live-price-recovery-20261103",
+   "head_sha": "476ed076990fe3144785a337bd99e4824a015867",
+   "unique_plus": 2,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "fix/anfragepilot-preserve-deploy-env-20261103",
+   "head_sha": "a474a5fac275565c6ce0df648b68958282c3dbbf",
+   "unique_plus": 3,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "fix/build-villas-own-project-source",
+   "head_sha": "7e738712a3531b3a9dfaf0e88ad6a896de853d1f",
+   "unique_plus": 2,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "fix/cax41-safe-verification-20261022",
+   "head_sha": "744213e5f949adc09ab67832ef5879ceb0dff299",
+   "unique_plus": 2,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "fix/core-otel-peer-range",
+   "head_sha": "65ce9a69ab106995c7f36538b096618550a2cd86",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 0,
+   "classification": "A/B",
+   "strategy": "patch-equivalent in main - delete approved after backup",
+   "delete_approved": true
+  },
+  {
+   "branch": "fix/deep-handover-preview-1609-final",
+   "head_sha": "0f150a9a916b15ddc400d619c01e5010507259e0",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 0,
+   "classification": "A/B",
+   "strategy": "patch-equivalent in main - delete approved after backup",
+   "delete_approved": true
+  },
+  {
+   "branch": "fix/deep-handover-preview-1609-rebased",
+   "head_sha": "032b966f904de3ae064ed2577f0df7be2617f586",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 7,
+   "classification": "A/B",
+   "strategy": "patch-equivalent in main - delete approved after backup",
+   "delete_approved": true
+  },
+  {
+   "branch": "fix/deep-handover-preview-401-409-20261103",
+   "head_sha": "da7e2354f9f1f3c9f10037c1801163c91b27bb39",
+   "unique_plus": 2,
+   "patch_equivalent_minus": 6,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "fix/deep-villa-dependency-preflight-2",
+   "head_sha": "d307ae7789854ad505a1974597cec6c534396b36",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 0,
+   "classification": "A/B",
+   "strategy": "patch-equivalent in main - delete approved after backup",
+   "delete_approved": true
+  },
+  {
+   "branch": "fix/deep-villa-mvp-delivery-task-20261102",
+   "head_sha": "cec63f03a367758cfdf65de122460b79f14e455c",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 1,
+   "classification": "A/B",
+   "strategy": "patch-equivalent in main - delete approved after backup",
+   "delete_approved": true
+  },
+  {
+   "branch": "fix/deep-villa-name-log-interpolation-20261102",
+   "head_sha": "8f5d9cb91792492749c87b8cec4e41f6bc886b73",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 1,
+   "classification": "A/B",
+   "strategy": "patch-equivalent in main - delete approved after backup",
+   "delete_approved": true
+  },
+  {
+   "branch": "fix/deep-villa-safe-error-diagnostics-20261102",
+   "head_sha": "adf846cea7a00af0ec3055cede82c69b7968d6c7",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 1,
+   "classification": "A/B",
+   "strategy": "patch-equivalent in main - delete approved after backup",
+   "delete_approved": true
+  },
+  {
+   "branch": "fix/deep-villa-sweep-diagnostics-20261102",
+   "head_sha": "99d5a36c17b15b462777f574c1a07bdff938dff7",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 1,
+   "classification": "A/B",
+   "strategy": "patch-equivalent in main - delete approved after backup",
+   "delete_approved": true
+  },
+  {
+   "branch": "fix/deep-villa-target-discovery-20261102",
+   "head_sha": "1d42d266cba29331258fc8db4b4d9362cf27d13e",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 1,
+   "classification": "A/B",
+   "strategy": "patch-equivalent in main - delete approved after backup",
+   "delete_approved": true
+  },
+  {
+   "branch": "fix/deep-villa-targeted-sweep-20261102",
+   "head_sha": "191b553b6152eb7d4291fbc92c24c8e348b9740e",
+   "unique_plus": 2,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "fix/deepagent-cancel-pending-plan-on-delete",
+   "head_sha": "0955cdae118d73eb3645acab2a8a613eed46b295",
+   "unique_plus": 2,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "fix/deepagent-workflow-preview-e2e",
+   "head_sha": "483a78f2b7f3fea0f87c469c7bc29782018b029f",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 0,
+   "classification": "A/B",
+   "strategy": "patch-equivalent in main - delete approved after backup",
+   "delete_approved": true
+  },
+  {
+   "branch": "fix/focus-exact-deep-villa-34-20261102",
+   "head_sha": "ece3c0925c3e8c643552e449ee96ee6db6f88aac",
+   "unique_plus": 2,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "fix/focus-release-with-open-tasks-20261102",
+   "head_sha": "fa6111548f30c752c6903171ceb051df6d91c9ba",
+   "unique_plus": 2,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "fix/focus-start-atomicity-20261102",
+   "head_sha": "1093e0b09072439c347d8b2af384bbe0478fef5a",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 0,
+   "classification": "A/B",
+   "strategy": "patch-equivalent in main - delete approved after backup",
+   "delete_approved": true
+  },
+  {
+   "branch": "fix/free-llm-routing",
+   "head_sha": "cdb9b8ee0f38b569736da2c1bfd6e7e6ee92ce11",
+   "unique_plus": 12,
+   "patch_equivalent_minus": 0,
+   "classification": "D/E",
+   "strategy": "historical duplicate stack - verify file content, likely superseded by mainline ports",
+   "delete_approved": false
+  },
+  {
+   "branch": "fix/free-route-catalog-scan",
+   "head_sha": "76a0c09872892e01b01d661f61ed91137303e1c6",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 0,
+   "classification": "A/B",
+   "strategy": "patch-equivalent in main - delete approved after backup",
+   "delete_approved": true
+  },
+  {
+   "branch": "fix/free-route-hunter-respect-free-and-cooldown-20261121",
+   "head_sha": "ae16fa9f77f7f101ee566db1f6c96c9a81d93a9e",
+   "unique_plus": 2,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "fix/free-route-hunter-scheduler-20261028",
+   "head_sha": "a9c3223955f5e15744abffb24cc80048f49088ab",
+   "unique_plus": 3,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "fix/free-route-hunter-security-issue187-20261121",
+   "head_sha": "b7c6f35c08932abdc145e498847fc895403aaf38",
+   "unique_plus": 81,
+   "patch_equivalent_minus": 0,
+   "classification": "D/E",
+   "strategy": "historical duplicate stack - verify file content, likely superseded by mainline ports",
+   "delete_approved": false
+  },
+  {
+   "branch": "fix/free-route-hunter-status-endpoint",
+   "head_sha": "d839fa112310652228abb3bdf21bb351bf98da1a",
+   "unique_plus": 2,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "fix/free-route-probe-response-validation",
+   "head_sha": "f080f483934646ef991415cd6738bee52c32911b",
+   "unique_plus": 6,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "fix/free-route-safe-catalog-and-scheduler",
+   "head_sha": "97bdaec8ea16527994a4757cac15a05ab51bfd92",
+   "unique_plus": 13,
+   "patch_equivalent_minus": 0,
+   "classification": "D/E",
+   "strategy": "historical duplicate stack - verify file content, likely superseded by mainline ports",
+   "delete_approved": false
+  },
+  {
+   "branch": "fix/free-route-secret-readiness",
+   "head_sha": "c620e39d45183c78c84b022525820a81a011ee2a",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 0,
+   "classification": "A/B",
+   "strategy": "patch-equivalent in main - delete approved after backup",
+   "delete_approved": true
+  },
+  {
+   "branch": "fix/gate-missing-runner",
+   "head_sha": "b8a8432c58770f8decf010c07a3e8196e6a74252",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 1,
+   "classification": "A/B",
+   "strategy": "patch-equivalent in main - delete approved after backup",
+   "delete_approved": true
+  },
+  {
+   "branch": "fix/generation-offline-npm-cache-copy",
+   "head_sha": "fcf54843e6a0120593225203833a8318f92ef9e4",
+   "unique_plus": 4,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "fix/hide-started-villas-from-proposals-20261121",
+   "head_sha": "2fd3d84f5a44538f2ded5e8bbb2717d9ee5de0b6",
+   "unique_plus": 2,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "fix/hub-deploy-ssh-keepalive-20261121",
+   "head_sha": "987e8b22d61befe8afcd8f60109dae3b00123a62",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 1,
+   "classification": "A/B",
+   "strategy": "patch-equivalent in main - delete approved after backup",
+   "delete_approved": true
+  },
+  {
+   "branch": "fix/hub-deploy-test-gates-20261122",
+   "head_sha": "62254f0036996afeff6bc5d0ed7b199b8c92e6e5",
+   "unique_plus": 6,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "fix/hub-deploy-wait-for-active-20261122",
+   "head_sha": "b595f7eba629231f04468d45c3c8454ba0b6280d",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 1,
+   "classification": "A/B",
+   "strategy": "patch-equivalent in main - delete approved after backup",
+   "delete_approved": true
+  },
+  {
+   "branch": "fix/hub-health-port-diagnostics",
+   "head_sha": "b54a0d47a1702207474f2f1933a9b036c593d640",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 0,
+   "classification": "A/B",
+   "strategy": "patch-equivalent in main - delete approved after backup",
+   "delete_approved": true
+  },
+  {
+   "branch": "fix/hub-watch-real-activity-20261121",
+   "head_sha": "90c6b7bbd91b503ee5be0f6865952ad78fd3e3d8",
+   "unique_plus": 13,
+   "patch_equivalent_minus": 0,
+   "classification": "D/E",
+   "strategy": "historical duplicate stack - verify file content, likely superseded by mainline ports",
+   "delete_approved": false
+  },
+  {
+   "branch": "fix/llm-local-route-trust-boundary",
+   "head_sha": "7b0041fec868e5df2ff9a6bdb34292ceb987029c",
+   "unique_plus": 7,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "fix/llm-provider-rpm-and-env-config",
+   "head_sha": "6d3605ede1881bea59c54b709dc2ccb3861a7915",
+   "unique_plus": 6,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "fix/llm-route-credential-boundary-20261121",
+   "head_sha": "e97363994ae3fc5a8e0578931826a2d37a6218d6",
+   "unique_plus": 64,
+   "patch_equivalent_minus": 0,
+   "classification": "D/E",
+   "strategy": "historical duplicate stack - verify file content, likely superseded by mainline ports",
+   "delete_approved": false
+  },
+  {
+   "branch": "fix/llm-route-credential-boundary-main-20261121",
+   "head_sha": "69cddcb83dcd16501144583162b63340c9e2dced",
+   "unique_plus": 10,
+   "patch_equivalent_minus": 0,
+   "classification": "D/E",
+   "strategy": "historical duplicate stack - verify file content, likely superseded by mainline ports",
+   "delete_approved": false
+  },
+  {
+   "branch": "fix/main-cargo-command-policy",
+   "head_sha": "ad0ccd8893195fbe9709308750bdbeaea0fb17f6",
+   "unique_plus": 2,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "fix/mcp-audit-client-mismatch",
+   "head_sha": "defed302532ebf7f5f7d6eafadea2a8b7f4d6299",
+   "unique_plus": 52,
+   "patch_equivalent_minus": 1,
+   "classification": "D/E",
+   "strategy": "historical duplicate stack - verify file content, likely superseded by mainline ports",
+   "delete_approved": false
+  },
+  {
+   "branch": "fix/mcp-audit-write-failure-preserves-denial",
+   "head_sha": "ba2a6b5a623deb09e3ef44ea13ffd4f4564998de",
+   "unique_plus": 51,
+   "patch_equivalent_minus": 1,
+   "classification": "D/E",
+   "strategy": "historical duplicate stack - verify file content, likely superseded by mainline ports",
+   "delete_approved": false
+  },
+  {
+   "branch": "fix/mcp-audit-write-failure-preserves-denial-v2",
+   "head_sha": "cad1fcf3ce6737b7dadb2494858cd0be65e2e46b",
+   "unique_plus": 55,
+   "patch_equivalent_minus": 1,
+   "classification": "D/E",
+   "strategy": "historical duplicate stack - verify file content, likely superseded by mainline ports",
+   "delete_approved": false
+  },
+  {
+   "branch": "fix/mcp-discovery-binding-and-denial-audit",
+   "head_sha": "cfe71166b54f1c15bd2184d4345c1110e344b50f",
+   "unique_plus": 6,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "fix/mcp-discovery-client-binding",
+   "head_sha": "3f637d97ecf199b9c7ab9858f2510f37da0eedf3",
+   "unique_plus": 49,
+   "patch_equivalent_minus": 1,
+   "classification": "D/E",
+   "strategy": "historical duplicate stack - verify file content, likely superseded by mainline ports",
+   "delete_approved": false
+  },
+  {
+   "branch": "fix/mcp-podman-resource-bounds",
+   "head_sha": "550cb95a8f64abc79fe5e76a47b6f2b8370027bb",
+   "unique_plus": 141,
+   "patch_equivalent_minus": 2,
+   "classification": "D/E",
+   "strategy": "historical duplicate stack - verify file content, likely superseded by mainline ports",
+   "delete_approved": false
+  },
+  {
+   "branch": "fix/mcp-rootless-ci-mainline-evidence-20261121",
+   "head_sha": "f7c24b5435d942431c2b1ca3bed118d01f7f0831",
+   "unique_plus": 1,
+   "patch_equivalent_minus": 1,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "fix/mcp-runtime-ci-main-coverage-20261121",
+   "head_sha": "900dc57084fb2eb390b5bf9accc612fc4cb6ab39",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 1,
+   "classification": "A/B",
+   "strategy": "patch-equivalent in main - delete approved after backup",
+   "delete_approved": true
+  },
+  {
+   "branch": "fix/mesh-integration-telemetry-race",
+   "head_sha": "78a60d06f2828a752a462f0b0cc9a1fdebe93417",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 1,
+   "classification": "A/B",
+   "strategy": "patch-equivalent in main - delete approved after backup",
+   "delete_approved": true
+  },
+  {
+   "branch": "fix/nexussphere-billing-hardening",
+   "head_sha": "95e0c9f2dde8a35a4f25440b2aa15ac17a89f790",
+   "unique_plus": 4,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "fix/nexussphere-live-rust-toolchain",
+   "head_sha": "02ce4f42f25b92adc3f626c65387af8b9d9d3497",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 0,
+   "classification": "A/B",
+   "strategy": "patch-equivalent in main - delete approved after backup",
+   "delete_approved": true
+  },
+  {
+   "branch": "fix/openhands-deploy-stability-20261103",
+   "head_sha": "ba2137750111e039eeeb1897dda53608bae75e0a",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 1,
+   "classification": "A/B",
+   "strategy": "patch-equivalent in main - delete approved after backup",
+   "delete_approved": true
+  },
+  {
+   "branch": "fix/pilot-block-unverified-webhook-checkout-20261103",
+   "head_sha": "a110fb7ba2379cc34cffacba64c97dd49023d469",
+   "unique_plus": 3,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "fix/pilot-first-customer-funnel-20261103",
+   "head_sha": "f93220d1d5d90ef1deea0ee7308470117e39b5ce",
+   "unique_plus": 5,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "fix/pilot-stripe-runtime-key-recovery-20261103",
+   "head_sha": "a3a272d46e49c057de85f80ac50882badfb7dfc7",
+   "unique_plus": 5,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "fix/pilot-stripe-webhook-recovery-20261103",
+   "head_sha": "984e4515aeeeb1df879b58b0883ef5ffa85ca0ac",
+   "unique_plus": 3,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "fix/pilot-webhook-curl-network-20261103",
+   "head_sha": "354c3827ad9cd08f27d35ab62c6b2df02ec4ff25",
+   "unique_plus": 6,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "fix/pilot-webhook-local-smoke-curl-20261103",
+   "head_sha": "536994d027de022014b3fe574429d3b649bb14db",
+   "unique_plus": 2,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "fix/pilot-webhook-startup-readiness-20261103",
+   "head_sha": "86024773ca75c5b4db90fac60280406efc67df2c",
+   "unique_plus": 2,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "fix/production-project-execution-fail-closed",
+   "head_sha": "e61ce0bd3fdf602392adf5540eb35b506a7cf4f1",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 0,
+   "classification": "A/B",
+   "strategy": "patch-equivalent in main - delete approved after backup",
+   "delete_approved": true
+  },
+  {
+   "branch": "fix/production-project-sandbox-20261103",
+   "head_sha": "12e15585031dcfd289367af8dfa7228d7b4627c7",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 1,
+   "classification": "A/B",
+   "strategy": "patch-equivalent in main - delete approved after backup",
+   "delete_approved": true
+  },
+  {
+   "branch": "fix/produktvertrag-medien-woerter",
+   "head_sha": "d1903cbd63332bed47709e76a75fd88a2944c2e6",
+   "unique_plus": 2,
+   "patch_equivalent_minus": 1,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "fix/provider-catalog-rebased-20261121",
+   "head_sha": "9dfcff01958423400d6069a574100d9018d02be9",
+   "unique_plus": 11,
+   "patch_equivalent_minus": 0,
+   "classification": "D/E",
+   "strategy": "historical duplicate stack - verify file content, likely superseded by mainline ports",
+   "delete_approved": false
+  },
+  {
+   "branch": "fix/provider-env-catalog-aliases",
+   "head_sha": "f5da6dfa16af0066558276cf6cb0a34033aee940",
+   "unique_plus": 14,
+   "patch_equivalent_minus": 0,
+   "classification": "D/E",
+   "strategy": "historical duplicate stack - verify file content, likely superseded by mainline ports",
+   "delete_approved": false
+  },
+  {
+   "branch": "fix/provider-identity-rpm",
+   "head_sha": "c988c34104bd748cc953d22d62923b563901ea5b",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 0,
+   "classification": "A/B",
+   "strategy": "patch-equivalent in main - delete approved after backup",
+   "delete_approved": true
+  },
+  {
+   "branch": "fix/release-version-tests-1.67.1",
+   "head_sha": "3c1261cf0f3d4e3602cb0b0aca037189bfac1920",
+   "unique_plus": 1,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "fix/remove-workflow-admin-password-20261022",
+   "head_sha": "91c389022ee5c0f70f702644a8b7009d2f7303f6",
+   "unique_plus": 12,
+   "patch_equivalent_minus": 0,
+   "classification": "D/E",
+   "strategy": "historical duplicate stack - verify file content, likely superseded by mainline ports",
+   "delete_approved": false
+  },
+  {
+   "branch": "fix/render-bridge-main-branch-guard",
+   "head_sha": "987e5e9078653e48ee2ea5079a36efa14594dc0f",
+   "unique_plus": 3,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "fix/render-secret-bridge-stdin",
+   "head_sha": "665a822d00d1d903fe7ac2fc39b453e6ea37b007",
+   "unique_plus": 2,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "fix/repair-integrator-routing",
+   "head_sha": "a54139bcc7271d111570e6817bab3fa14feee484",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 0,
+   "classification": "A/B",
+   "strategy": "patch-equivalent in main - delete approved after backup",
+   "delete_approved": true
+  },
+  {
+   "branch": "fix/resource-constrained-villa-scheduling-20261102",
+   "head_sha": "171daf2c4326d4418034971a807ab6011c08074a",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 0,
+   "classification": "A/B",
+   "strategy": "patch-equivalent in main - delete approved after backup",
+   "delete_approved": true
+  },
+  {
+   "branch": "fix/scheduler-never-revive-paused-villas",
+   "head_sha": "3c19ee9694a17a64939abe335a957dc6443724d9",
+   "unique_plus": 6,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "fix/stack-aware-project-sandbox",
+   "head_sha": "6bb518d43f7a96927a300923eb53ec4de7ac4311",
+   "unique_plus": 13,
+   "patch_equivalent_minus": 2,
+   "classification": "D/E",
+   "strategy": "historical duplicate stack - verify file content, likely superseded by mainline ports",
+   "delete_approved": false
+  },
+  {
+   "branch": "fix/stack-aware-project-sandbox-v2",
+   "head_sha": "17320d8dab422ac14efd8d9240a407859b88d28d",
+   "unique_plus": 5,
+   "patch_equivalent_minus": 2,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "fix/stack-aware-project-sandbox-v3",
+   "head_sha": "e21056ce980fecb59c7ef08a447cb43fcc02a5a0",
+   "unique_plus": 4,
+   "patch_equivalent_minus": 2,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "fix/sweep-after-hub-deploy-20261102",
+   "head_sha": "20d09dca4739c2ebf89cef0994bb6fca5c439072",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 1,
+   "classification": "A/B",
+   "strategy": "patch-equivalent in main - delete approved after backup",
+   "delete_approved": true
+  },
+  {
+   "branch": "fix/ten-sprint-stability-gates-20261022",
+   "head_sha": "d1555047fc8dda7baddb6570ac83aa1dd04b2bfc",
+   "unique_plus": 2,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "fix/verification-quality-gate",
+   "head_sha": "13625118f35e76a3c13b41cece7f5cdb5a22a836",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 0,
+   "classification": "A/B",
+   "strategy": "patch-equivalent in main - delete approved after backup",
+   "delete_approved": true
+  },
+  {
+   "branch": "fix/villa-audit-preserve-stage",
+   "head_sha": "a63032eefbd516584800bfd2643ceffa6febac37",
+   "unique_plus": 2,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "fix/villa-sequential-task-execution-20261121",
+   "head_sha": "02afe56c5b97f8109f6cdbb5196b4dcd5ae67eba",
+   "unique_plus": 2,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "fix/villa-sweep-preserve-target-in-dryrun-20261102",
+   "head_sha": "6c8db5aea5fe585c582c576f6cb3561cb5c94ce2",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 1,
+   "classification": "A/B",
+   "strategy": "patch-equivalent in main - delete approved after backup",
+   "delete_approved": true
+  },
+  {
+   "branch": "fix/villa-sweep-respect-focus-and-dryrun-20261102",
+   "head_sha": "e355c1dd4d4dff4f221a14280f424709819d7154",
+   "unique_plus": 2,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "fix/vitest5-recovery",
+   "head_sha": "d562fbe8a693269c1c49a56ea038ac53bdd86358",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 0,
+   "classification": "A/B",
+   "strategy": "patch-equivalent in main - delete approved after backup",
+   "delete_approved": true
+  },
+  {
+   "branch": "fix/xai-grok-4-7-default",
+   "head_sha": "4b2a95931c1ddced9b270fca853191904ca63ac1",
+   "unique_plus": 2,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "fix/xai-reasoning-timeout",
+   "head_sha": "f17bdfd8e69bbc7337b5783c2472b581a5d0d175",
+   "unique_plus": 5,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "fix/xai-reasoning-timeout-mainline",
+   "head_sha": "897b79fd04c2954582d02e71971f00e80e49488a",
+   "unique_plus": 7,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "integrate/ui-quality-delta",
+   "head_sha": "d67907a8a3cb70f04a42cf817011bb898787176a",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 1,
+   "classification": "A/B",
+   "strategy": "patch-equivalent in main - delete approved after backup",
+   "delete_approved": true
+  },
+  {
+   "branch": "integration/agent-academy-current-main-20261121",
+   "head_sha": "d22d7c37ec55b0b69441dbaa4026cf1973612f80",
+   "unique_plus": 26,
+   "patch_equivalent_minus": 0,
+   "classification": "D/E",
+   "strategy": "historical duplicate stack - verify file content, likely superseded by mainline ports",
+   "delete_approved": false
+  },
+  {
+   "branch": "integration/agent-academy-mainline",
+   "head_sha": "72bd9f18a6af940d9aee8f39e0d2d9403dd96e1e",
+   "unique_plus": 2,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "integration/agent-academy-mainline-2026-11-20",
+   "head_sha": "a024cd810f00e6003f16f312e1bae1a2543352cf",
+   "unique_plus": 9,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "integration/agent-academy-mainline-20261120",
+   "head_sha": "ba86f24cee7f25e27d385284afeadf541c29402c",
+   "unique_plus": 2,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "integration/deepagent-mainline-2026-11-20",
+   "head_sha": "7ab58b9d5e1125c25a3b231e7ecefddf810d56f1",
+   "unique_plus": 13,
+   "patch_equivalent_minus": 0,
+   "classification": "D/E",
+   "strategy": "historical duplicate stack - verify file content, likely superseded by mainline ports",
+   "delete_approved": false
+  },
+  {
+   "branch": "main",
+   "head_sha": "6f4c3372e42c8107a6e80d4b5446afcb4b25db2d",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 0,
+   "classification": "A",
+   "strategy": "keep",
+   "delete_approved": false
+  },
+  {
+   "branch": "niknight1403-apk-signing-gate",
+   "head_sha": "e6f8fa1300eddeadad8bc832d5df90a18460dbf4",
+   "unique_plus": 2,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "niknight1403-production-launch-agentforge2",
+   "head_sha": "87f04f92360266bdb55d2f372a4188d68e13c249",
+   "unique_plus": 10,
+   "patch_equivalent_minus": 0,
+   "classification": "D/E",
+   "strategy": "historical duplicate stack - verify file content, likely superseded by mainline ports",
+   "delete_approved": false
+  },
+  {
+   "branch": "niknight1403-production-launch-sprints",
+   "head_sha": "851e2feefea9cc498f70a18d6f278a8d7a57b44f",
+   "unique_plus": 3,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "niknight1403-villa-audit-diagnostics",
+   "head_sha": "f5344a853e4b304f10fb382bd1c06963ba374aa4",
+   "unique_plus": 3,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "ops/pilot-private-funnel-audit-20261103",
+   "head_sha": "c9eb0d562e61987a2c90f8c3c65f5cd82f54c9ea",
+   "unique_plus": 2,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "ops/trigger-deep-villa-acceptance-20261102",
+   "head_sha": "de796d6ad9329518803dc571e06fb329dcbd8319",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 1,
+   "classification": "A/B",
+   "strategy": "patch-equivalent in main - delete approved after backup",
+   "delete_approved": true
+  },
+  {
+   "branch": "ops/vf-admin-env-restore-20261130",
+   "head_sha": "0cd298db11ee0c5c8f9a3e9716ea810fd9f6d8bd",
+   "unique_plus": 1,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "qa/anfragepilot-evidence-20261103",
+   "head_sha": "48567a96df5c88a1e371cd0c15a9bb39daea2330",
+   "unique_plus": 2,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "qa/anfragepilot-live-health-20261103",
+   "head_sha": "7c772bfdf0960aad8815ba8362762bb70503de8c",
+   "unique_plus": 2,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "qa/anfragepilot-paid-plans-20261103",
+   "head_sha": "dc6c05725b3353e2db7a9bb90a905149e7721ffa",
+   "unique_plus": 1,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "qa/pilot-live-first-customer-smoke-20261103",
+   "head_sha": "0d1b586251f4d0064f3ec342417b6574851299c7",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 1,
+   "classification": "A/B",
+   "strategy": "patch-equivalent in main - delete approved after backup",
+   "delete_approved": true
+  },
+  {
+   "branch": "qa/pilot-runtime-evidence-20261103",
+   "head_sha": "9fd5490a9982d1533c26bdfa212f494530faffd1",
+   "unique_plus": 4,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "rebase/agent-academy-mainline-2026-11-21",
+   "head_sha": "d12134696244d2fd5659d5cbf2e86d3ff505dec3",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 0,
+   "classification": "A/B",
+   "strategy": "patch-equivalent in main - delete approved after backup",
+   "delete_approved": true
+  },
+  {
+   "branch": "release/pilot-safe-code-sync-20261103",
+   "head_sha": "78d25788c53df4bbadf0fe38b2b1f9857996d1d1",
+   "unique_plus": 3,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "release/v1.45.0",
+   "head_sha": "57136c49ee38f1a7b4159177c9e8c6326aa02771",
+   "unique_plus": 9,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "safety/autonomy-guardrails-20261029",
+   "head_sha": "813d307c0026d5013719421282bea8a805159aa6",
+   "unique_plus": 5,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "security/llm-route-boundary-current-main-20261121",
+   "head_sha": "c375460e946d80641ae2afe7599762f1fd07a0f0",
+   "unique_plus": 6,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "test/neural-network-api-authorization",
+   "head_sha": "b77b149799206dba318f1675e3502b2072ba9475",
+   "unique_plus": 9,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "test/villa-lifecycle-e2e",
+   "head_sha": "6e9ec67a18496f081ec91d9cdc0bb11ec597241d",
+   "unique_plus": 3,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "villa34-assets-20261110",
+   "head_sha": "06a7a9536aaa2712217bfeda34fb2771fbf1ea92",
+   "unique_plus": 2,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "work/capability-autopilot",
+   "head_sha": "8c3f6e9f3e1d5f1be96107ce6891233c90c9121c",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 0,
+   "classification": "A/B",
+   "strategy": "patch-equivalent in main - delete approved after backup",
+   "delete_approved": true
+  },
+  {
+   "branch": "work/completion-first-queue",
+   "head_sha": "eab2145f84beff228bc79fe712c39070d640416c",
+   "unique_plus": 5,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "work/free-router-client",
+   "head_sha": "39f1abccbe42be3603fa3000edee11788be875bd",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 1,
+   "classification": "A/B",
+   "strategy": "patch-equivalent in main - delete approved after backup",
+   "delete_approved": true
+  },
+  {
+   "branch": "work/green-gates",
+   "head_sha": "69cc396458c82394e868f09bc094c199158115aa",
+   "unique_plus": 7,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "work/interactive-inference-budget",
+   "head_sha": "3e5175fbe6848e249db1cf3f7c43ec2c7eff4265",
+   "unique_plus": 2,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "work/isolated-project-execution",
+   "head_sha": "94eedefae18393c46e1a2854f689664b0ef34846",
+   "unique_plus": 2,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "work/master-answer-context",
+   "head_sha": "b0e95abc287e27176a6f29a11b46ed8976d7491a",
+   "unique_plus": 2,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "work/memory-pressure-accuracy",
+   "head_sha": "3ca7dcf1c3a0b902667ce3d753b1a0a88ee2e459",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 1,
+   "classification": "A/B",
+   "strategy": "patch-equivalent in main - delete approved after backup",
+   "delete_approved": true
+  },
+  {
+   "branch": "work/memory-relief",
+   "head_sha": "acbe5df5cbed65d53f864ce711a32cad0eb48061",
+   "unique_plus": 2,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "work/release-1.60.8",
+   "head_sha": "f9accaba7575839b6947e0182858f584250de247",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 1,
+   "classification": "A/B",
+   "strategy": "patch-equivalent in main - delete approved after backup",
+   "delete_approved": true
+  },
+  {
+   "branch": "work/release-after-deploy",
+   "head_sha": "5f065328d3b2c968ce1ecf3a3b6e06fafa6a25ea",
+   "unique_plus": 2,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "work/resource-product-verification",
+   "head_sha": "414c25a18e43251e84a0a779ad804267a1aa5eec",
+   "unique_plus": 1,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "work/sandbox-host-validation",
+   "head_sha": "5708bef85f2ae8db7cd7bcabad04b61045534422",
+   "unique_plus": 2,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "work/staged-project-artifacts",
+   "head_sha": "0a5e7ef04d2b8950acb91f11915459a7b5aab193",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 1,
+   "classification": "A/B",
+   "strategy": "patch-equivalent in main - delete approved after backup",
+   "delete_approved": true
+  },
+  {
+   "branch": "work/vf500-aurora",
+   "head_sha": "1b33c08d552883e7998f57b1083cabba6a0cf945",
+   "unique_plus": 1,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  },
+  {
+   "branch": "work/villa-configuration-audit",
+   "head_sha": "6306d88d60b9b9c9547eba39d4522950af0e97ba",
+   "unique_plus": 0,
+   "patch_equivalent_minus": 0,
+   "classification": "A/B",
+   "strategy": "patch-equivalent in main - delete approved after backup",
+   "delete_approved": true
+  },
+  {
+   "branch": "work/villa18-inspect",
+   "head_sha": "193089461deef49d4f65817b83853c2ddac7d6ea",
+   "unique_plus": 2,
+   "patch_equivalent_minus": 0,
+   "classification": "C",
+   "strategy": "cherry-pick unique commits then delete",
+   "delete_approved": false
+  }
+ ]
+}
