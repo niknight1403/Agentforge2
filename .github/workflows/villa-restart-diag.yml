@@ -1,21 +1,190 @@
 name: Villa-Restart-Diagnose
 
 on:
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      apply_admin_secrets:
+        description: 'Nur mit APPLY die vorhandenen Admin-Secrets sicher in systemd übernehmen'
+        type: choice
+        options:
+          - 'NO'
+          - 'APPLY'
+        required: true
+        default: 'NO'
 
 permissions:
   contents: read
 
 jobs:
-  diag:
+  restore-admin-env:
+    if: inputs.apply_admin_secrets == 'APPLY'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 8
     steps:
-      - name: Restart-Ursache finden
+      - name: Admin-Secrets auf Format prüfen (Werte bleiben geheim)
+        env:
+          VF_ADMIN_EMAIL: ${{ secrets.VF_ADMIN_EMAIL }}
+          VF_ADMIN_PASSWORD: ${{ secrets.VF_ADMIN_PASSWORD }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          const email = String(process.env.VF_ADMIN_EMAIL || '').trim().toLowerCase();
+          const password = String(process.env.VF_ADMIN_PASSWORD || '');
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+            throw new Error('VF_ADMIN_EMAIL fehlt oder hat kein gültiges E-Mail-Format. Wert nicht ausgegeben.');
+          }
+          if (password.length < 12 || /[\u0000-\u001f\u007f]/u.test(password)) {
+            throw new Error('VF_ADMIN_PASSWORD fehlt, ist kürzer als 12 Zeichen oder enthält Steuerzeichen. Wert nicht ausgegeben.');
+          }
+          console.log('Admin-Secrets erfüllen Format- und Mindestlängenprüfung; Werte wurden nicht ausgegeben.');
+          NODE
+
+      - name: Geschützte systemd-Konfiguration aktualisieren und Hub neu starten
         env:
           ORACLE_SSH_KEY: ${{ secrets.ORACLE_SSH_KEY }}
+          VF_ADMIN_EMAIL: ${{ secrets.VF_ADMIN_EMAIL }}
+          VF_ADMIN_PASSWORD: ${{ secrets.VF_ADMIN_PASSWORD }}
         run: |
-          mkdir -p ~/.ssh
-          printf '%s\n' "$ORACLE_SSH_KEY" > ~/.ssh/oracle_key
-          chmod 600 ~/.ssh/oracle_key
-          ssh -o StrictHostKeyChecking=no -o ConnectTimeout=25 -i ~/.ssh/oracle_key ubuntu@92.5.177.159 'echo "CmNvbnN0IGNwID0gcmVxdWlyZSgnY2hpbGRfcHJvY2VzcycpOwpjb25zdCBydW4gPSAoY21kKSA9PiB7IHRyeSB7IHJldHVybiBjcC5leGVjU3luYyhjbWQsIHtzdGRpbzpbJ3BpcGUnLCdwaXBlJywncGlwZSddLCBzaGVsbDonL2Jpbi9iYXNoJ30pLnRvU3RyaW5nKCkudHJpbSgpOyB9IGNhdGNoKGUpIHsgcmV0dXJuICdGRUhMRVI6ICcrU3RyaW5nKGUubWVzc2FnZSkuc2xpY2UoMCw4MCk7IH0gfTsKCmNvbnNvbGUubG9nKCc9PSBTZXJ2aWNlLVp1c3RhbmQgPT0nKTsKY29uc29sZS5sb2cocnVuKCJzeXN0ZW1jdGwgc2hvdyB2aWxsYWZvcmdlLWh1YiAtcCBOUmVzdGFydHMsQWN0aXZlRW50ZXJUaW1lc3RhbXAsRXhlY01haW5TdGFydFRpbWVzdGFtcCxSZXN0YXJ0IDI+JjEiKSk7CmNvbnNvbGUubG9nKCc9PSBTdG9wLS9TdGFydC1FcmVpZ25pc3NlIGRlciBsZXR6dGVuIDMwIE1pbiA9PScpOwpjb25zb2xlLmxvZyhydW4oInN1ZG8gam91cm5hbGN0bCAtLXNpbmNlICczMCBtaW4gYWdvJyAtLW5vLXBhZ2VyIDI+L2Rldi9udWxsIHwgZ3JlcCAtRSAnU3RvcHBpbmcgdmlsbGFmb3JnZS1odWJ8U3RhcnRlZCB2aWxsYWZvcmdlLWh1YnxEZWFjdGl2YXRlZHxTY2hlZHVsZWQgcmVzdGFydHx2aWxsYWZvcmdlLXN5bmN8b3JhY2xlLWhlYWxlcnxoZWFsZXInIHwgdGFpbCAtMjUiKSk7CmNvbnNvbGUubG9nKCc9PSBUaW1lciArIENyb24gPT0nKTsKY29uc29sZS5sb2cocnVuKCJzeXN0ZW1jdGwgbGlzdC10aW1lcnMgLS1hbGwgLS1uby1wYWdlciAyPi9kZXYvbnVsbCB8IGdyZXAgLWlFICd2aWxsYXxoZWFsfHN5bmMnIHwgaGVhZCAtNiIpKTsKY29uc29sZS5sb2cocnVuKCJzdWRvIGNyb250YWIgLWwgMj4vZGV2L251bGwgfCBncmVwIC12aUUgJ14jJyB8IGhlYWQgLTgiKSk7CmNvbnNvbGUubG9nKCc9PSBXZXIgcnVmdCBzeXN0ZW1jdGwgcmVzdGFydD8gKGF1ZGl0L2pvdXJuYWwpID09Jyk7CmNvbnNvbGUubG9nKHJ1bigic3VkbyBqb3VybmFsY3RsIC0tc2luY2UgJzMwIG1pbiBhZ28nIC0tbm8tcGFnZXIgMj4vZGV2L251bGwgfCBncmVwIC1pRSAnc3lzdGVtY3RsfHJlc3RhcnQgdmlsbGF8S2lsbHxPT018b3V0IG9mIG1lbW9yeXxzaWduYWwnIHwgdGFpbCAtMTUiKSk7Cg==" | base64 -d | node -'
+          set -euo pipefail
+          test -n "$ORACLE_SSH_KEY" || { echo 'ORACLE_SSH_KEY fehlt.'; exit 2; }
+          install -d -m 0700 "$HOME/.ssh"
+          printf '%s\n' "$ORACLE_SSH_KEY" > "$HOME/.ssh/oracle_key"
+          chmod 0600 "$HOME/.ssh/oracle_key"
+          REMOTE_SCRIPT="$RUNNER_TEMP/vf-admin-restore.sh"
+          trap 'rm -f "$REMOTE_SCRIPT" "$HOME/.ssh/oracle_key"' EXIT
+          python3 - "$REMOTE_SCRIPT" <<'PY'
+          import base64, os, sys
+          from pathlib import Path
+          email = os.environ['VF_ADMIN_EMAIL'].strip().lower()
+          password = os.environ['VF_ADMIN_PASSWORD']
+          email_b64 = base64.b64encode(email.encode('utf-8')).decode('ascii')
+          password_b64 = base64.b64encode(password.encode('utf-8')).decode('ascii')
+          script = r'''set -euo pipefail
+          UNIT=villaforge-hub.service
+          DROPIN_DIR=/etc/systemd/system/${UNIT}.d
+          CONF=${DROPIN_DIR}/99-vf-admin-bootstrap.conf
+          BACKUP_DIR=$(mktemp -d /root/vf-admin-restore.XXXXXX)
+          chmod 0700 "$BACKUP_DIR"
+          CONF_HAD=0
+          KEEP_CONFIG=0
+          if [ -e "$CONF" ]; then cp -a "$CONF" "$BACKUP_DIR/previous.conf"; CONF_HAD=1; fi
+          restore_config() {
+            if [ "$CONF_HAD" = 1 ]; then cp -a "$BACKUP_DIR/previous.conf" "$CONF"; else rm -f "$CONF"; fi
+            systemctl daemon-reload >/dev/null 2>&1 || true
+          }
+          rollback_on_error() {
+            rc=$?
+            trap - ERR
+            if [ "$KEEP_CONFIG" != 1 ]; then
+              echo "Konfigurationsprüfung fehlgeschlagen; vorherigen systemd-Zustand wiederherstellen."
+              restore_config
+              systemctl restart "$UNIT" >/dev/null 2>&1 || true
+            fi
+            exit "$rc"
+          }
+          trap rollback_on_error ERR
+          EMAIL_B64=__EMAIL_B64__
+          PASSWORD_B64=__PASSWORD_B64__
+          ADMIN_EMAIL=$(printf '%s' "$EMAIL_B64" | base64 --decode)
+          ADMIN_PASSWORD=$(printf '%s' "$PASSWORD_B64" | base64 --decode)
+          export ADMIN_EMAIL ADMIN_PASSWORD
+          node --input-type=module <<'NODE'
+          const email = String(process.env.ADMIN_EMAIL || '').trim().toLowerCase();
+          const password = String(process.env.ADMIN_PASSWORD || '');
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || password.length < 12 || /[\u0000-\u001f\u007f]/u.test(password)) process.exit(2);
+          NODE
+          echo "== Produktionsdienst (keine Environment-Werte) =="
+          systemctl show "$UNIT" -p FragmentPath -p DropInPaths -p EnvironmentFiles
+          git -C /opt/villaforge rev-parse --short HEAD 2>/dev/null | sed 's/^/Anwendungscode vor Neustart: /' || true
+          mkdir -p "$DROPIN_DIR"
+          ADMIN_EMAIL="$ADMIN_EMAIL" ADMIN_PASSWORD="$ADMIN_PASSWORD" CONF="$CONF" node --input-type=module <<'NODE'
+          import { writeFileSync, renameSync, chmodSync } from 'node:fs';
+          const email = process.env.ADMIN_EMAIL;
+          const password = process.env.ADMIN_PASSWORD;
+          const conf = process.env.CONF;
+          function escapeUnitValue(value) {
+            if (/[\u0000-\u000d\u007f]/u.test(value)) throw new Error('Admin-Secret enthält ein nicht unterstütztes Steuerzeichen.');
+            return '"' + value.replaceAll('\\', '\\\\').replaceAll('"', '\\"').replaceAll('%', '%%') + '"';
+          }
+          const body = '[Service]\nEnvironment=' + escapeUnitValue('VF_ADMIN_EMAIL=' + email) + ' ' + escapeUnitValue('VF_ADMIN_PASSWORD=' + password) + '\n';
+          const temp = conf + '.tmp';
+          writeFileSync(temp, body, { mode: 0o600 });
+          chmodSync(temp, 0o600);
+          renameSync(temp, conf);
+          NODE
+          chown root:root "$CONF"
+          chmod 0600 "$CONF"
+          if ! systemd-analyze verify "$UNIT" >/dev/null 2>&1; then
+            echo "systemd-Konfiguration ist ungültig; es wurden keine Secret-Werte ausgegeben."
+            false
+          fi
+          systemctl daemon-reload
+          systemctl restart "$UNIT"
+          echo "== Lokalen Hub-Health bis zu 60 Sekunden prüfen =="
+          HEALTH_FILE=$(mktemp)
+          HEALTH_OK=0
+          for attempt in $(seq 1 30); do
+            if curl --silent --show-error --fail --max-time 4 "http://127.0.0.1:12000/api/health" -o "$HEALTH_FILE" 2>/dev/null && node --input-type=module - "$HEALTH_FILE" >/dev/null 2>&1 <<'NODE'
+          import { readFileSync } from 'node:fs';
+          const d=JSON.parse(readFileSync(process.argv[2],'utf8'));
+          if (d.ok !== true) process.exit(1);
+          console.log(String(d.version || 'unknown'));
+          NODE
+            then HEALTH_OK=1; break; fi
+            sleep 2
+          done
+          if [ "$HEALTH_OK" != 1 ]; then
+            rm -f "$HEALTH_FILE"
+            echo "Lokale Health-Prüfung fehlgeschlagen; systemd-Änderung wird zurückgerollt."
+            restore_config
+            systemctl restart "$UNIT" >/dev/null 2>&1 || true
+            KEEP_CONFIG=1
+            exit 1
+          fi
+          APP_VERSION=$(node --input-type=module - "$HEALTH_FILE" <<'NODE'
+          import { readFileSync } from 'node:fs';
+          const d=JSON.parse(readFileSync(process.argv[2],'utf8'));
+          process.stdout.write(String(d.version || 'unknown'));
+          NODE
+          )
+          rm -f "$HEALTH_FILE"
+          KEEP_CONFIG=1
+          trap - ERR
+          ADMIN_EMAIL="$ADMIN_EMAIL" ADMIN_PASSWORD="$ADMIN_PASSWORD" node --input-type=module <<'NODE'
+          const body = JSON.stringify({email:process.env.ADMIN_EMAIL,password:process.env.ADMIN_PASSWORD});
+          try {
+            const r = await fetch('http://127.0.0.1:12000/api/auth/login',{method:'POST',headers:{'content-type':'application/json'},body,signal:AbortSignal.timeout(10000)});
+            const d = await r.json().catch(()=>({}));
+            console.log(`Admin-Login mit den Actions-Secrets: ${r.ok && typeof d.token === 'string' && d.token ? 'erfolgreich' : 'nicht bestätigt'} (HTTP ${r.status}); kein Token oder Secret ausgegeben.`);
+          } catch {
+            console.log('Admin-Login mit den Actions-Secrets: nicht bestätigt (Verbindungsfehler); keine Secret-Werte ausgegeben.');
+          }
+          NODE
+          echo "Lokaler Hub-Health erfolgreich; Anwendungsversion $APP_VERSION."
+          systemctl show "$UNIT" -p ActiveState -p SubState -p NRestarts -p ExecMainStatus
+          rm -f "$BACKUP_DIR/previous.conf"
+          rmdir "$BACKUP_DIR" 2>/dev/null || true
+          '''
+          script = script.replace('__EMAIL_B64__', "'" + email_b64 + "'").replace('__PASSWORD_B64__', "'" + password_b64 + "'")
+          Path(sys.argv[1]).write_text(script, encoding='utf-8')
+          os.chmod(sys.argv[1], 0o600)
+          PY
+          ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 -o ServerAliveInterval=20 -o ServerAliveCountMax=6 -i "$HOME/.ssh/oracle_key" ubuntu@92.5.177.159 'sudo bash -s' < "$REMOTE_SCRIPT"
+
+      - name: Hub von außen prüfen
+        if: success()
+        run: |
+          set -euo pipefail
+          HTTP_CODE=$(curl --silent --show-error --max-time 20 -o "$RUNNER_TEMP/health.json" -w '%{http_code}' https://hub.cybersarah-ki.com/api/health || true)
+          echo "Öffentlicher Health-Status: HTTP $HTTP_CODE"
+          if [ "$HTTP_CODE" = 200 ]; then
+            node --input-type=module - "$RUNNER_TEMP/health.json" <<'NODE'
+          import { readFileSync } from 'node:fs';
+          const d=JSON.parse(readFileSync(process.argv[2],'utf8'));
+          console.log(`Öffentlicher Hub: ${d.ok === true ? 'gesund' : 'antwortet nicht gesund'}, Version ${String(d.version || 'unknown')}.`);
+          if (d.ok !== true) process.exit(1);
+          NODE
+          else
+            echo "Öffentlicher Hub-Endpunkt ist noch nicht gesund; lokale Prüfung oben ist maßgeblich."
+            exit 1
+          fi
