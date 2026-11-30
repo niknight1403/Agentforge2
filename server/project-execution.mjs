@@ -8,10 +8,11 @@ function defaultMode(){
  if(process.env.VF_PROJECT_SANDBOX)return process.env.VF_PROJECT_SANDBOX;
  return process.env.NODE_ENV==='production'?'required':'host';
 }
-export function projectExecution(root,binary,args,{mode=defaultMode(),image=process.env.VF_PROJECT_SANDBOX_IMAGE||'',npmCachePath=''}={}){
+export function projectExecution(root,binary,args,{mode=defaultMode(),image=undefined,npmCachePath=''}={}){
  if(mode==='host')return {binary,args};
  if(mode==='required')throw Error('PROJECT_SANDBOX_REQUIRED');
  if(mode!=='docker')throw Error('PROJECT_SANDBOX_MODE_INVALID');
+ image ??= ((binary==='cargo'||binary==='rustc') ? process.env.VF_PROJECT_SANDBOX_RUST_IMAGE ?? process.env.VF_PROJECT_SANDBOX_IMAGE : process.env.VF_PROJECT_SANDBOX_IMAGE) || '';
  if(!/^(?:[a-zA-Z0-9][a-zA-Z0-9._/:-]*@sha256:[a-f0-9]{64}|sha256:[a-f0-9]{64})$/.test(image))throw Error('PROJECT_SANDBOX_PINNED_IMAGE_REQUIRED');
  const source=realpathSync(root);
  if(source==='/'||/[\r\n,]/.test(source))throw Error('PROJECT_SANDBOX_WORKSPACE_INVALID');

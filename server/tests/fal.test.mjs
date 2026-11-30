@@ -47,7 +47,7 @@ test('chat() sendet Authorization: Key an Fal-Routen (nicht Bearer)', async () =
     return new Response(JSON.stringify({ choices: [{ message: { content: 'Hallo vom Fal-Router' } }], model: 'gemma' }), { status: 200 });
   };
   try {
-    const out = await chat([{ role: 'user', content: 'Test' }], {});
+    const out = await chat([{ role: 'user', content: 'Test' }], { allowPaidFallback: true });
     assert.equal(out.content, 'Hallo vom Fal-Router');
     assert.equal(seen.url, 'https://fal.run/openrouter/router/openai/v1/chat/completions');
     assert.equal(seen.auth, 'Key fal-test-key');
