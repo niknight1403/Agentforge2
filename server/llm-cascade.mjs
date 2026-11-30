@@ -60,7 +60,7 @@ export function createCascade({routes,key,call,success=()=>{},failure=()=>{},clo
   opts.signal?.throwIfAborted();
   const attempted=[],seen=new Set();let earliestRetryAt=Infinity;
   for(const [credential,until] of credentialBlocks)if(until<=clock())credentialBlocks.delete(credential);
-  const freeOnlyMode=typeof freeOnly==='function'?freeOnly():Boolean(freeOnly);
+  const freeOnlyMode=opts.allowPaidFallback!==true||(typeof freeOnly==='function'?freeOnly():Boolean(freeOnly));
   const configuredRoutes=routes().filter(r=>(!r.key_env||key(r.key_env))&&(!freeOnlyMode||isFreeRoute(r))&&r.provider!=='offline');
   for(const r of configuredRoutes)if(Number(r.cooldown_until)>clock())earliestRetryAt=Math.min(earliestRetryAt,Number(r.cooldown_until));
   // Route scopes are enforced before ordering, retries and failover.
