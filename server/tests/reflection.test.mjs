@@ -29,11 +29,11 @@ const villaId = Number(db.prepare('SELECT id FROM villas ORDER BY id DESC LIMIT 
 const agentId = insertAgent(villaId, 'Coder-001', 'CODER');
 const agent = db.prepare('SELECT * FROM agents WHERE id = ?').get(agentId);
 
-// FAL-aehnliche Route mit Mock-Fetch: jede Runde liefert die naechste Antwort.
-db.prepare("INSERT INTO secrets (name, value, updated_at) VALUES ('REFL_KEY','k',0)").run();
+// Groq-Route mit Mock-Fetch: jede Runde liefert die naechste Antwort.
+db.prepare("INSERT INTO secrets (name, value, updated_at) VALUES ('GROQ_API_KEY','k',0)").run();
 db.prepare(
   "INSERT INTO routes (name, provider, base_url, model, key_env, is_free, enabled, priority, weight, status, ok, fail, last_used) VALUES (?,?,?,?,?,1,1,10,1,'NEW',0,0,0)"
-).run('Mock-Route', 'groq', 'https://api.groq.com/openai/v1', 'openai/gpt-oss-120b', 'REFL_KEY');
+).run('Mock-Route', 'groq', 'https://api.groq.com/openai/v1', 'openai/gpt-oss-120b', 'GROQ_API_KEY');
 
 function mockChat(responses) {
   const orig = globalThis.fetch;
