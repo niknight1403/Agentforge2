@@ -65,3 +65,12 @@ test('discovery timeout closes a stalled client', async () => {
   assert.equal(closed, true);
   assert.equal(getMcpServer(item.id).status, 'failed');
 });
+
+ test('oversized discovery page is rejected before replacing the registered snapshot', async () => {
+  const item = server('discovery-oversized');
+  await discoverMcpServerTools({serverId:item.id,client:{serverId:item.id,async listTools(){return {tools:[{name:'safe_read'}]};}}});
+  const client={serverId:item.id,async listTools(){return {tools:Array.from({length:501},(_,i)=>({name:'tool_'+i}))};}};
+  await assert.rejects(discoverMcpServerTools({serverId:item.id,client}),{code:'MCP_TOOL_LIMIT_EXCEEDED'});
+  assert.deepEqual(listMcpTools({serverId:item.id}).map(tool=>tool.name),['safe_read']);
+  assert.equal(getMcpServer(item.id).status,'failed');
+});
