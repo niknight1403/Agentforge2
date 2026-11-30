@@ -4,18 +4,20 @@ import assert from 'node:assert/strict';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { once } from 'node:events';
 
 process.env.VF_DB = join(mkdtempSync(join(tmpdir(), 'vf-delete-')), 'test.db');
-process.env.PORT = String(42000 + Math.floor(Math.random() * 5000));
+process.env.PORT = '0';
 process.env.HOST = '127.0.0.1';
 
 const { db, now } = await import('../db.mjs');
 const { upsertUser } = await import('../auth.mjs');
 const { server } = await import('../server.mjs');
+if (!server.listening) await once(server, 'listening');
 
 after(() => server.close());
 
-const BASE = `http://127.0.0.1:${process.env.PORT}`;
+const BASE = `http://127.0.0.1:${server.address().port}`;
 
 async function api(path, opts = {}, token) {
   const headers = { 'content-type': 'application/json', ...(opts.headers || {}) };

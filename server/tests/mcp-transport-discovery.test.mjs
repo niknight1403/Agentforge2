@@ -25,6 +25,20 @@ test('malformed snapshot does not partially replace tools and marks server faile
   assert.equal(getMcpServer(item.id).status, 'failed');
 });
 
+test('discovery follows pagination and rejects repeated cursors without replacing tools', async () => {
+  const item = server('discovery-pagination');
+  const calls = [];
+  const client = { serverId: item.id, async listTools(params) {
+    calls.push(params);
+    return params ? {tools: [{name: 'second'}]} : {tools: [{name: 'first'}], nextCursor: 'page-2'};
+  } };
+  assert.equal((await discoverMcpServerTools({serverId: item.id, client})).count, 2);
+  assert.deepEqual(calls, [undefined, {cursor: 'page-2'}]);
+  const looping = {serverId: item.id, async listTools() { return {tools: [], nextCursor: 'same'}; }};
+  await assert.rejects(discoverMcpServerTools({serverId: item.id, client: looping}), {code: 'MCP_INVALID_CURSOR'});
+  assert.deepEqual(listMcpTools({serverId: item.id}).map(tool => tool.name), ['first', 'second']);
+});
+
 test('discovery rejects a client bound to another registered server before calling it', async () => {
   const item = server('discovery-client-binding');
   let called = false;
@@ -50,4 +64,13 @@ test('discovery timeout closes a stalled client', async () => {
   await assert.rejects(discoverMcpServerTools({ serverId: item.id, timeoutMs: 100, client: { serverId: item.id, listTools() { return new Promise(() => {}); }, async close() { closed = true; } } }), { code: 'MCP_DISCOVERY_TIMEOUT' });
   assert.equal(closed, true);
   assert.equal(getMcpServer(item.id).status, 'failed');
+});
+
+ test('oversized discovery page is rejected before replacing the registered snapshot', async () => {
+  const item = server('discovery-oversized');
+  await discoverMcpServerTools({serverId:item.id,client:{serverId:item.id,async listTools(){return {tools:[{name:'safe_read'}]};}}});
+  const client={serverId:item.id,async listTools(){return {tools:Array.from({length:501},(_,i)=>({name:'tool_'+i}))};}};
+  await assert.rejects(discoverMcpServerTools({serverId:item.id,client}),{code:'MCP_TOOL_LIMIT_EXCEEDED'});
+  assert.deepEqual(listMcpTools({serverId:item.id}).map(tool=>tool.name),['safe_read']);
+  assert.equal(getMcpServer(item.id).status,'failed');
 });

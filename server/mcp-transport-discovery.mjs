@@ -1,6 +1,7 @@
 import { getMcpServer, replaceMcpServerTools, setMcpServerStatus } from './mcp-registry.mjs';
 
 const MAX_TOOLS = 500;
+const MAX_PAGES = 100;
 const MAX_SCHEMA_BYTES = 64 * 1024;
 const DEFAULT_TIMEOUT_MS = 15_000;
 
@@ -44,6 +45,25 @@ function normalizeDiscoveredTools(items) {
   });
 }
 
+async function listAllTools(client) {
+  const tools = [];
+  const cursors = new Set();
+  let cursor;
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const result = await client.listTools(cursor === undefined ? undefined : { cursor });
+    if (!Array.isArray(result?.tools)) throw fail('MCP_INVALID_TOOLS_LIST', 'MCP tools/list did not return an array');
+    if (result.tools.length > MAX_TOOLS - tools.length) throw fail('MCP_TOOL_LIMIT_EXCEEDED', `MCP server advertised more than ${MAX_TOOLS} tools`);
+    for (const tool of result.tools) tools.push(tool);
+    if (result.nextCursor === undefined) return tools;
+    if (typeof result.nextCursor !== 'string' || !result.nextCursor || cursors.has(result.nextCursor)) {
+      throw fail('MCP_INVALID_CURSOR', 'MCP tools/list returned an invalid or repeated cursor');
+    }
+    cursor = result.nextCursor;
+    cursors.add(cursor);
+  }
+  throw fail('MCP_PAGE_LIMIT_EXCEEDED', `MCP server advertised more than ${MAX_PAGES} tool pages`);
+}
+
 export async function discoverMcpServerTools({ serverId, client, timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
   const server = getMcpServer(serverId);
   if (!server) throw fail('MCP_SERVER_NOT_FOUND', 'MCP server is not registered');
@@ -54,10 +74,10 @@ export async function discoverMcpServerTools({ serverId, client, timeoutMs = DEF
   let timeout;
   try {
     const result = await Promise.race([
-      client.listTools(),
+      listAllTools(client),
       new Promise((_, reject) => { timeout = setTimeout(() => reject(fail('MCP_DISCOVERY_TIMEOUT', 'MCP tools/list timed out')), timeoutMs); }),
     ]);
-    const normalized = normalizeDiscoveredTools(result?.tools);
+    const normalized = normalizeDiscoveredTools(result);
     const persisted = replaceMcpServerTools(serverId, normalized);
     setMcpServerStatus(serverId, 'active');
     return { serverId, count: persisted.length, tools: persisted };

@@ -159,7 +159,7 @@ jobs:
           {
             echo "### Android APK signature verified"
             echo ""
-            echo "APK certificate SHA-256: `$ACTUAL_SHA`"
+            printf 'APK certificate SHA-256: `%s`\n' "$ACTUAL_SHA"
             echo "The APK signature matches the configured protected release keystore."
           } >> "$GITHUB_STEP_SUMMARY"
 

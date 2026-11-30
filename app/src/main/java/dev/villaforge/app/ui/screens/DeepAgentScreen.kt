@@ -43,6 +43,8 @@ import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.StopCircle
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -61,6 +63,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
@@ -238,6 +242,7 @@ fun DeepChatScreen(state: UiState, viewModel: MainViewModel, onBack: () -> Unit,
     var showAttachMenu by remember { mutableStateOf(false) }
     var showRepoDialog by remember { mutableStateOf(false) }
     var showPreview by rememberSaveable(project.id) { mutableStateOf(false) }
+    var showWorkflow by rememberSaveable(project.id) { mutableStateOf(true) }
     var showWorkspaceDetails by rememberSaveable(project.id) { mutableStateOf(false) }
     var repoUrl by rememberSaveable(project.id) { mutableStateOf("") }
     val listState = rememberLazyListState()
@@ -306,10 +311,10 @@ fun DeepChatScreen(state: UiState, viewModel: MainViewModel, onBack: () -> Unit,
                 .background(Surface1).border(1.dp, Border, RoundedCornerShape(16.dp)).padding(4.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            listOf("Chat", "Vorschau").forEachIndexed { index, label ->
-                val selected = showPreview == (index == 1)
+            listOf("Workflow", "Chat", "Vorschau").forEachIndexed { index, label ->
+                val selected = if (index == 0) showWorkflow else !showWorkflow && showPreview == (index == 2)
                 TextButton(
-                    onClick = { showPreview = index == 1; if (index == 0) showWorkspaceDetails = false },
+                    onClick = { showWorkflow = index == 0; showPreview = index == 2; if (index == 1) showWorkspaceDetails = false },
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                         .semantics { this.selected = selected }
                         .clip(RoundedCornerShape(12.dp))
@@ -321,6 +326,39 @@ fun DeepChatScreen(state: UiState, viewModel: MainViewModel, onBack: () -> Unit,
         }
         Spacer(Modifier.height(12.dp))
 
+        if (showWorkflow) {
+            DeepWorkflowPanel(
+                modifier = Modifier.weight(1f),
+                title = project.title,
+                projectStatus = project.status,
+                completion = completion,
+                error = workspace?.optString("error").orEmpty(),
+                villaId = project.villaId,
+                runningTasks = state.villas.find { it.id == project.villaId }?.runningTasks.orEmpty(),
+                preview = {
+                    Text(
+                        if (completion?.optBoolean("liveViewAvailable") == true && entry.isNotBlank()) "Live-Vorschau · Webansicht verfügbar"
+                        else "Live-Vorschau · noch nicht verfügbar",
+                        color = TextMain,
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    if (completion?.optBoolean("liveViewAvailable") == true && entry.isNotBlank()) {
+                        DeepPreview(previewUrl, previewReloadKey, state.serverUrl, viewModel)
+                    } else Text("Noch keine Live-Vorschau verfügbar.", color = TextMuted)
+                },
+                onOpenVilla = { onOpenVilla(project.villaId) }
+            )
+            Button(
+                onClick = { viewModel.developDeepProject(projectId) },
+                enabled = !state.busy,
+                colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent),
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(Brush.horizontalGradient(listOf(Color(0xFF00BCD4), Color(0xFF3352A4), Color(0xFFFF7869))))
+            ) {
+                Text(if (state.busy) "Bitte warten …" else if (project.villaId > 0) "Entwicklung fortsetzen" else "Entwicklung starten", color = Color.White)
+            }
+        } else {
         if (compactChat && !showPreview && !keyboardOpen && !composerFocused) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Text(acceptanceStatus, modifier = Modifier.weight(1f),
@@ -612,6 +650,153 @@ fun DeepChatScreen(state: UiState, viewModel: MainViewModel, onBack: () -> Unit,
                     },
                     enabled = input.isNotBlank() && !state.busy
                 ) { Icon(Icons.Filled.Send, "Nachricht senden", tint = NeonCyan) }
+            }
+        }
+        }
+    }
+}
+
+@Composable
+private fun DeepPreview(previewUrl: String, previewReloadKey: String, serverUrl: String, viewModel: MainViewModel) {
+                        AndroidView(
+                            modifier = Modifier.fillMaxWidth().height(170.dp).clip(RoundedCornerShape(12.dp)),
+                            factory = { ctx ->
+                                WebView(ctx).apply {
+                                    settings.javaScriptEnabled = true
+                                    settings.domStorageEnabled = true
+                                    settings.allowFileAccess = false
+                                    settings.allowContentAccess = false
+                                    webViewClient = object : WebViewClient() {
+                                        override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+                                            val target = request?.url?.toString() ?: return null
+                                            return try {
+                                                val targetUrl = URL(target)
+                                                val hubOrigin = URL(serverUrl)
+                                                val sameOrigin = targetUrl.protocol.equals(hubOrigin.protocol, ignoreCase = true) &&
+                                                    targetUrl.host.equals(hubOrigin.host, ignoreCase = true) &&
+                                                    (if (targetUrl.port >= 0) targetUrl.port else targetUrl.defaultPort) ==
+                                                    (if (hubOrigin.port >= 0) hubOrigin.port else hubOrigin.defaultPort)
+                                                // Project HTML/JavaScript is untrusted. Never lend it the user's
+                                                // Hub bearer for arbitrary same-origin API requests: credentials
+                                                // are attached only to this project's confined preview subtree.
+                                                val previewPathPrefix = URL(previewUrl)
+                                                    .path.substringBefore("/preview/") + "/preview/"
+                                                if (!sameOrigin || !targetUrl.path.startsWith(previewPathPrefix)) return null
+                                                val connection = targetUrl.openConnection() as HttpURLConnection
+                                                connection.instanceFollowRedirects = false
+                                                connection.connectTimeout = 8000
+                                                connection.readTimeout = 15000
+                                                viewModel.authHeader()?.let { connection.setRequestProperty("Authorization", it) }
+                                                connection.connect()
+                                                val contentType = connection.contentType.orEmpty()
+                                                val mime = contentType.substringBefore(';').ifBlank { "application/octet-stream" }
+                                                val charsetName = Regex("(?i)charset\\s*=\\s*[\"']?([^;\"'\\s]+)")
+                                                    .find(contentType)?.groupValues?.get(1)
+                                                val charset = charsetName?.takeIf {
+                                                    runCatching { java.nio.charset.Charset.forName(it) }.isSuccess
+                                                } ?: "UTF-8"
+                                                val statusCode = connection.responseCode.takeIf { it in 100..599 } ?: 200
+                                                val reasonPhrase = connection.responseMessage?.takeIf { it.isNotBlank() }
+                                                    ?: if (statusCode in 200..299) "OK" else "HTTP $statusCode"
+                                                val responseHeaders = connection.headerFields
+                                                    .mapNotNull { (key, values) -> key?.let { it to values.joinToString(", ") } }
+                                                    .toMap()
+                                                val responseBody = if (statusCode >= 400) {
+                                                    connection.errorStream ?: connection.inputStream
+                                                } else connection.inputStream
+                                                WebResourceResponse(mime, charset, statusCode, reasonPhrase, responseHeaders, responseBody)
+                                            } catch (_: Exception) { null }
+                                        }
+                                    }
+                                    // Credentials are restricted to this project's preview path and exact Hub origin.
+                                    tag = previewReloadKey
+                                    loadUrl(previewUrl)
+                                }
+                            },
+                            update = { webView ->
+                                if (webView.tag != previewReloadKey) {
+                                    webView.tag = previewReloadKey
+                                    webView.loadUrl(previewUrl)
+                                }
+                            }
+                        )
+}
+
+@Composable
+private fun DeepWorkflowPanel(
+    modifier: Modifier = Modifier,
+    title: String,
+    projectStatus: String,
+    completion: org.json.JSONObject?,
+    error: String,
+    villaId: Long,
+    runningTasks: List<String>,
+    preview: @Composable () -> Unit,
+    onOpenVilla: () -> Unit
+) {
+    Column(
+        modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text("DEEPAGENT", color = NeonCyan, style = MaterialTheme.typography.labelSmall)
+        Text("Autonome Entwicklung", color = TextMain, fontWeight = FontWeight.ExtraBold, fontSize = 24.sp)
+        GlassCard(accent = NeonCyan, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                Text("PROJEKT-WORKSPACE", color = TextMuted, style = MaterialTheme.typography.labelSmall)
+                Text(title, color = TextMain, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                Text("Status: $projectStatus" + if (villaId > 0) " · Villa #$villaId" else "", color = TextMuted)
+            }
+        }
+        Text("WORKFLOW", color = TextMain, fontWeight = FontWeight.Bold)
+        if (error.isNotBlank()) {
+            Text("Workflow-Status nicht erreichbar: $error", color = NeonPink)
+        } else if (completion == null) {
+            Text("Workflow-Status wird geladen …", color = TextMuted)
+        } else {
+            val stages = listOf(
+                "Produktprüfung" to completion.optBoolean("productGateReady"),
+                "Übergabeprüfung" to completion.optBoolean("handoverReady"),
+                "Villa verknüpft" to completion.optBoolean("villaLinked"),
+                "Live-Vorschau verfügbar" to completion.optBoolean("liveViewAvailable")
+            )
+            stages.forEachIndexed { index, (name, ready) ->
+                GlassCard(accent = if (ready) NeonCyan else ElectricBlue, modifier = Modifier.fillMaxWidth()) {
+                    Row(Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("${index + 1}. $name", color = TextMain, modifier = Modifier.weight(1f))
+                        Text(if (ready) "Erfüllt" else "Offen", color = if (ready) NeonCyan else TextMuted)
+                    }
+                }
+            }
+            val blockers = completion.optJSONArray("blockers")
+            if (blockers != null && blockers.length() > 0) {
+                Text("OFFENE PUNKTE", color = TextMain, fontWeight = FontWeight.Bold)
+                for (i in 0 until blockers.length()) {
+                    val item = blockers.optJSONObject(i) ?: continue
+                    Text("• ${item.optString("label")}", color = TextMain)
+                    val detail = item.optString("detail", "")
+                    if (detail.isNotBlank() && detail != "null") Text(detail, color = TextMuted, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            val actions = completion.optJSONArray("nextActions")
+            if (actions != null && actions.length() > 0) {
+                Text("NÄCHSTE SCHRITTE", color = TextMain, fontWeight = FontWeight.Bold)
+                for (i in 0 until actions.length()) Text("• ${actions.optString(i)}", color = TextMuted, style = MaterialTheme.typography.bodySmall)
+            }
+            GlassCard(accent = NeonCyan, modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("LIVE-VORSCHAU", color = TextMain, fontWeight = FontWeight.Bold)
+                    preview()
+                }
+            }
+            GlassCard(accent = Color(0xFFFF7869), modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("AKTUELLE AUFGABEN", color = TextMain, fontWeight = FontWeight.Bold)
+                    if (runningTasks.isEmpty()) Text("Keine laufende Aufgabe gemeldet.", color = TextMuted)
+                    else runningTasks.forEach { Text("• $it", color = TextMain) }
+                }
+            }
+            if (villaId > 0) TextButton(onClick = onOpenVilla, modifier = Modifier.heightIn(min = 44.dp)) {
+                Text("Build & Downloads", color = NeonCyan)
             }
         }
     }

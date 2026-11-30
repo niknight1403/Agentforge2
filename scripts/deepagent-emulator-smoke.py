@@ -58,8 +58,16 @@ try:
     tap("Emulator-Projekt Design 3")
     wait("Chat")
     wait("Vorschau")
-    wait("Live-Vorschau · Webansicht verfügbar")
-    wait("Build & Downloads")
+    wait("Workflow")
+    # PR #250 moves the live preview into the Workflow panel (default tab).
+    # The old Chat tab no longer shows the preview heading, so the check must
+    # run while Workflow is selected; scrolling is required because the
+    # preview block sits below the workflow stages.
+    wait("Live-Vorschau · Webansicht verfügbar", scroll=True)
+    # Workflow panel exposes the downloads action as "Build & Downloads"
+    # (af556c1f); Chat keeps the same label.
+    wait("Build & Downloads", scroll=True)
+    wait("Entwicklung fortsetzen", scroll=True)
     capture("01-chat-preview")
 
     tap("Vorschau")

@@ -15,6 +15,12 @@ test('Nächste Schritte kommen aus echten Blockern und fehlgeschlagenen Aufgaben
  db.prepare("INSERT INTO tasks(villa_id,title,result,status,created_at,updated_at) VALUES (?,'Audio-Latenz korrigieren','Grenzwert überschritten','FAILED',?,?)").run(id,now(),now());
  const s=studioStatus(id);assert.equal(s.nextSteps[0].title,'Audio-Latenz korrigieren');assert.match(s.nextSteps[0].prompt,/Aufgabe #/);assert.ok(s.maturity.blockers.length);
 });
+test('Blockierte Villenaufgaben werden als konkrete nächste Schritte angezeigt',()=>{
+ const other=Number(db.prepare('INSERT INTO villas(name,idea,status,created_at,updated_at) VALUES (?,?,?,?,?)').run('Blockierte Villa','Nutzerfluss reparieren','PAUSED',now(),now()).lastInsertRowid);
+ const task=Number(db.prepare("INSERT INTO tasks(villa_id,title,result,status,created_at,updated_at) VALUES (?,'Provider konfigurieren','Zugang fehlt','BLOCKED',?,?)").run(other,now(),now()).lastInsertRowid);
+ const first=studioStatus(other).nextSteps[0];
+ assert.equal(first.kind,'repair');assert.equal(first.title,'Provider konfigurieren');assert.equal(first.reason,'Zugang fehlt');assert.match(first.prompt,new RegExp(`Aufgabe #${task}`));assert.match(first.prompt,/Kostenlimits/);
+});
 test('Designs brauchen zwei konkrete Richtungen und lesbaren Kontrast',()=>{assert.equal(validateDesigns(variants).length,2);assert.throws(()=>validateDesigns([variants[0]]));assert.throws(()=>validateDesigns(variants.map(v=>({...v,palette:{...v.palette,text:'#222222'}}))),/kontrast/i);});
 test('Design-Modell erhält Idee und aktuelle Blocker; Auswahl wirkt als Agenten-Vorgabe',async()=>{
  let prompt;const out=await proposeDesigns(id,{chatFn:async msgs=>{prompt=msgs[1].content;return {content:JSON.stringify({variants})};}});

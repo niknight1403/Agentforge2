@@ -36,3 +36,8 @@ test('Webabruf lehnt lokale Adressen und Zugangsdaten ohne Netzwerkzugriff ab', 
     }
   } finally { globalThis.fetch = original; }
 });
+
+test('direkter Webabruf sperrt DNS-Auflösung auf private Adressen', async () => {
+  const { fetchPublicWebPage } = await import('../public-web-fetch.mjs');
+  await assert.rejects(fetchPublicWebPage(new URL('http://localhost/')), /Privates Netzwerk ist gesperrt/);
+});

@@ -9,10 +9,10 @@ db.exec('CREATE TABLE IF NOT EXISTS studio_designs(id INTEGER PRIMARY KEY AUTOIN
 function villa(id){const v=db.prepare('SELECT id,name,idea,status FROM villas WHERE id=?').get(id);if(!v)throw Object.assign(Error('Villa nicht gefunden'),{statusCode:404});return v;}
 export function studioStatus(id){
  const v=villa(id),mt=maturity(id);
- const failed=db.prepare("SELECT id,title,result FROM tasks WHERE villa_id=? AND status='FAILED' ORDER BY priority,id LIMIT 2").all(id);
+ const failed=db.prepare("SELECT id,title,result,status FROM tasks WHERE villa_id=? AND status IN ('FAILED','BLOCKED') ORDER BY priority,id LIMIT 2").all(id);
  const open=db.prepare("SELECT id,title,description FROM tasks WHERE villa_id=? AND status IN ('PENDING','READY','RUNNING') ORDER BY priority,id LIMIT 4").all(id);
  const next=[];
- for(const t of failed)next.push({kind:'repair',title:t.title,reason:String(t.result||'Fehlgeschlagene Aufgabe').slice(0,250),prompt:`Behebe die belegte Ursache von Aufgabe #${t.id} „${t.title}“. Prüfe anschließend den betroffenen Nutzerfluss und dokumentiere den Nachweis.`});
+ for(const t of failed)next.push({kind:'repair',title:t.title,reason:String(t.result||(t.status==='BLOCKED'?'Blockierte Aufgabe':'Fehlgeschlagene Aufgabe')).slice(0,250),prompt:`Untersuche Aufgabe #${t.id} „${t.title}“ und behebe die belegte Ursache innerhalb der bestehenden Berechtigungen und Kostenlimits. Prüfe anschließend den betroffenen Nutzerfluss und dokumentiere den Nachweis; fehlen externe Voraussetzungen, benenne sie konkret.`});
  for(const blocker of mt.blockers.slice(0,2))next.push({kind:'verification',title:blocker,reason:'Produktabnahme ist dadurch gesperrt.',prompt:`Villa #${id}: Behebe diesen konkreten Abnahmeblocker: ${blocker}. Erzeuge ausführbare Dateien und einen echten Prüfablauf statt eines weiteren Statusberichts.`});
  for(const t of open)next.push({kind:'task',title:t.title,reason:String(t.description||'Offene Projektaufgabe').slice(0,250),prompt:`Setze Aufgabe #${t.id} „${t.title}“ um. Baue auf dem vorhandenen Quellstand auf. Zeige den veränderten Nutzerfluss in der Vorschau und nenne den Prüfbefehl.`});
  const preview=previewInfo(id);

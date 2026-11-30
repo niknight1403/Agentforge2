@@ -8,8 +8,6 @@ Ein Abschluss wird nur mit echtem Implementierungs-Commit und bestandener Eviden
 
 `node scripts/sprint-ledger.mjs complete VF-NNNN COMMIT_SHA docs/sprints/evidence/VF-NNNN.json`
 
-`state.current` bezeichnet einen laufenden Sprint oder einen Sprint in Review. `state.next` bezeichnet den ersten fachlich definierten, nicht blockierten Sprint mit abgeschlossenen Abhaengigkeiten. `state.blockedSprints` listet blockierte IDs weiterhin sichtbar auf.
-
 Rote Produktionsnachweise bleiben Blocker. Kein angeblich laufender Hintergrundprozess wird durch diesen Plan gestartet. Keine konkurrierenden Deployments. Ein UI-Screenshot belegt kein fertiges Produkt.
 
 ## Produktions-Checkpoint 29.10.2026

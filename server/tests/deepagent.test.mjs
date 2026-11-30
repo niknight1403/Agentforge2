@@ -125,6 +125,19 @@ test('DeepAgent-Experte erhält einen produktionsorientierten Entwicklungsvertra
   assert.ok(project.id > 0);
 });
 
+test('lange DeepAgent-Chats zeigen die neuesten Nachrichten und übergeben aktuelle Anforderungen', async () => {
+  const project = await createDeepProject('Eine App mit langem Projektverlauf und aktuellen Anforderungen', { chatFn: reply });
+  const insert = db.prepare('INSERT INTO deep_messages (project_id, role, content, created_at) VALUES (?, ?, ?, ?)');
+  for (let i = 0; i < 205; i++) insert.run(project.id, 'user', `Anforderung ${i}`, Date.now());
+  const messages = deepProjectDetail(project.id).messages;
+  assert.equal(messages.length, 200);
+  assert.equal(messages.at(-1).content, 'Anforderung 204');
+  assert.equal(messages[0].content, 'Anforderung 5');
+  const handover = await prepareDeepProjectHandover(project.id);
+  assert.match(handover.idea, /Anforderung 204/);
+  assert.doesNotMatch(handover.idea, /Anforderung 5(?:\D|$)/);
+});
+
 test('Deep-Projekt lässt sich einzeln samt Dateien löschen, während andere Projekte erhalten bleiben', async () => {
   const first = await createDeepProject('Projekt zum Löschen mit Datei', { chatFn: reply });
   const second = await createDeepProject('Projekt das erhalten bleiben soll', { chatFn: reply });
@@ -179,6 +192,23 @@ test('Deep-Projekt-Vorschau lehnt FIFOs ohne blockierenden Lesezugriff ab', asyn
   const started = Date.now();
   assert.equal(deepPreviewFile(project.id, 'dist/blocked.pipe'), null);
   assert.ok(Date.now() - started < 1000, 'opening a FIFO must not block the Hub event loop');
+});
+
+test('Deep-Liveansicht verwendet den echten Arbeitsordner der verknüpften Villa', async () => {
+  const project = await createDeepProject('Eine Web-App mit eigenem Villa-Arbeitsordner', {chatFn: reply});
+  const villaId = insertVillaRecord({name: 'Live Workspace Villa', idea: 'Web-App', ownerUserId: null});
+  const root = join(TMP, 'villa-workspaces', String(villaId));
+  mkdirSync(join(root, 'dist'), {recursive: true});
+  writeFileSync(join(root, 'dist', 'index.html'), '<title>Echter Villa Build</title>');
+  db.prepare('UPDATE villas SET source_path=? WHERE id=?').run(root, villaId);
+  linkDeepProjectVilla(project.id, villaId);
+  const { projectReadiness } = await import('../deep-completion.mjs');
+  assert.equal(projectReadiness(project.id).liveViewAvailable, true);
+  const preview = deepPreviewFile(project.id, 'dist/index.html');
+  try { assert.match(readFileSync(preview.fd, 'utf8'), /Echter Villa Build/); }
+  finally { closeSync(preview.fd); }
+  assert.equal(deleteDeepProject(project.id), true);
+  assert.equal(existsSync(join(root, 'dist', 'index.html')), true, 'deleting a chat must preserve the separate Villa source');
 });
 
 test('Deep-Projekt-Vorschau erlaubt nur Dateien aus freigegebenen Build-Verzeichnissen', async () => {
@@ -321,4 +351,13 @@ test('Villa dispatcht Aufgaben strikt einzeln und respektiert die vorbereitete P
   assert.deepEqual(selectSequentialTaskBatch([first, second, third]), [first]);
   assert.deepEqual(selectSequentialTaskBatch([second]), [second]);
   assert.deepEqual(selectSequentialTaskBatch([]), []);
+});
+
+test('DeepAgent reports genuine recovery after an offline response', async () => {
+  const project = await createDeepProject('Eine App mit wiederherstellbarer Modellverbindung', {chatFn: reply});
+  let calls = 0;
+  const result = await deepChat(project.id, 'Erstelle den Export', [], {chatFn: async () => ++calls === 1 ? {offline:true,content:'Offline fallback'} : {content:'Recovered model answer'}});
+  assert.equal(calls,2);
+  assert.equal(result.offline,false);
+  assert.equal(result.reply,'Recovered model answer');
 });

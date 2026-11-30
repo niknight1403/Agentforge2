@@ -258,13 +258,23 @@
 
   <div id="toast" class="toast" hidden role="status"></div>
   <dialog id="studioDialog" class="studio-dialog" aria-labelledby="studioTitle">
-    <header class="studio-heading"><div><p class="hint">DEEP AGENT · ENTWICKLUNGSSTUDIO</p><h2 id="studioTitle">Projekt</h2><p id="studioEvidence" role="status"></p></div><button id="studioCloseBtn" class="icon-button" aria-label="Entwicklungsstudio schließen">✕</button></header>
+    <header class="studio-heading"><div><p class="studio-brand">◈ AgentForge<span>2</span></p><p class="studio-kicker">DEEPAGENT</p><h2 id="studioTitle">Autonome Entwicklung</h2><p class="hint">Von der Idee über die Planung bis zur Umsetzung.</p></div><button id="studioCloseBtn" class="icon-button" aria-label="Entwicklungsstudio schließen">✕</button></header>
     <div class="studio-layout">
-      <section><h3>Was fehlt wirklich?</h3><ul id="studioBlockers"></ul><h3>Konkrete nächste Schritte</h3><div id="studioSteps"></div>
-        <div class="section-head"><h3>Design gemeinsam entscheiden</h3><button id="studioGenerate" class="primary">2 Designrichtungen vorschlagen</button></div><div id="studioDesigns" class="studio-design-grid"></div>
+      <section class="studio-project-panel" aria-labelledby="studioProjectName">
+        <div class="studio-project-heading"><div><p class="studio-card-label">▱ Projekt-Workspace</p><h3 id="studioProjectName">Projekt</h3></div><span class="studio-pill" id="studioProjectStatus">Status lädt …</span></div>
+        <p id="studioEvidence" role="status" class="hint"></p>
+        <div class="studio-workflow" aria-labelledby="studioWorkflowTitle">
+          <div class="section-head"><h3 id="studioWorkflowTitle">Workflow <span class="hint">(DeepAgent)</span></h3><button id="studioWorkflowRefresh" class="icon-button" type="button" aria-label="Workflow aktualisieren">↻</button></div>
+          <p class="hint">Planstatus aus den zugeordneten Aufgaben</p><div id="studioPhases" class="studio-phases"></div>
+          <p id="studioWorkflowSummary" class="hint" role="status" aria-live="polite">Workflow wird geladen …</p>
+          <details><summary>Aufgaben und Fehler anzeigen</summary><div id="studioWorkflowTasks" class="studio-workflow-tasks"></div></details>
+        </div>
       </section>
-      <section class="studio-live-panel"><div class="section-head"><h3>Live-Vorschau</h3><button id="studioRefresh" class="icon-button" aria-label="Vorschau aktualisieren">↻</button></div><label class="studio-live-toggle"><input id="studioLive" type="checkbox" checked> Live aktualisieren</label><p id="studioPreviewHint" class="hint"></p><iframe id="studioPreview" title="Isolierte Projektvorschau" sandbox="allow-scripts" referrerpolicy="no-referrer" hidden></iframe>
-        <form id="studioFeedbackForm"><label for="studioFeedback">Direktes Feedback oder Entwicklungsauftrag</label><textarea id="studioFeedback" maxlength="6000" rows="3" required placeholder="Zum Beispiel: Vergrößere die Hauptaktion und zeige bei Verbindungsfehlern eine Wiederholen-Taste."></textarea><button id="studioSend" class="primary">An Deep Agent senden</button></form><p id="studioMessage" role="status" aria-live="polite"></p><p id="studioFeedbackResult" class="studio-result"></p>
+      <section class="studio-live-panel"><div class="section-head"><h3>▣ Live-Vorschau</h3><button id="studioRefresh" class="icon-button" aria-label="Vorschau aktualisieren">↻</button></div><label class="studio-live-toggle"><input id="studioLive" type="checkbox" checked> Automatisch aktualisieren</label><p id="studioPreviewHint" class="hint"></p><iframe id="studioPreview" title="Isolierte Projektvorschau" sandbox="allow-scripts" referrerpolicy="no-referrer" hidden></iframe></section>
+      <section class="studio-current-panel"><p class="studio-card-label">✧ DeepAgent – Aktuelle Aufgabe</p><h3 id="studioCurrentTask">Aufgaben werden geladen …</h3><p id="studioCurrentTaskStatus" class="hint"></p><div class="studio-meter"><span id="studioMeterFill"></span></div><p class="hint">Anteil erledigter Aufgaben</p><p id="studioDownloadHint" class="hint">Prüfe Download …</p><button id="studioDownload" type="button" class="studio-download" hidden>Verifiziertes Ergebnis herunterladen</button></section>
+      <button id="studioContinue" type="button" class="studio-continue">▶ Autonome Entwicklung fortsetzen</button>
+      <section class="studio-details"><details><summary>Abnahme, nächste Schritte und Design</summary><h3>Was fehlt wirklich?</h3><ul id="studioBlockers"></ul><h3>Konkrete nächste Schritte</h3><div id="studioSteps"></div><div class="section-head"><h3>Design gemeinsam entscheiden</h3><button id="studioGenerate" class="primary">2 Designrichtungen vorschlagen</button></div><div id="studioDesigns" class="studio-design-grid"></div></details>
+        <form id="studioFeedbackForm"><label for="studioFeedback">Direktes Feedback oder Entwicklungsauftrag</label><textarea id="studioFeedback" maxlength="6000" rows="3" required placeholder="Beschreibe deinen nächsten Entwicklungsauftrag."></textarea><button id="studioSend" class="primary">An Deep Agent senden</button></form><p id="studioMessage" role="status" aria-live="polite"></p><p id="studioFeedbackResult" class="studio-result"></p>
       </section>
     </div>
   </dialog>
