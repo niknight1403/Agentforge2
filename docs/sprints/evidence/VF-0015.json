@@ -16,7 +16,7 @@
   "modules": [
     ".github/workflows/zero-cost-stack.yml"
   ],
-  "implementationCommit": "c57b527f980852a2cc8070e2adf87bb1949f9291",
-  "verification": "bash -n 5/5, jq 2/2, grep-Binds Exit 0; Compose braucht CI",
+  "implementationCommit": "9140c0cdc2c3a15c497f8fa916aca18a91865b0e",
+  "verification": "YAML-Parse ok, bash -n 5/5, jq 2/2, grep-Binds inkl. Caddy-Vergleich Exit 0 (lokal). Commit 6c84873d auf Branch fix/zero-cost-stack-yaml erstellt, aber Push wird von der GitHub-App ohne workflows-Permission abgelehnt (remote rejected). Datei bewusst NICHT in main gepusht; Merge/Push muss ein Mensch mit workflows-Permission ausfuehren. Fix lokal verifiziert.",
   "verificationCommand": "node scripts/check.mjs Exit 0 / gezielte Testdateien gruen"
 }
