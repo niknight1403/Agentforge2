@@ -15,9 +15,9 @@ import { join } from 'node:path';
 const tmp = mkdtempSync(join(tmpdir(), 'refl-'));
 process.env.VF_DB = join(tmp, 'test.db');
 process.env.VF_WORKSPACE = join(tmp, 'ws');
-process.env.VF_LLM_FREE_ONLY = '0'; // mock route verifies reflection behavior independently of routing policy
+process.env.VF_LLM_FREE_ONLY = '1'; // use a free-classified fixture without paid authorization
 // Mock responses share one provider quota across tests; isolate reflection from production throttling.
-process.env.VF_RPM_FAL = '600';
+process.env.VF_RPM_GROQ = '600';
 
 const { db, now } = await import('../db.mjs');
 const { runAgent, insertAgent } = await import('../agents.mjs');
@@ -33,7 +33,7 @@ const agent = db.prepare('SELECT * FROM agents WHERE id = ?').get(agentId);
 db.prepare("INSERT INTO secrets (name, value, updated_at) VALUES ('REFL_KEY','k',0)").run();
 db.prepare(
   "INSERT INTO routes (name, provider, base_url, model, key_env, is_free, enabled, priority, weight, status, ok, fail, last_used) VALUES (?,?,?,?,?,1,1,10,1,'NEW',0,0,0)"
-).run('Mock-Route', 'fal', 'https://mock.local/v1', 'mock-model', 'REFL_KEY');
+).run('Mock-Route', 'groq', 'https://api.groq.com/openai/v1', 'openai/gpt-oss-120b', 'REFL_KEY');
 
 function mockChat(responses) {
   const orig = globalThis.fetch;
