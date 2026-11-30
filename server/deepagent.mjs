@@ -247,6 +247,7 @@ export async function deepChat(projectId, userMessage, attachments = [], { chatF
   let reply = '';
   let offline = false;
   for (let attempt = 1; attempt <= 3 && !reply; attempt++) {
+    if (!db.prepare('SELECT 1 FROM deep_projects WHERE id=?').get(project.id)) return {reply:'',offline:true,cancelled:true};
     try {
       const res = await chatFn(
         [
@@ -260,7 +261,8 @@ export async function deepChat(projectId, userMessage, attachments = [], { chatF
         offline = true;
         if (attempt < 3) { await new Promise((r) => setTimeout(r, 15_000)); continue; }
       }
-      reply = String((res && (res.content || res.answer)) || '').trim();
+      reply = res?.offline ? '' : String((res && (res.content || res.answer)) || '').trim();
+      if (reply) offline = false;
       if (!reply) { offline = true; if (attempt < 3) { await new Promise((r) => setTimeout(r, 15_000)); } }
     } catch (error) {
       if(error.code==='LLM_UNAVAILABLE') { offline = true; break; }
