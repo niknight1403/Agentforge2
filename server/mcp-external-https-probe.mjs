@@ -23,12 +23,14 @@ export function postMcpProbe({providerId,addresses,allowedAddresses,payload,sess
  if(!closeSession&&!['initialize','notifications/initialized','tools/list'].includes(payload?.method)) throw new Error('Probe method not allowed');
  const key=provider.envRefs.find(k=>typeof env[k]==='string'&&env[k].trim());
  if(provider.auth==='bearer'&&!key) return Promise.resolve({status:'disabled',reason:'missing_token'});
+ const token=key?env[key].trim():null;
+ if(token&&!/^[\x21-\x7e]{1,8192}$/.test(token)) return Promise.resolve({status:'disabled',reason:'invalid_token'});
  const {url,options}=pinnedMcpOptions(providerId,addresses,allowedAddresses);
  for(const value of [sessionId,protocolVersion]) if(value!==undefined&&(typeof value!=='string'||! /^[\x21-\x7e]{1,256}$/.test(value))) throw new Error('Invalid MCP session metadata');
  const body=closeSession?'':JSON.stringify(payload);
  if(Buffer.byteLength(body)>65536) throw new Error('Probe too large');
  return new Promise((resolve,reject)=>{
-  const req=request(url,{...options,method:closeSession?'DELETE':'POST',headers:{'Content-Type':'application/json',Accept:'application/json, text/event-stream','Content-Length':Buffer.byteLength(body),...(sessionId?{'Mcp-Session-Id':sessionId}:{}),...(protocolVersion?{'MCP-Protocol-Version':protocolVersion}:{}),...(key?{Authorization:'Bearer '+env[key].trim()}: {})}},res=>{
+  const req=request(url,{...options,method:closeSession?'DELETE':'POST',headers:{'Content-Type':'application/json',Accept:'application/json, text/event-stream','Content-Length':Buffer.byteLength(body),...(sessionId?{'Mcp-Session-Id':sessionId}:{}),...(protocolVersion?{'MCP-Protocol-Version':protocolVersion}:{}),...(token?{Authorization:'Bearer '+token}: {})}},res=>{
    if(closeSession&&[404,405].includes(res.statusCode)){res.resume();resolve({status:'cleanup_unavailable'});return;}
    if(res.statusCode<200||res.statusCode>=300){res.destroy();reject(new Error('MCP HTTP '+res.statusCode));return;}
    const chunks=[];let size=0;
