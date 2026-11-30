@@ -336,6 +336,12 @@ fun DeepChatScreen(state: UiState, viewModel: MainViewModel, onBack: () -> Unit,
                 villaId = project.villaId,
                 runningTasks = state.villas.find { it.id == project.villaId }?.runningTasks.orEmpty(),
                 preview = {
+                    Text(
+                        if (completion?.optBoolean("liveViewAvailable") == true && entry.isNotBlank()) "Live-Vorschau · Webansicht verfügbar"
+                        else "Live-Vorschau · noch nicht verfügbar",
+                        color = TextMain,
+                        style = MaterialTheme.typography.titleMedium
+                    )
                     if (completion?.optBoolean("liveViewAvailable") == true && entry.isNotBlank()) {
                         DeepPreview(previewUrl, previewReloadKey, state.serverUrl, viewModel)
                     } else Text("Noch keine Live-Vorschau verfügbar.", color = TextMuted)
