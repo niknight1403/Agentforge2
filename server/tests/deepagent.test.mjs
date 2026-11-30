@@ -352,3 +352,12 @@ test('Villa dispatcht Aufgaben strikt einzeln und respektiert die vorbereitete P
   assert.deepEqual(selectSequentialTaskBatch([second]), [second]);
   assert.deepEqual(selectSequentialTaskBatch([]), []);
 });
+
+test('DeepAgent reports genuine recovery after an offline response', async () => {
+  const project = await createDeepProject('Eine App mit wiederherstellbarer Modellverbindung', {chatFn: reply});
+  let calls = 0;
+  const result = await deepChat(project.id, 'Erstelle den Export', [], {chatFn: async () => ++calls === 1 ? {offline:true,content:'Offline fallback'} : {content:'Recovered model answer'}});
+  assert.equal(calls,2);
+  assert.equal(result.offline,false);
+  assert.equal(result.reply,'Recovered model answer');
+});
