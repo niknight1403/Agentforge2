@@ -1,11 +1,39 @@
 import {prepareProjectStage,collectProjectStage,disposeProjectStage} from '../server/project-stage.mjs';
 import assert from 'node:assert/strict';
 import {mkdtempSync,writeFileSync,readFileSync,mkdirSync,chmodSync,rmSync} from 'node:fs';
-import {tmpdir} from 'node:os';import {join} from 'node:path';import {execFileSync} from 'node:child_process';
+import {tmpdir} from 'node:os';import {join,dirname} from 'node:path';import {fileURLToPath} from 'node:url';import {execFileSync,spawnSync} from 'node:child_process';
 import {projectExecution} from '../server/project-execution.mjs';import {executeInvocation} from '../server/project-process.mjs';
 const root=mkdtempSync(join(tmpdir(),'vf-sandbox-'));chmodSync(root,0o777);
 const image=process.env.VF_SANDBOX_TEST_IMAGE;
 const rustImage=process.env.VF_SANDBOX_TEST_RUST_IMAGE||image;
+function runVillaVerify(){
+ const raw=process.env.VF_VERIFY_VILLA_ID;
+ if(raw===undefined||!/^[0-9]+$/.test(String(raw)))return;
+ const mode=process.env.VF_VERIFY_MODE||'both';
+ const timeoutSeconds=process.env.VF_VERIFY_TIMEOUT_SECONDS||'900';
+ const timeoutMs=(Number(timeoutSeconds)||900)*1000;
+ let exitCode=null;
+ try{
+  const script=join(dirname(fileURLToPath(import.meta.url)),'verify-villa.mjs');
+  const result=spawnSync(process.execPath,[script],{env:{...process.env,VF_VERIFY_MODE:mode,VF_VERIFY_TIMEOUT_SECONDS:String(timeoutSeconds)},encoding:'utf8',timeout:timeoutMs,maxBuffer:10*1024*1024});
+  exitCode=result.status??null;
+  if(result.stderr)process.stderr.write(result.stderr.endsWith('\n')?result.stderr:result.stderr+'\n');
+  const stdout=String(result.stdout||'').trim();
+  const lines=stdout.split(/\r?\n/).filter(Boolean);
+  const last=lines[lines.length-1]||'';
+  let parsed;try{parsed=JSON.parse(last);}catch{parsed={raw:last};}
+  if(!parsed||typeof parsed!=='object')parsed={raw:String(parsed)};
+  if(result.error)parsed={...parsed,error:String(result.error.message||result.error).slice(0,380)};
+  const payload={...parsed,exitCode};
+  if(exitCode!==0)payload.note='Deploy unberührt';
+  console.log(`VILLA_VERIFY: ${JSON.stringify(payload)}`);
+  if(exitCode!==0)console.error(`VILLA_VERIFY: Exit-Code ${exitCode} — Deploy unberührt (non-fatal)`);
+ }catch(err){
+  const payload={error:String(err?.message||err).slice(0,380),exitCode,note:'Deploy unberührt'};
+  console.log(`VILLA_VERIFY: ${JSON.stringify(payload)}`);
+  console.error(`VILLA_VERIFY: Fehler — Deploy unberührt (non-fatal): ${payload.error}`);
+ }
+}
 async function run(file,timeout){
  const stage=prepareProjectStage(root);
  const invocation=projectExecution(stage.work,'node',[file],{mode:'docker',image});
@@ -36,3 +64,4 @@ try{
  const started=Date.now(),hung=await run('hang.js',500);assert.ok(hung.error);assert.ok(Date.now()-started<15000,'timeout cleanup must be bounded');
  console.log('DOCKER_SANDBOX_VERIFIED: nonroot, read-only host root, project writes, no network, timeout cleanup');
 }finally{rmSync(root,{recursive:true,force:true});}
+runVillaVerify();
