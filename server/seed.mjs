@@ -15,8 +15,23 @@ export function ensureSuperadmin() {
     }
     return null;
   }
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || password.length < 12) {
-    throw new Error('VF_ADMIN_EMAIL muss gueltig sein und VF_ADMIN_PASSWORD mindestens 12 Zeichen haben.');
+  const emailInvalid = !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+  const passwordTooShort = password.length < 12;
+  if (emailInvalid || passwordTooShort) {
+    // Nicht werfen: Ein kurzes/Platzhalter-Passwort (z.B. aus .env.example)
+    // darf den Server-Start nicht crashen (sonst nginx 502). Bestehende
+    // User bleiben benutzbar; es wird nur kein neuer Admin gebootstrapt.
+    // Keine Secrets/Passwoerter loggen.
+    const reasons = [
+      emailInvalid && 'VF_ADMIN_EMAIL hat ein ungueltiges Format',
+      passwordTooShort && 'VF_ADMIN_PASSWORD ist kuerzer als 12 Zeichen',
+    ].filter(Boolean).join('; ');
+    console.warn(
+      `[seed] WARN: Admin-Bootstrap uebersprungen, da ${reasons}. ` +
+        'Kein neuer Admin wurde angelegt; bestehende User bleiben benutzbar. ' +
+        'Setze eine gueltige VF_ADMIN_EMAIL und ein >=12 Zeichen langes VF_ADMIN_PASSWORD, um den Admin zu bootstrappen.'
+    );
+    return null;
   }
 
   const t = now();
