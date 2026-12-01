@@ -86,6 +86,7 @@ import androidx.compose.ui.unit.sp
 import dev.villaforge.app.ui.MainViewModel
 import dev.villaforge.app.ui.UiState
 import dev.villaforge.app.ui.components.GlassCard
+import dev.villaforge.app.ui.components.NeonRing
 import dev.villaforge.app.ui.components.NeonChip
 import dev.villaforge.app.ui.theme.ElectricBlue
 import dev.villaforge.app.ui.theme.NeonCyan
@@ -759,6 +760,17 @@ private fun DeepWorkflowPanel(
                 "Villa verknüpft" to completion.optBoolean("villaLinked"),
                 "Live-Vorschau verfügbar" to completion.optBoolean("liveViewAvailable")
             )
+            GlassCard(accent = NeonPink, modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    NeonRing(stages.count { it.second }.toFloat() / stages.size, label = "%", accent = NeonCyan, size = 72.dp)
+                    Column(Modifier.weight(1f)) {
+                        Text("QUANTUM CORE", color = NeonCyan, fontWeight = FontWeight.Bold)
+                        Text("${stages.count { it.second }} / ${stages.size} Prüfpunkte erfüllt", color = TextMain)
+                        Text("Abnahmestatus · kein geschätzter Build-Fortschritt", color = TextMuted, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
             stages.forEachIndexed { index, (name, ready) ->
                 GlassCard(accent = if (ready) NeonCyan else ElectricBlue, modifier = Modifier.fillMaxWidth()) {
                     Row(Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
