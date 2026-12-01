@@ -62,7 +62,6 @@ export function createCascade({routes,key,call,success=()=>{},failure=()=>{},clo
   for(const [credential,until] of credentialBlocks)if(until<=clock())credentialBlocks.delete(credential);
   const freeOnlyMode=opts.allowPaidFallback!==true||(typeof freeOnly==='function'?freeOnly():Boolean(freeOnly));
   const configuredRoutes=routes().filter(r=>(!r.key_env||key(r.key_env))&&(!freeOnlyMode||isFreeRoute(r))&&r.provider!=='offline');
-  for(const r of configuredRoutes)if(Number(r.cooldown_until)>clock())earliestRetryAt=Math.min(earliestRetryAt,Number(r.cooldown_until));
   // Route scopes are enforced before ordering, retries and failover.
   // offlineOnly accepts only loopback endpoints; selfHostedOnly permits trusted remote Ollama nodes.
   const allowedRemoteHosts=new Set(String(process.env.VF_SELF_HOSTED_ALLOWED_HOSTS||'').split(',').map(h=>h.trim().toLowerCase()).filter(Boolean));
@@ -83,6 +82,7 @@ export function createCascade({routes,key,call,success=()=>{},failure=()=>{},clo
    }
    return true;
   });
+  for(const r of scopedRoutes)if(Number(r.cooldown_until)>clock())earliestRetryAt=Math.min(earliestRetryAt,Number(r.cooldown_until));
   const candidateRoutes=scopedRoutes.filter(r=>Number(r.cooldown_until||0)<=clock());
   const ordered=orderCascadeRoutes(candidateRoutes,{strategy:opts.strategy,role:opts.role,freeOnlyMode,preferredModel:String(opts.preferredModel||'').slice(0,120)});
   const deadline=clock()+finiteLimit(opts.totalTimeoutMs,120000,1000,600000);
