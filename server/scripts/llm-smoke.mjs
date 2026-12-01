@@ -76,17 +76,45 @@ try {
   const villaId = Number(created.villaId);
   if (!Number.isSafeInteger(villaId) || villaId <= 0) throw new Error('Villa-Anlage lieferte keine gueltige villaId.');
 
-  const chatResponse = await fetch(`${BASE}/api/villas/${villaId}/chat`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ message: 'Antworte mit genau einem kurzen Satz, dass du einsatzbereit bist.' })
-  });
-  const chatRes = await chatResponse.json().catch(() => null);
-  if (!chatResponse.ok) throw new Error(`LLM-Smoke HTTP ${chatResponse.status}; keine echte Modellantwort.`);
-  if (chatRes?.offline !== false || typeof chatRes.route !== 'string' || !chatRes.route.trim()
-      || typeof chatRes.answer !== 'string' || !chatRes.answer.trim()) {
-    throw new Error('LLM-Smoke lieferte keine verifizierbare echte Modellantwort (route/answer/offline).');
+  /* Free-Tier-Kapazitaet ist zeitweise knapp (429), besonders von geteilten
+     CI-Runnern aus. Ein einzelner 429 ist kein Beweis fuer einen Defekt der
+     Kaskade, deshalb wartet die Abnahme persistent statt sofort zu scheitern.
+     Der Lauf endet erst, wenn ein echtes Modell geantwortet hat oder das
+     Zeitbudget nachweislich erschoepft ist. */
+  const maxAttempts = Math.max(1, Number(process.env.VF_LLM_SMOKE_ATTEMPTS) || 4);
+  const budgetMs = Math.max(30_000, Number(process.env.VF_LLM_SMOKE_BUDGET_MS) || 480_000);
+  const startedAt = Date.now();
+  const waitFor = async (ms) => { const until = Date.now() + ms; while (Date.now() < until) await sleep(Math.min(2000, until - Date.now())); };
+  const retryDelayMs = (res, body, attempt) => {
+    const header = Number(res?.headers?.get('retry-after'));
+    if (Number.isFinite(header) && header > 0) return Math.min(header * 1000, 180_000);
+    const fromBody = Number(body?.retryAfter) || Number(body?.retryAfterMs);
+    if (Number.isFinite(fromBody) && fromBody > 0) return Math.min(fromBody > 1000 ? fromBody : fromBody * 1000, 180_000);
+    return Math.min(20_000 * attempt, 90_000);
+  };
+  let chatRes = null;
+  let lastFailure = '';
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const chatResponse = await fetch(`${BASE}/api/villas/${villaId}/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: 'Antworte mit genau einem kurzen Satz, dass du einsatzbereit bist.' })
+    });
+    const body = await chatResponse.json().catch(() => null);
+    const usable = chatResponse.ok && body?.offline === false
+      && typeof body.route === 'string' && body.route.trim()
+      && typeof body.answer === 'string' && body.answer.trim();
+    if (usable) { chatRes = body; break; }
+    lastFailure = chatResponse.ok
+      ? 'Antwort ohne verifizierbare route/answer/offline-Angabe'
+      : `HTTP ${chatResponse.status}${body?.code ? ' ' + body.code : ''}`;
+    const wait = retryDelayMs(chatResponse, body, attempt);
+    const remaining = budgetMs - (Date.now() - startedAt);
+    console.log(`Versuch ${attempt}/${maxAttempts}: ${lastFailure}; warte ${Math.round(wait / 1000)}s auf freie Modellkapazitaet.`);
+    if (attempt === maxAttempts || remaining <= wait) break;
+    await waitFor(wait);
   }
+  if (!chatRes) throw new Error(`LLM-Smoke: keine echte Modellantwort (${lastFailure}) nach ${maxAttempts} Versuchen / ${Math.round((Date.now() - startedAt) / 1000)}s.`);
 
   console.log(`Antwort-Route: ${chatRes.route} | Modell: ${chatRes.model || 'unbekannt'} | offline: false`);
   console.log('Antwort:', chatRes.answer.slice(0, 140).replace(/\\n/g, ' '));

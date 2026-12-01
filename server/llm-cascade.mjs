@@ -16,7 +16,7 @@ export function orderCascadeRoutes(routes,{role='',strategy='',freeOnlyMode=free
 }
 /** Single pass, no cooldown sleeps and no duplicate endpoint/model attempts. */
 export function createCascade({routes,key,call,success=()=>{},failure=()=>{},clock=Date.now,freeOnly=freeOnlyEnabled}) {
- const inFlight=new Map(),credentialBlocks=new Map(),permitWaiters=new Map(),interactiveStreak=new Map();
+ const inFlight=new Map(),credentialBlocks=new Map(),routeBlocks=new Map(),permitWaiters=new Map(),interactiveStreak=new Map();
  async function acquire(base,limit,deadline,signal,priority) {
   signal?.throwIfAborted();
   const current=inFlight.get(base)||0;
@@ -60,6 +60,7 @@ export function createCascade({routes,key,call,success=()=>{},failure=()=>{},clo
   opts.signal?.throwIfAborted();
   const attempted=[],seen=new Set();let earliestRetryAt=Infinity;
   for(const [credential,until] of credentialBlocks)if(until<=clock())credentialBlocks.delete(credential);
+  for(const [identity,until] of routeBlocks)if(until<=clock())routeBlocks.delete(identity);
   const freeOnlyMode=opts.allowPaidFallback!==true||(typeof freeOnly==='function'?freeOnly():Boolean(freeOnly));
   const configuredRoutes=routes().filter(r=>(!r.key_env||key(r.key_env))&&(!freeOnlyMode||isFreeRoute(r))&&r.provider!=='offline');
   // Route scopes are enforced before ordering, retries and failover.
@@ -97,6 +98,9 @@ export function createCascade({routes,key,call,success=()=>{},failure=()=>{},clo
    const credential=r.key_env ? normalizeEndpoint(r.base_url)+'|'+createHash('sha256').update(String(key(r.key_env))).digest('hex') : '';
    if(credential && (credentialBlocks.get(credential)||0)>clock()){earliestRetryAt=Math.min(earliestRetryAt,credentialBlocks.get(credential));continue;}
    const identity=`${normalizeEndpoint(r.base_url)}|${r.model}|${credential||'public'}`;
+   // Modellweite Sperre: ein 429 eines Modells belegt nicht die Geschwistermodelle
+   // desselben Schluessels (Groq/Cerebras/Gemini limitieren je Modell).
+   if((routeBlocks.get(identity)||0)>clock()){earliestRetryAt=Math.min(earliestRetryAt,routeBlocks.get(identity));continue;}
    const endpoint=normalizeEndpoint(r.base_url);
    if(busyEndpoints.has(endpoint))continue;
    if(seen.has(identity))continue;seen.add(identity);
@@ -153,7 +157,13 @@ export function createCascade({routes,key,call,success=()=>{},failure=()=>{},clo
     if(opts.signal?.aborted)throw opts.signal.reason;
     const retryMs=e.busy?Math.max(1000,Math.min(Number(e.retryAfterMs)||15000,60000)):e.status===429?Math.max(120000,Math.min(Number(e.retryAfterMs)||0,86400000)):15000;
     earliestRetryAt=Math.min(earliestRetryAt,clock()+retryMs);
-    if(credential && [401,403,429].includes(e.status))credentialBlocks.set(credential,clock()+(e.status===429?Math.max(120000,Math.min(Number(e.retryAfterMs)||0,86400000)):300000));
+    /* 401/403 heisst: der Schluessel selbst ist ungueltig - dann scheitert jedes Modell
+       dieses Kontos, also die ganze Credential sperren. 429 heisst dagegen: das Kontingent
+       dieses Modells ist erschoepft. Frueher sperrte ein einziger Groq-429 alle drei
+       Groq-Modelle gleichzeitig, wodurch die Kaskade mit LLM_UNAVAILABLE abbrach,
+       obwohl zwei weitere freie Modelle noch Kapazitaet hatten. */
+    if(credential && [401,403].includes(e.status))credentialBlocks.set(credential,clock()+300000);
+    if(e.status===429)routeBlocks.set(identity,clock()+retryMs);
     const code=e.busy?'BUSY':e.status ? `HTTP_${e.status}` : /timeout|abort/i.test(e.name||'')?'TIMEOUT':(e.code||'CONNECTION_ERROR');
     attempted.push({route:r.name,code});failure(r,e);
     opts.onFailover?.(r.name,code);

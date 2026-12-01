@@ -36,3 +36,13 @@ test('additional provider RPM overrides are bounded and do not enable paid route
   assert.equal(routeRpm(route),6);
  } finally {if(previous===undefined)delete process.env.VF_RPM_SAMBANOVA;else process.env.VF_RPM_SAMBANOVA=previous;}
 });
+
+test('Kontingent-Schluessel: modellweite Anbieter trennen Modelle, kontoweite teilen einen Topf', async () => {
+  const { providerCircuitKey, routeLimitScope } = await import('../llm.mjs');
+  const groq = (model) => ({ provider: 'groq', base_url: 'https://api.groq.com/openai/v1', model, key_env: 'GROQ_API_KEY' });
+  assert.equal(routeLimitScope(groq('openai/gpt-oss-120b')), 'model');
+  assert.notEqual(providerCircuitKey(groq('openai/gpt-oss-120b')), providerCircuitKey(groq('openai/gpt-oss-20b')));
+  const openrouter = (model) => ({ provider: 'openrouter', base_url: 'https://openrouter.ai/api/v1', model, key_env: 'OPENROUTER_API_KEY' });
+  assert.equal(routeLimitScope(openrouter('openrouter/free')), 'account');
+  assert.equal(providerCircuitKey(openrouter('a:free')), providerCircuitKey(openrouter('b:free')));
+});

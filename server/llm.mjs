@@ -152,12 +152,26 @@ const providerCircuits=createCircuitBreaker({
  resetAfterMs:Math.max(1000,Number(process.env.VF_LLM_CIRCUIT_RESET_MS)||30000)
 });
 
-function providerCircuitKey(route) {
+/* Free-Tier-Kontingente sind bei Groq, Cerebras, Gemini und den NVIDIA-artigen
+   Anbietern MODELLWEIT begrenzt (z. B. Groq: 30 RPM / 8k TPM je Modell). Ein
+   gemeinsamer Topf pro Schluessel bestrafte deshalb unschuldige Geschwister:
+   ein 429 auf gpt-oss-120b oeffnete Circuit-Breaker und RPM-Fenster fuer
+   gpt-oss-20b und qwen mit, und die Kaskade meldete LLM_UNAVAILABLE, obwohl
+   zwei freie Modelle noch Kapazitaet hatten.
+   Kontoweite Anbieter (OpenRouter, Mistral, Hugging Face, xAI, Together)
+   behalten bewusst EINEN gemeinsamen Topf, weil dort das Konto limitiert. */
+const ACCOUNT_SCOPED_PROVIDERS=new Set(['openrouter','mistral','huggingface','xai','together','sambanova']);
+export function routeLimitScope(route) {
+ return ACCOUNT_SCOPED_PROVIDERS.has(routeProvider(route))?'account':'model';
+}
+export function providerCircuitKey(route) {
  let host;try{host=new URL(route.base_url).host;}catch{host=String(route.provider||'unknown');}
  const credential=resolveKey(route.key_env);
  // Keep each configured credential's quota isolated; aliases with the same
  // value still share a circuit. No credential or fingerprint is exposed.
- return host+'|'+(credential?createHash('sha256').update(credential).digest('hex'):'public');
+ const scope=routeLimitScope(route);
+ const model=scope==='model'?String(route.model||'').toLowerCase():'';
+ return host+'|'+(credential?createHash('sha256').update(credential).digest('hex'):'public')+(model?'|'+model:'');
 }
 
 async function callOpenAiCompatible(route, messages, opts) {
