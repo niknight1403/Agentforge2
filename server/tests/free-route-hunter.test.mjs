@@ -27,6 +27,7 @@ const jsonRes = (data, status = 200) => ({
 });
 
 const fakeFetch = (handler) => async (url, opts) => handler(String(url), opts);
+const completion = { choices: [{ message: { content: 'pong' } }] };
 
 test('discoverLocalAndKeyless findet lokale Ollama-Modelle und keyfreie Endpunkte', async () => {
   const fetchImpl = fakeFetch((url) => {
@@ -78,7 +79,8 @@ test('classifyProbe bildet Statuscodes korrekt ab', () => {
   assert.equal(classifyProbe({ status: 404 }).state, 'CLIENT_ERROR');
   assert.equal(classifyProbe({ status: 302 }).state, 'REDIRECT');
   assert.equal(classifyProbe({ status: 0 }).state, 'UNREACHABLE');
-  assert.equal(classifyProbe({ status: 200, ms: 90 }).state, 'OK');
+  assert.equal(classifyProbe({ status: 200, ms: 90, responseValid: true }).state, 'OK');
+  assert.equal(classifyProbe({ status: 200, ms: 90, responseValid: false }).state, 'INVALID_RESPONSE');
 });
 
 test('probeRoute fragt ohne Key nicht an und schreibt Latenz bei Erfolg', async () => {
@@ -95,7 +97,7 @@ test('probeRoute fragt ohne Key nicht an und schreibt Latenz bei Erfolg', async 
   });
   assert.equal(r.state, 'OK');
   assert.equal(seen.url, 'https://ok.invalid/v1/chat/completions');
-  assert.equal(JSON.parse(seen.opts.body).max_tokens, 1);
+  assert.equal(JSON.parse(seen.opts.body).max_tokens, 8);
   const stored = db.prepare('SELECT status, ok, lat_ms FROM routes WHERE id = ?').get(okRow.id);
   assert.equal(stored.status, 'OK');
   assert.equal(stored.ok, 1);
@@ -111,6 +113,18 @@ test('probeRoute markiert HTTP 200 ohne Chat-Completions-Antwort nicht als gesun
   assert.equal(stored.status, 'INVALID_RESPONSE');
   assert.equal(stored.cooldown_until > Date.now(), true);
   assert.equal(stored.ok, 0);
+});
+
+test('probeRoute akzeptiert HTTP 200 ohne Modellantwort nicht als gesund', async () => {
+  const ins = db.prepare("INSERT INTO routes (name, provider, base_url, model, key_env, is_free, enabled, priority, weight, status, ok, fail, last_used) VALUES ('Leere Antwort', 'test', 'https://empty.invalid/v1', 'empty-model', '', 1, 1, 30, 1, 'NEW', 0, 0, 0)").run();
+  const row = db.prepare('SELECT * FROM routes WHERE id = ?').get(Number(ins.lastInsertRowid));
+  const result = await probeRoute(row, { fetchImpl: async () => jsonRes({ choices: [{ message: { content: '   ' } }] }) });
+  assert.equal(result.state, 'INVALID_RESPONSE');
+  const stored = db.prepare('SELECT status, enabled, ok, fail FROM routes WHERE id = ?').get(row.id);
+  assert.equal(stored.status, 'INVALID_RESPONSE');
+  assert.equal(stored.enabled, 1, 'ein fehlerhaftes Payload darf die Route nicht dauerhaft deaktivieren');
+  assert.equal(stored.ok, 0);
+  assert.equal(stored.fail, 1);
 });
 
 test('probeRoute schaltet bei 401 die Route ab', async () => {
@@ -141,6 +155,17 @@ test('monitor prueft ausschliesslich aktive Routen', async () => {
   assert.equal(typeof disabled, 'number');
 });
 
+test('monitor prueft ausschliesslich aktive kostenlose Routen', async () => {
+  const paid = db.prepare("INSERT INTO routes (name,provider,base_url,model,key_env,is_free,enabled,priority,weight,status,ok,fail,last_used) VALUES ('Paid Hunter Guard','test','https://paid.invalid/v1','paid-model','',0,1,1,1,'NEW',0,0,0)").run();
+  const free = db.prepare("INSERT INTO routes (name,provider,base_url,model,key_env,is_free,enabled,priority,weight,status,ok,fail,last_used) VALUES ('Free Hunter Guard','test','https://free.invalid/v1','free-model','',1,1,2,1,'NEW',0,0,0)").run();
+  const seen = [];
+  const rows = await monitor({ limit: 100, fetchImpl: async (url) => { seen.push(new URL(String(url))); return jsonRes(completion); } });
+  assert.equal(rows.some((row) => row.id === Number(paid.lastInsertRowid)), false, 'kostenpflichtige Route darf nicht angefragt werden');
+  assert.equal(rows.some((row) => row.id === Number(free.lastInsertRowid)), true, 'kostenlose aktive Route wird geprüft');
+  assert.equal(seen.some((url) => url.hostname === 'paid.invalid' && url.pathname === '/v1/chat/completions'), false);
+  assert.equal(seen.some((url) => url.hostname === 'free.invalid' && url.pathname === '/v1/chat/completions'), true);
+});
+
 test('monitor ignoriert bezahlte und noch gedrosselte Routen', async () => {
   const paidId = Number(db.prepare(
     "INSERT INTO routes (name, provider, base_url, model, key_env, is_free, enabled, priority, weight, status, ok, fail, last_used, cooldown_until) VALUES ('Hunter paid must skip', 'test', 'https://paid.invalid/v1', 'paid-model', '', 0, 1, 1, 1, 'NEW', 0, 0, 0, 0)"
@@ -169,7 +194,7 @@ test('hunterTick protokolliert den Zyklus, hunterStatus und weeklyReport lesen i
   const fetchImpl = fakeFetch((url) => {
     if (url.includes('openrouter.ai')) return jsonRes({ data: [{ id: 'x:free', pricing: { prompt: '0', completion: '0' } }] });
     if (url.includes('/api/tags')) return jsonRes({ models: [] });
-    return jsonRes({ ok: true });
+    return jsonRes(completion);
   });
   const run = await hunterTick({ fetchImpl, monitorLimit: 2 });
   assert.equal(typeof run.ts, 'number');

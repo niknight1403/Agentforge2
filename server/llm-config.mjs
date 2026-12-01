@@ -4,12 +4,12 @@ import { parseEnv } from 'node:util';
 import { db } from './db.mjs';
 import { FREE_ROUTE_CATALOG } from './routes.mjs';
 // Only provider configuration is loaded. Never print values or override the service environment.
-const allowed=/^(GEMINI_API_KEY|GOOGLE_API_KEY|OPENROUTER_API_KEY|GROQ_API_KEY|CEREBRAS_API_KEY|MISTRAL_API_KEY|XAI_API_KEY|HF_TOKEN|HUGGINGFACE_API_KEY|OLLAMA_API_KEY|FAL_KEY|SAMBANOVA_API_KEY|NVIDIA_API_KEY|ZHIPU_API_KEY|CHUTES_API_KEY|HYPERBOLIC_API_KEY|TOGETHER_API_KEY|VF_(?:LLM_.*|LOCAL_LLM_.*|RPM_.*|SELF_HOSTED_ALLOWED_HOSTS|GEMINI_MODEL|GROQ_MODEL|CEREBRAS_MODEL|MISTRAL_MODEL|XAI_MODEL|XAI_TIMEOUT_MS|HF_MODEL|FAL_.*|VERCEL_AI_GATEWAY(?:_MODEL)?|MEDIA_MAX_BYTES))$/;
+const allowed=/^(GEMINI_API_KEY|GOOGLE_API_KEY|OPENROUTER_API_KEY|GROQ_API_KEY|CEREBRAS_API_KEY|MISTRAL_API_KEY|XAI_API_KEY|HF_TOKEN|HUGGINGFACE_API_KEY|OLLAMA_API_KEY|FAL_KEY|SAMBANOVA_API_KEY|NVIDIA_API_KEY|ZHIPU_API_KEY|CHUTES_API_KEY|HYPERBOLIC_API_KEY|TOGETHER_API_KEY|MODAL_API_KEY|MODAL_BASE_URL|MODAL_MODEL|VF_(?:LLM_.*|LOCAL_LLM_.*|RPM_.*|SELF_HOSTED_ALLOWED_HOSTS|GEMINI_MODEL|GROQ_MODEL|CEREBRAS_MODEL|MISTRAL_MODEL|XAI_MODEL|XAI_TIMEOUT_MS|HF_MODEL|FAL_.*|VERCEL_AI_GATEWAY(?:_MODEL)?|MEDIA_MAX_BYTES))$/;
 for(const path of (process.env.VF_TEST==='1'?[]:[resolve('.env'),resolve('server/.env')])) {
   if(!existsSync(path)) continue;
   try { for(const [key,value] of Object.entries(parseEnv(readFileSync(path,'utf8')))) if(allowed.test(key)&&process.env[key]==null) process.env[key]=value; } catch { /* invalid optional file; service configuration still applies */ }
 }
-export const KEY_ALIASES={GEMINI_API_KEY:['GOOGLE_API_KEY'],HF_TOKEN:['HUGGINGFACE_API_KEY']};
+export const KEY_ALIASES={GEMINI_API_KEY:['GOOGLE_API_KEY'],GOOGLE_API_KEY:['GEMINI_API_KEY'],HF_TOKEN:['HUGGINGFACE_API_KEY'],HUGGINGFACE_API_KEY:['HF_TOKEN']};
 export function isVercelAiGatewayEnabled(){return ['1','true','yes','on'].includes(String(process.env.VF_VERCEL_AI_GATEWAY||'').toLowerCase());}
 const configuredGroqModel=process.env.VF_GROQ_MODEL==='llama-3.3-70b-versatile'?'openai/gpt-oss-120b':(process.env.VF_GROQ_MODEL||'openai/gpt-oss-120b');
 export function cascadeDefaults() {
@@ -114,6 +114,7 @@ export function routeProvider(r) {
  if(host==='api.together.xyz')return 'together';
  if(host==='fal.run')return 'fal';
  if(host==='text.pollinations.ai')return 'pollinations';
+ if(host.endsWith('.modal.run'))return 'modal';
  return declared||'openai-compatible';
 }
 /** Cost-safe default: unknown and credit-based cloud providers are opt-in. */
