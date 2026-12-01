@@ -330,3 +330,29 @@ test('Interaktive Anfrage bekommt freie Spur, auch wenn Villen alle Ollama-Plaet
  await run([],{strategy:'FALLBACK'});assert.deepEqual(seen,[2]);seen.length=0;
  await run([],{strategy:'FALLBACK',allowPaidFallback:true});assert.deepEqual(seen,[1]);
  });
+
+test('Ein 429 sperrt nur das betroffene Modell, nicht die Geschwistermodelle desselben Schluessels',async()=>{
+ // Groq/Cerebras/Gemini limitieren je Modell. Frueher blockierte ein einziger
+ // 429 die komplette Credential, wodurch die Kaskade mit LLM_UNAVAILABLE
+ // abbrach, obwohl weitere freie Modelle noch Kapazitaet hatten.
+ const rows=[{...route(1,'groq','TOKEN'),model:'model-a'},{...route(2,'groq','TOKEN'),model:'model-b'},{...route(3,'groq','TOKEN'),model:'model-c'}];
+ const seen=[];
+ const run=makeCascade({routes:()=>rows,key:()=> 'shared-free-key',call:async r=>{seen.push(r.model);if(r.model==='model-a')throw Object.assign(Error('429'),{status:429,retryAfterMs:180000});return answer;}});
+ const out=await run([],{strategy:'FALLBACK'});
+ assert.deepEqual(seen,['model-a','model-b']);
+ assert.equal(out.offline,false);
+ seen.length=0;
+ await run([],{strategy:'FALLBACK'});
+ assert.deepEqual(seen,['model-b'],'gesperrtes Modell bleibt gesperrt, Geschwister bleiben nutzbar');
+});
+
+test('Ein ungueltiger Schluessel (401) sperrt weiterhin alle Modelle dieses Kontos',async()=>{
+ const rows=[{...route(1,'groq','TOKEN'),model:'m1'},{...route(2,'groq','TOKEN'),model:'m2'}];
+ const seen=[];
+ const run=makeCascade({routes:()=>rows,key:()=> 'invalid-key',call:async r=>{seen.push(r.model);throw Object.assign(Error('401'),{status:401});}});
+ await assert.rejects(run([],{strategy:'FALLBACK'}),e=>e.code==='LLM_UNAVAILABLE');
+ assert.deepEqual(seen,['m1']);
+ seen.length=0;
+ await assert.rejects(run([],{strategy:'FALLBACK'}),e=>e.retryAfter>=299);
+ assert.deepEqual(seen,[],'ungueltige Credential wird nicht erneut belastet');
+});

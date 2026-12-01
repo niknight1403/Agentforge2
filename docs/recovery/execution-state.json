@@ -1,0 +1,145 @@
+{
+ "schema": 1,
+ "updated_at": "2026-12-01T03:28:17.558Z",
+ "version": "1.68.0",
+ "head_commit": "a421cf33d0caac3f50b4ba618aa1cb21b8425047",
+ "objective": "Agentforge2 / VillaForge als autonomes AI Product Studio produktionsreif fertigstellen",
+ "sprints": [
+  {
+   "id": "S1",
+   "title": "Repository- und Systemaudit",
+   "status": "DONE",
+   "evidence": [
+    "docs/recovery/repository-inventory.json",
+    "docs/recovery/branch-manifest.json"
+   ],
+   "notes": "Bestand gegen GitHub-API und Arbeitsbaum verifiziert; Abweichung: 18 offene PRs statt 19."
+  },
+  {
+   "id": "S2",
+   "title": "LLM-Kaskade endgueltig reparieren",
+   "status": "VERIFIED",
+   "evidence": [
+    "server/tests/llm-cascade.test.mjs",
+    "npm test: 1046 Tests, 1042 pass, 0 fail"
+   ],
+   "notes": "Ursache belegt: 429 eines Modells sperrte die komplette Credential (alle Groq-Modelle). Fix: modellweite Sperre, Credential-Sperre nur bei 401/403; Circuit/Limiter je Modell statt je Konto bei modellbasierten Anbietern; Smoke wartet persistent statt sofort zu scheitern.",
+   "remaining": [
+    "Live-Abnahme npm run test:llm im CI mit echten Groq/OpenRouter-Keys"
+   ]
+  },
+  {
+   "id": "S3",
+   "title": "Free Route Hunter 3.0",
+   "status": "PENDING",
+   "evidence": [],
+   "notes": "Health-Cache vorhanden (server/free-route-hunter.mjs, free-route-cycle.mjs); Modell-Metadaten und TPM-Budgets noch nicht persistent geprueft."
+  },
+  {
+   "id": "S4",
+   "title": "Master-Orchestrator und Initialplanung (VILLA_NOT_STARTED_INITIAL_PLAN_UNAVAILABLE)",
+   "status": "BLOCKED",
+   "evidence": [
+    "actions/runs/46565648246: projectId 11, villaId 0"
+   ],
+   "notes": "Diagnose braucht Hub-Logs von hub.cybersarah-ki.com; ohne Admin-Zugang nicht belegbar. Hypothese: Initialplan-Anfrage lief in denselben 429-Ausfall."
+  },
+  {
+   "id": "S5",
+   "title": "DeepAgent Autonomous Product Studio",
+   "status": "PENDING",
+   "evidence": [
+    "PR #262 auf main integriert"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "S6",
+   "title": "Autonome Builder und Selbstoptimierung",
+   "status": "PENDING",
+   "evidence": [],
+   "notes": ""
+  },
+  {
+   "id": "S7",
+   "title": "MCP, Plugins, rootless Sandbox (#186, #163, #158)",
+   "status": "PENDING",
+   "evidence": [
+    "MCP Provider Catalog Workflow: success"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "S8",
+   "title": "Workflow-Engine und Agenten-Swarm",
+   "status": "PENDING",
+   "evidence": [],
+   "notes": ""
+  },
+  {
+   "id": "S9",
+   "title": "Product Factory End-to-End",
+   "status": "BLOCKED",
+   "evidence": [
+    "actions/runs/46565648246"
+   ],
+   "notes": "Abhaengig von S2-Live-Abnahme und S4."
+  },
+  {
+   "id": "S10",
+   "title": "Alle 27 Villen einzeln reparieren",
+   "status": "PENDING",
+   "evidence": [
+    "actions/runs/46566216452: 0/27 abgenommen"
+   ],
+   "notes": ""
+  }
+ ],
+ "tasks": [
+  {
+   "id": "S2-T1",
+   "title": "429 nur modellweit sperren",
+   "status": "VERIFIED",
+   "files": [
+    "server/llm-cascade.mjs"
+   ],
+   "commit": "a421cf33d0caac3f50b4ba618aa1cb21b8425047",
+   "tests": [
+    "llm-cascade.test.mjs: Ein 429 sperrt nur das betroffene Modell",
+    "llm-cascade.test.mjs: 401 sperrt weiterhin alle Modelle"
+   ]
+  },
+  {
+   "id": "S2-T2",
+   "title": "Circuit-Breaker und RPM-Fenster je Modell",
+   "status": "VERIFIED",
+   "files": [
+    "server/llm.mjs"
+   ],
+   "commit": "a421cf33d0caac3f50b4ba618aa1cb21b8425047",
+   "tests": [
+    "route-rpm.test.mjs: Kontingent-Schluessel"
+   ]
+  },
+  {
+   "id": "S2-T3",
+   "title": "Smoke-Abnahme wartet persistent auf freie Kapazitaet",
+   "status": "VERIFIED",
+   "files": [
+    "server/scripts/llm-smoke.mjs"
+   ],
+   "commit": "a421cf33d0caac3f50b4ba618aa1cb21b8425047",
+   "tests": [
+    "node --check + npm test"
+   ]
+  },
+  {
+   "id": "S2-T4",
+   "title": "Live-LLM-Abnahme im CI",
+   "status": "PENDING",
+   "files": [],
+   "commit": null,
+   "tests": []
+  }
+ ]
+}
