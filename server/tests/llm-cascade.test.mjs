@@ -379,3 +379,12 @@ test('Queued request skips a credential blocked while waiting for a permit',asyn
   assert.equal(calls,1);
  }finally{if(previous===undefined)delete process.env.OLLAMA_MAX_PARALLEL;else process.env.OLLAMA_MAX_PARALLEL=previous;}
 });
+
+ test('local route classification rejects credentials, queries and fragments',()=>{
+ for(const base_url of ['http://user:pass@localhost:11434/v1','http://127.0.0.1:11434/v1?token=x','http://localhost:11434/v1#fragment']){
+ const candidate={provider:'ollama',base_url,model:'auto'};
+ assert.equal(isLocalRoute(candidate),false);
+ assert.equal(isFreeRoute(candidate),false);
+ }
+ assert.equal(isLocalRoute({base_url:'http://127.0.0.1:11434/v1'}),true);
+ });
