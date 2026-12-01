@@ -104,5 +104,28 @@ function runVillaFix(){
   console.log(`VILLA_FIX: ${JSON.stringify({error:String(err?.message||err).slice(0,380),note:'Deploy unberührt'})}`);
  }
 }
+function runListTests(){
+ try{
+  const requestPath=join(dirname(fileURLToPath(import.meta.url)),'.verify-villa-request.json');
+  let requestRaw=null;
+  try{requestRaw=readFileSync(requestPath,'utf8');}catch(readErr){if(readErr?.code!=='ENOENT')console.warn(`LIST_TESTS: WARN ${requestPath} nicht lesbar — ignoriert (non-fatal): ${String(readErr?.message||readErr).slice(0,380)}`);}
+  if(requestRaw===null)return;
+  let parsed;
+  try{parsed=JSON.parse(requestRaw);}catch(parseErr){console.warn(`LIST_TESTS: WARN ${requestPath} ungültig — ignoriert (non-fatal): ${String(parseErr?.message||parseErr).slice(0,380)}`);return;}
+  if(!parsed||typeof parsed!=='object'||!Number.isInteger(parsed.villaId)||parsed.villaId<=0){console.warn('LIST_TESTS: WARN villaId ungültig — ignoriert (non-fatal)');return;}
+  const script=join(dirname(fileURLToPath(import.meta.url)),'list-villa-tests.mjs');
+  const result=spawnSync(process.execPath,[script],{env:{...process.env,VF_VERIFY_VILLA_ID:String(parsed.villaId)},encoding:'utf8',timeout:120000,maxBuffer:10*1024*1024});
+  const stdout=String(result.stdout||'').trim();
+  const lines=stdout.split(/\r?\n/).filter(Boolean);
+  const last=lines[lines.length-1]||'';
+  let payload;try{payload=JSON.parse(last);}catch{payload={raw:last};}
+  if(!payload||typeof payload!=='object')payload={raw:String(payload)};
+  payload.exitCode=result.status??null;
+  console.log(`LIST_TESTS: ${JSON.stringify(payload)}`);
+ }catch(err){
+  console.log(`LIST_TESTS: ${JSON.stringify({error:String(err?.message||err).slice(0,380),note:'Deploy unberührt'})}`);
+ }
+}
 runVillaFix();
+runListTests();
 runVillaVerify();
