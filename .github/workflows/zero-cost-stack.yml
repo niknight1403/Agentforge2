@@ -18,7 +18,7 @@ jobs:
   validate:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Validate shell scripts
         run: |
           find infrastructure/zero-cost-stack/scripts infrastructure/zero-cost-stack/config/postgres/init -type f -name '*.sh' -print0 | xargs -0 -r -n1 bash -n
