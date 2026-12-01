@@ -1,9 +1,35 @@
 {
-  "checked_at": "2026-11-22T22:24:37.714780+00:00",
+  "checked_at": "2026-12-01T07:11:06.478521+00:00",
   "hub": {
-    "state": "DOWN",
-    "error": "Login fehlgeschlagen"
+    "state": "UP",
+    "version": "1.68.0",
+    "routes": 24,
+    "villas": 27,
+    "running": 1,
+    "agents": 492,
+    "executing": 1,
+    "queued": 0,
+    "open_tasks": 1377
   },
-  "villa_activity_min": null,
-  "state": "DOWN"
+  "activity": {
+    "generatedAt": 1796109068332,
+    "activityAt": 1796108937198,
+    "activityAgeMs": 131134,
+    "activityState": "ACTIVE",
+    "sources": {
+      "tasks": 1796108937198,
+      "agents": 1796108937196,
+      "messages": 1795348009042,
+      "audit": 1796108746579
+    },
+    "counts": {
+      "runningTasks": 1,
+      "queuedTasks": 1376,
+      "activeAgents": 1,
+      "runningVillas": 1
+    }
+  },
+  "activity_state": "ACTIVE",
+  "activity_age_min": 2,
+  "state": "UP"
 }
