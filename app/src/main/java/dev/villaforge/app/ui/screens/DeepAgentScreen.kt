@@ -86,6 +86,7 @@ import androidx.compose.ui.unit.sp
 import dev.villaforge.app.ui.MainViewModel
 import dev.villaforge.app.ui.UiState
 import dev.villaforge.app.ui.components.GlassCard
+import dev.villaforge.app.ui.components.QuantumCoreOrb
 import dev.villaforge.app.ui.components.NeonRing
 import dev.villaforge.app.ui.components.NeonChip
 import dev.villaforge.app.ui.theme.ElectricBlue
@@ -743,7 +744,16 @@ private fun DeepWorkflowPanel(
         Text("Autonome Entwicklung", color = TextMain, fontWeight = FontWeight.ExtraBold, fontSize = 24.sp)
         GlassCard(accent = NeonCyan, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                Text("PROJEKT-WORKSPACE", color = TextMuted, style = MaterialTheme.typography.labelSmall)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    QuantumCoreOrb(active = runningTasks.isNotEmpty())
+                    Column(Modifier.weight(1f)) {
+                        Text("QUANTUM INFINITY", color = NeonCyan, fontWeight = FontWeight.Bold)
+                        Text("PROJEKT-WORKSPACE", color = TextMuted, style = MaterialTheme.typography.labelSmall)
+                        NeonChip(if (runningTasks.isNotEmpty()) "AUFGABEN AKTIV" else "KEINE AKTIVEN AUFGABEN",
+                            if (runningTasks.isNotEmpty()) NeonCyan else TextMuted)
+                    }
+                }
                 Text(title, color = TextMain, fontWeight = FontWeight.Bold, fontSize = 20.sp)
                 Text("Status: $projectStatus" + if (villaId > 0) " · Villa #$villaId" else "", color = TextMuted)
             }
