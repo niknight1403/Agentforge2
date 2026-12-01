@@ -1144,11 +1144,12 @@ async function api(req, res, url) {
           endpointConfigured: !!baseUrl,
           configured: !!baseUrl && (!keyEnv || !!resolveKey(keyEnv)),
         })),
+        configuredRouteDiscovery: (await import('./route-generator-agent.mjs')).discoverConfiguredRoutes().map(({name,model,key_env}) => ({name,model,credentialConfigured:!!key_env})),
         summary: routingSummary(),
       },
       api: {
         connectors,
-        endpoints: ['/api/routes', '/api/llm/status', '/api/connectors', '/api/admin/mcp/servers', '/api/admin/mcp/servers/:serverId/tools', '/api/admin/mcp/tools/:toolId/policy'],
+        endpoints: ['/api/routes', '/api/llm/status', '/api/admin/configured-routes/probe', '/api/connectors', '/api/admin/mcp/servers', '/api/admin/mcp/servers/:serverId/tools', '/api/admin/mcp/tools/:toolId/policy'],
       },
       tools,
       mcpTools: tools.filter(tool => tool.name.startsWith('mcp:')),
