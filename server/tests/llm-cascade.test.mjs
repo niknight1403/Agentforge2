@@ -362,3 +362,20 @@ test('offline-only retry hint excludes cloud cooldowns',async()=>{
  const run=makeCascade({routes:()=>[route(1,'groq','',{cooldown_until:now+30000}),route(2,'ollama','',{cooldown_until:now+240000})],key:()=>'',call:async()=>{assert.fail('Cooling routes must not be called');}});
  await assert.rejects(run([],{routeScope:'offlineOnly'}),e=>e.code==='LLM_UNAVAILABLE'&&e.retryAfter>=239&&e.retryAfter<=240);
 });
+
+test('Queued request skips a credential blocked while waiting for a permit',async()=>{
+ let calls=0,entered,unblock;
+ const started=new Promise(resolve=>{entered=resolve;});
+ const gate=new Promise(resolve=>{unblock=resolve;});
+ const previous=process.env.OLLAMA_MAX_PARALLEL;
+ process.env.OLLAMA_MAX_PARALLEL='1';
+ try{
+  const run=makeCascade({routes:()=>[route(1,'ollama','FIXTURE_KEY')],key:()=> 'fixture-key',call:async()=>{calls++;entered();await gate;throw Object.assign(new Error('quota'),{status:429});}});
+  const first=assert.rejects(run([]),e=>e.code==='LLM_UNAVAILABLE');
+  await started;
+  const second=assert.rejects(run([]),e=>e.code==='LLM_UNAVAILABLE');
+  unblock();
+  await Promise.all([first,second]);
+  assert.equal(calls,1);
+ }finally{if(previous===undefined)delete process.env.OLLAMA_MAX_PARALLEL;else process.env.OLLAMA_MAX_PARALLEL=previous;}
+});
