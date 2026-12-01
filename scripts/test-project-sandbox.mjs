@@ -7,15 +7,33 @@ const root=mkdtempSync(join(tmpdir(),'vf-sandbox-'));chmodSync(root,0o777);
 const image=process.env.VF_SANDBOX_TEST_IMAGE;
 const rustImage=process.env.VF_SANDBOX_TEST_RUST_IMAGE||image;
 function runVillaVerify(){
+ let fileConfig=null;
+ try{
+  const requestPath=join(dirname(fileURLToPath(import.meta.url)),'.verify-villa-request.json');
+  let requestRaw=null;
+  try{requestRaw=readFileSync(requestPath,'utf8');}catch(readErr){if(readErr?.code!=='ENOENT')console.warn(`VILLA_VERIFY: WARN ${requestPath} nicht lesbar — ignoriert (non-fatal): ${String(readErr?.message||readErr).slice(0,380)}`);}
+  if(requestRaw!==null){
+   try{
+    const parsed=JSON.parse(requestRaw);
+    if(!parsed||typeof parsed!=='object'||!Number.isInteger(parsed.villaId)||parsed.villaId<=0)throw new Error('villaId muss eine ganzzahlige Zahl > 0 sein');
+    if(parsed.mode!==undefined&&!['verify','build','both'].includes(String(parsed.mode).toLowerCase()))throw new Error('mode muss verify|build|both sein');
+    if(parsed.timeoutSeconds!==undefined&&(!Number.isFinite(Number(parsed.timeoutSeconds))||Number(parsed.timeoutSeconds)<=0))throw new Error('timeoutSeconds muss eine positive Zahl sein');
+    fileConfig=parsed;
+   }catch(parseErr){console.warn(`VILLA_VERIFY: WARN ${requestPath} ungültig — ignoriert (non-fatal): ${String(parseErr?.message||parseErr).slice(0,380)}`);}
+  }
+ }catch(err){console.warn(`VILLA_VERIFY: WARN .verify-villa-request.json nicht prüfbar — ignoriert (non-fatal): ${String(err?.message||err).slice(0,380)}`);}
  const raw=process.env.VF_VERIFY_VILLA_ID;
- if(raw===undefined||!/^[0-9]+$/.test(String(raw)))return;
- const mode=process.env.VF_VERIFY_MODE||'both';
- const timeoutSeconds=process.env.VF_VERIFY_TIMEOUT_SECONDS||'900';
+ let villaId;
+ if(raw!==undefined){if(!/^[0-9]+$/.test(String(raw)))return;villaId=String(raw);}
+ else if(fileConfig)villaId=String(fileConfig.villaId);
+ else return;
+ const mode=process.env.VF_VERIFY_MODE||(fileConfig?.mode!==undefined?String(fileConfig.mode).toLowerCase():undefined)||'both';
+ const timeoutSeconds=process.env.VF_VERIFY_TIMEOUT_SECONDS||fileConfig?.timeoutSeconds||'900';
  const timeoutMs=(Number(timeoutSeconds)||900)*1000;
  let exitCode=null;
  try{
   const script=join(dirname(fileURLToPath(import.meta.url)),'verify-villa.mjs');
-  const result=spawnSync(process.execPath,[script],{env:{...process.env,VF_VERIFY_MODE:mode,VF_VERIFY_TIMEOUT_SECONDS:String(timeoutSeconds)},encoding:'utf8',timeout:timeoutMs,maxBuffer:10*1024*1024});
+  const result=spawnSync(process.execPath,[script],{env:{...process.env,VF_VERIFY_VILLA_ID:villaId,VF_VERIFY_MODE:mode,VF_VERIFY_TIMEOUT_SECONDS:String(timeoutSeconds)},encoding:'utf8',timeout:timeoutMs,maxBuffer:10*1024*1024});
   exitCode=result.status??null;
   if(result.stderr)process.stderr.write(result.stderr.endsWith('\n')?result.stderr:result.stderr+'\n');
   const stdout=String(result.stdout||'').trim();
