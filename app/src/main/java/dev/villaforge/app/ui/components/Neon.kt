@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -207,5 +208,24 @@ fun GoldChip(text: String, modifier: Modifier = Modifier) {
             Spacer(Modifier.width(5.dp))
             Text(text, color = Gold, fontWeight = FontWeight.ExtraBold, fontSize = 10.sp, letterSpacing = 1.2.sp)
         }
+    }
+}
+
+/** Lightweight holographic core; only the supplied task state controls its accent. */
+@Composable
+fun QuantumCoreOrb(active: Boolean, modifier: Modifier = Modifier) {
+    val accent = if (active) NeonCyan else TextMuted
+    Canvas(modifier.size(88.dp)) {
+        val r = size.minDimension * 0.25f
+        drawCircle(Brush.radialGradient(listOf(accent.copy(alpha = 0.28f), Color.Transparent), center, r * 1.8f), radius = r * 1.8f)
+        for (angle in listOf(-28f, 28f)) {
+            rotate(angle) {
+                drawOval(accent.copy(alpha = 0.55f), topLeft = Offset(center.x-r*1.65f,center.y-r*0.55f),
+                    size = androidx.compose.ui.geometry.Size(r*3.3f,r*1.1f), style = Stroke(1.dp.toPx()))
+            }
+        }
+        drawCircle(Brush.radialGradient(listOf(Color(0xFFB8EFFF), Color(0xFF6450C9), Color(0xFF15102C)),
+            center = Offset(center.x-r*0.3f,center.y-r*0.35f), radius = r*1.5f), radius = r)
+        drawCircle(accent, radius = r, style = Stroke(1.dp.toPx()))
     }
 }
