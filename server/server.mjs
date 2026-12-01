@@ -799,6 +799,11 @@ async function api(req, res, url) {
     } catch(e) { return json(res,503,{error:String(e?.message||e).slice(0,300)}); }
   }
   if (p === '/api/llm/status' && m === 'GET') return json(res,200,routingStatus());
+  if (p === '/api/admin/configured-routes/probe' && m === 'POST') {
+    if (!isAdmin) return json(res, needAuth ? 401 : 403, { error: 'Administrator role required.' });
+    const { probeConfiguredRoutes } = await import('./route-generator-agent.mjs');
+    return json(res, 200, { routes: await probeConfiguredRoutes(), inference: false });
+  }
   if (p === '/api/routes' && m === 'GET') {
     const rows = db.prepare('SELECT * FROM routes ORDER BY priority ASC, id ASC').all();
     return json(res, 200, rows.map((r) => ({ ...r, hasKey: r.provider === 'offline' || !!resolveKey(r.key_env) })));
