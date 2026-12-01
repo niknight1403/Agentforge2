@@ -79,7 +79,7 @@ const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
 export function isLocalRoute(r) {
  try {
   const url = new URL(r?.base_url || '');
-  return ['http:', 'https:'].includes(url.protocol) && LOOPBACK_HOSTS.has(url.hostname.toLowerCase());
+  return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password && !url.search && !url.hash && LOOPBACK_HOSTS.has(url.hostname.toLowerCase());
  } catch { return false; }
 }
 export function isTrustedSelfHostedRoute(r) {

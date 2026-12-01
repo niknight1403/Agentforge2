@@ -799,6 +799,11 @@ async function api(req, res, url) {
     } catch(e) { return json(res,503,{error:String(e?.message||e).slice(0,300)}); }
   }
   if (p === '/api/llm/status' && m === 'GET') return json(res,200,routingStatus());
+  if (p === '/api/admin/configured-routes/probe' && m === 'POST') {
+    if (!isAdmin) return json(res, needAuth ? 401 : 403, { error: 'Administrator role required.' });
+    const { probeConfiguredRoutes } = await import('./route-generator-agent.mjs');
+    return json(res, 200, { routes: await probeConfiguredRoutes(), inference: false });
+  }
   if (p === '/api/routes' && m === 'GET') {
     const rows = db.prepare('SELECT * FROM routes ORDER BY priority ASC, id ASC').all();
     return json(res, 200, rows.map((r) => ({ ...r, hasKey: r.provider === 'offline' || !!resolveKey(r.key_env) })));
@@ -1139,11 +1144,12 @@ async function api(req, res, url) {
           endpointConfigured: !!baseUrl,
           configured: !!baseUrl && (!keyEnv || !!resolveKey(keyEnv)),
         })),
+        configuredRouteDiscovery: (await import('./route-generator-agent.mjs')).discoverConfiguredRoutes().map(({name,model,key_env}) => ({name,model,credentialConfigured:!!key_env})),
         summary: routingSummary(),
       },
       api: {
         connectors,
-        endpoints: ['/api/routes', '/api/llm/status', '/api/connectors', '/api/admin/mcp/servers', '/api/admin/mcp/servers/:serverId/tools', '/api/admin/mcp/tools/:toolId/policy'],
+        endpoints: ['/api/routes', '/api/llm/status', '/api/admin/configured-routes/probe', '/api/connectors', '/api/admin/mcp/servers', '/api/admin/mcp/servers/:serverId/tools', '/api/admin/mcp/tools/:toolId/policy'],
       },
       tools,
       mcpTools: tools.filter(tool => tool.name.startsWith('mcp:')),

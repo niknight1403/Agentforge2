@@ -235,6 +235,8 @@ export async function deepChat(projectId, userMessage, attachments = [], { chatF
   const history = db.prepare('SELECT role, content FROM deep_messages WHERE project_id = ? ORDER BY id DESC LIMIT 12').all(project.id).reverse();
 
   const routePolicy = deepAgentRoutePolicy(project.idea, userMessage);
+  const configuredRouteNames = (await import('./route-generator-agent.mjs')).discoverConfiguredRoutes().map(({name})=>name);
+  const routeContext = '\n\nKonfigurierte Modellserver (nur Konfiguration, keine Live- oder Kostenfreigabe): ' + (configuredRouteNames.join(', ') || 'keine') + '. Keine automatische Aktivierung behaupten.';
   const attLines = describeAttachments(attachments, project.id);
   const userContent = [
     ...(attLines.length ? ['ANHAENGE AN DIESER NACHRICHT:', ...attLines] : []),
@@ -251,7 +253,7 @@ export async function deepChat(projectId, userMessage, attachments = [], { chatF
     try {
       const res = await chatFn(
         [
-          { role: 'system', content: SYSTEM_PROMPT + '\n\n' + buildContext(project, files) },
+          { role: 'system', content: SYSTEM_PROMPT + '\n\n' + buildContext(project, files) + routeContext },
           ...history.map((h) => ({ role: h.role, content: h.content })),
           { role: 'user', content: userContent }
         ],

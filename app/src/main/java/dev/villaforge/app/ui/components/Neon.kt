@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -59,8 +60,8 @@ fun GlassCard(
     Box(
         modifier
             .clip(shape)
-            .background(Brush.linearGradient(listOf(Surface2.copy(alpha = 0.92f), Surface2.copy(alpha = 0.65f))))
-            .border(0.8.dp, Brush.linearGradient(listOf(accent.copy(alpha = 0.55f), accent.copy(alpha = 0.18f))), shape)
+            .background(Brush.linearGradient(listOf(Color(0xFF202044), Surface2.copy(alpha = 0.94f), Color(0xFF0B1426))))
+            .border(0.8.dp, Brush.linearGradient(listOf(accent.copy(alpha = 0.78f), Color(0xFF8C72FF).copy(alpha = 0.42f), accent.copy(alpha = 0.20f))), shape)
             .padding(16.dp)
     ) {
         if (glow) {
@@ -161,7 +162,7 @@ fun NeonIconPlate(icon: @Composable () -> Unit, accent: Color = NeonCyan, size: 
 
 /*
  * Quality-Layer v2 — Premium-Aurora-Hintergrund: dreistufige radiale
- * Lichtkoerper (Violett, Cyan, Gold) ueber tiefem Premium-Ink. Rein statisch
+ * Lichtkoerper (Violett, Cyan, Magenta) ueber tiefem Premium-Ink. Rein statisch
  * gezeichnet (keine Animation) — stets fluessig auch auf aelteren Handys.
  */
 /**
@@ -169,21 +170,21 @@ fun NeonIconPlate(icon: @Composable () -> Unit, accent: Color = NeonCyan, size: 
  * Hintergrund-Funktion als Modifier statt pro Screen gewrappter Komponente.
  * EIN Aufruf auf App-Ebene (VillaForgeApp Scaffold-Ebene) versieht ALLE
  * Screens mit dem Premium-Look: Premium-Ink-Basis plus drei radiale
- * Lichtkoerper (Violett oben links, Cyan rechts, Gold unten). Statisch
+ * Lichtkoerper (Violett oben links, Cyan rechts, Magenta unten). Statisch
  * gerendert, kein Animations-Overhead, handy-schonend.
  */
 fun Modifier.auroraBg(): Modifier = drawBehind {
     drawRect(color = PremiumInk, size = size)
     drawRect(brush = Brush.radialGradient(
-        colors = listOf(Color(0x33241A63), Color(0x00241A63)),
+        colors = listOf(Color(0x665D32B5), Color(0x005D32B5)),
         center = Offset(size.width * 0.12f, size.height * 0.05f),
         radius = size.width * 1.35f))
     drawRect(brush = Brush.radialGradient(
-        colors = listOf(Color(0x26007A7A), Color(0x00007A7A)),
+        colors = listOf(Color(0x4035CFEA), Color(0x0035CFEA)),
         center = Offset(size.width * 0.95f, size.height * 0.55f),
         radius = size.width * 1.1f))
     drawRect(brush = Brush.radialGradient(
-        colors = listOf(Color(0x2EE8C27A), Color(0x00E8C27A)),
+        colors = listOf(Color(0x38C43CDE), Color(0x00C43CDE)),
         center = Offset(size.width * 0.55f, size.height * 1.02f),
         radius = size.width * 0.9f))
 }
@@ -207,5 +208,24 @@ fun GoldChip(text: String, modifier: Modifier = Modifier) {
             Spacer(Modifier.width(5.dp))
             Text(text, color = Gold, fontWeight = FontWeight.ExtraBold, fontSize = 10.sp, letterSpacing = 1.2.sp)
         }
+    }
+}
+
+/** Lightweight holographic core; only the supplied task state controls its accent. */
+@Composable
+fun QuantumCoreOrb(active: Boolean, modifier: Modifier = Modifier) {
+    val accent = if (active) NeonCyan else TextMuted
+    Canvas(modifier.size(88.dp)) {
+        val r = size.minDimension * 0.25f
+        drawCircle(Brush.radialGradient(listOf(accent.copy(alpha = 0.28f), Color.Transparent), center, r * 1.8f), radius = r * 1.8f)
+        for (angle in listOf(-28f, 28f)) {
+            rotate(angle) {
+                drawOval(accent.copy(alpha = 0.55f), topLeft = Offset(center.x-r*1.65f,center.y-r*0.55f),
+                    size = androidx.compose.ui.geometry.Size(r*3.3f,r*1.1f), style = Stroke(1.dp.toPx()))
+            }
+        }
+        drawCircle(Brush.radialGradient(listOf(Color(0xFFB8EFFF), Color(0xFF6450C9), Color(0xFF15102C)),
+            center = Offset(center.x-r*0.3f,center.y-r*0.35f), radius = r*1.5f), radius = r)
+        drawCircle(accent, radius = r, style = Stroke(1.dp.toPx()))
     }
 }

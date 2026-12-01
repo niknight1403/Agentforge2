@@ -1,3 +1,4 @@
+import { discoverConfiguredRoutes } from './route-generator-agent.mjs';
 import {masterAnswerMessages} from './master-answer-context.mjs';
 import { randomUUID } from 'node:crypto';
 import { db, now } from './db.mjs';
@@ -112,6 +113,7 @@ export function createMasterControl(deps) {
       villas: db.prepare("SELECT id,name,status,autonomy FROM villas WHERE status != 'ARCHIVED' ORDER BY id LIMIT 200").all(),
       archived: db.prepare('SELECT a.villa_id AS id,v.name,a.canonical_id FROM control_archives a JOIN villas v ON v.id=a.villa_id ORDER BY a.archived_at DESC LIMIT 100').all(),
       routes: db.prepare('SELECT id,name,model,enabled FROM routes ORDER BY priority,id').all(),
+      configuredRouteDiscovery: discoverConfiguredRoutes().map(({name})=>({name,configured:true,verified:false})),
       duplicates: duplicateGroups(isRunning),
       ultra: { capabilities: ULTRA_CAPABILITIES.length, enabledVillas: db.prepare('SELECT villa_id FROM ultra_state WHERE enabled=1 ORDER BY villa_id').all().map(row => Number(row.villa_id)) },
       busy };
