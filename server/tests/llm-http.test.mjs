@@ -20,9 +20,10 @@ test('Reale HTTP-Kaskade: 429 -> lokale Modell-Erkennung -> Chat; Retry-After bl
  });
  db.exec('DELETE FROM routes');
  db.prepare('INSERT INTO routes(name,provider,base_url,model,priority) VALUES (?,?,?,?,?)').run('Test primary','gemini',primary,'cloud-model',1);
+ db.prepare('UPDATE routes SET fail=49 WHERE name=?').run('Test primary');
  db.prepare('INSERT INTO routes(name,provider,base_url,model,priority) VALUES (?,?,?,?,?)').run('Test local','ollama',local,'auto',2);
  const out=await chat([{role:'user',content:'test'}]);assert.equal(out.offline,false);assert.equal(model,'installed-model');assert.equal(out.content,'Fixture model response');assert.equal(calls,1);
- const row=db.prepare('SELECT cooldown_until,fail FROM routes WHERE name=?').get('Test primary');assert.ok(row.cooldown_until>Date.now()+170000);assert.equal(row.fail,1);
+ const row=db.prepare('SELECT cooldown_until,fail,enabled FROM routes WHERE name=?').get('Test primary');assert.ok(row.cooldown_until>Date.now()+170000);assert.equal(row.fail,50);assert.equal(row.enabled,1,'Temporary quota errors must not permanently disable a route');
  await chat([{role:'user',content:'again'}]);assert.equal(calls,1,'Cooldown darf nicht sofort erneut versucht werden');
 });
 
