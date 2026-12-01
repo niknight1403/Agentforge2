@@ -802,7 +802,12 @@ private fun DeepWorkflowPanel(
             }
             GlassCard(accent = Color(0xFFFF7869), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("AKTUELLE AUFGABEN", color = TextMain, fontWeight = FontWeight.Bold)
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("AKTUELLE AUFGABEN", color = TextMain, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        NeonChip(if (runningTasks.isEmpty()) "INAKTIV" else "${runningTasks.size} AKTIV",
+                            if (runningTasks.isEmpty()) TextMuted else NeonCyan)
+                    }
                     if (runningTasks.isEmpty()) Text("Keine laufende Aufgabe gemeldet.", color = TextMuted)
                     else runningTasks.forEach { Text("• $it", color = TextMain) }
                 }
