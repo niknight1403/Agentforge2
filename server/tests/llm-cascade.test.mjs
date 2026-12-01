@@ -356,3 +356,9 @@ test('Ein ungueltiger Schluessel (401) sperrt weiterhin alle Modelle dieses Kont
  await assert.rejects(run([],{strategy:'FALLBACK'}),e=>e.retryAfter>=299);
  assert.deepEqual(seen,[],'ungueltige Credential wird nicht erneut belastet');
 });
+
+test('offline-only retry hint excludes cloud cooldowns',async()=>{
+ const now=Date.now();
+ const run=makeCascade({routes:()=>[route(1,'groq','',{cooldown_until:now+30000}),route(2,'ollama','',{cooldown_until:now+240000})],key:()=>'',call:async()=>{assert.fail('Cooling routes must not be called');}});
+ await assert.rejects(run([],{routeScope:'offlineOnly'}),e=>e.code==='LLM_UNAVAILABLE'&&e.retryAfter>=239&&e.retryAfter<=240);
+});

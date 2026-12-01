@@ -82,7 +82,7 @@ export async function scanFreeRoutes({ fetchFn = fetch, clock = now } = {}) {
         if (!seen.has(id)) db.prepare("UPDATE free_route_discoveries SET active=0 WHERE provider='openrouter' AND model_id=?").run(id);
       }
       db.prepare(`UPDATE routes SET enabled=0,status='STALE_FREE_CATALOG'
-      WHERE provider='openrouter' AND model IN (
+      WHERE provider='openrouter' AND base_url='https://openrouter.ai/api/v1' AND enabled=1 AND model IN (
         SELECT model_id FROM free_route_discoveries WHERE provider='openrouter' AND active=0
       )`).run();
       db.exec('COMMIT');

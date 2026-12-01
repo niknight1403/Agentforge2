@@ -62,10 +62,9 @@ function coolDown(route,error) {
  if (!route.id || error.busy) return;
  const status=Number(error.status)||0;
  const retry=Number(error.retryAfterMs)||0;
- const ms=[401,403].includes(status)?300000:status===429?Math.max(120000,Math.min(retry,600000)):15000;
- /* Kadaver-Routen: viele Fehlversuche und null Erfolge belegen dauerhaft
-    fehlende Erreichbarkeit - stilllegen statt bei jedem Aufruf erneut testen. */
- try{const st=db.prepare('SELECT ok,fail FROM routes WHERE id=?').get(route.id);if(st&&Number(st.fail)>=50&&Number(st.ok)===0)db.prepare("UPDATE routes SET enabled=0,status='DEAD' WHERE id=?").run(route.id);}catch{}
+ const ms=[401,403].includes(status)?300000:status===429?Math.max(120000,Math.min(retry,86400000)):15000;
+ // Historical failures do not prove permanent unavailability. Keep routes
+ // enabled so quota resets and recovered providers can be probed again.
  db.prepare('UPDATE routes SET cooldown_until=? WHERE id=?').run(Math.max(now()+ms,Number(route.cooldown_until)||0),route.id);
 }
 

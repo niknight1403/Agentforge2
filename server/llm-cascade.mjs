@@ -63,7 +63,6 @@ export function createCascade({routes,key,call,success=()=>{},failure=()=>{},clo
   for(const [identity,until] of routeBlocks)if(until<=clock())routeBlocks.delete(identity);
   const freeOnlyMode=opts.allowPaidFallback!==true||(typeof freeOnly==='function'?freeOnly():Boolean(freeOnly));
   const configuredRoutes=routes().filter(r=>(!r.key_env||key(r.key_env))&&(!freeOnlyMode||isFreeRoute(r))&&r.provider!=='offline');
-  for(const r of configuredRoutes)if(Number(r.cooldown_until)>clock())earliestRetryAt=Math.min(earliestRetryAt,Number(r.cooldown_until));
   // Route scopes are enforced before ordering, retries and failover.
   // offlineOnly accepts only loopback endpoints; selfHostedOnly permits trusted remote Ollama nodes.
   const allowedRemoteHosts=new Set(String(process.env.VF_SELF_HOSTED_ALLOWED_HOSTS||'').split(',').map(h=>h.trim().toLowerCase()).filter(Boolean));
@@ -84,6 +83,7 @@ export function createCascade({routes,key,call,success=()=>{},failure=()=>{},clo
    }
    return true;
   });
+  for(const r of scopedRoutes)if(Number(r.cooldown_until)>clock())earliestRetryAt=Math.min(earliestRetryAt,Number(r.cooldown_until));
   const candidateRoutes=scopedRoutes.filter(r=>Number(r.cooldown_until||0)<=clock());
   const ordered=orderCascadeRoutes(candidateRoutes,{strategy:opts.strategy,role:opts.role,freeOnlyMode,preferredModel:String(opts.preferredModel||'').slice(0,120)});
   const deadline=clock()+finiteLimit(opts.totalTimeoutMs,120000,1000,600000);
@@ -155,7 +155,7 @@ export function createCascade({routes,key,call,success=()=>{},failure=()=>{},clo
     return {...out,offline:false,failovers:attempted};
    }catch(e){
     if(opts.signal?.aborted)throw opts.signal.reason;
-    const retryMs=e.busy?Math.max(1000,Math.min(Number(e.retryAfterMs)||15000,60000)):e.status===429?Math.max(120000,Math.min(Number(e.retryAfterMs)||0,600000)):15000;
+    const retryMs=e.busy?Math.max(1000,Math.min(Number(e.retryAfterMs)||15000,60000)):e.status===429?Math.max(120000,Math.min(Number(e.retryAfterMs)||0,86400000)):15000;
     earliestRetryAt=Math.min(earliestRetryAt,clock()+retryMs);
     /* 401/403 heisst: der Schluessel selbst ist ungueltig - dann scheitert jedes Modell
        dieses Kontos, also die ganze Credential sperren. 429 heisst dagegen: das Kontingent

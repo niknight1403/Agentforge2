@@ -74,3 +74,15 @@ test('large catalogs are discovered over multiple scans without disabling models
   await scanFreeRoutes({fetchFn});
   assert.equal(db.prepare("SELECT enabled FROM routes WHERE model='batch/model-104:free'").get().enabled, 0);
 });
+
+ test('catalog disappearance never overwrites operator-disabled routes or unrelated endpoints', async () => {
+  const model='vendor/operator-disabled:free';
+  const present=()=>new Response(JSON.stringify({data:[{id:model,pricing:{prompt:'0',completion:'0'}}]}));
+  await scanFreeRoutes({fetchFn:async()=>present()});
+  db.prepare("UPDATE routes SET enabled=0,status='DISABLED' WHERE model=?").run(model);
+  db.prepare("INSERT INTO routes(name,provider,base_url,model,enabled,status) VALUES(?,?,?,?,1,'OK')").run('Other endpoint','openrouter','https://other.example/v1',model);
+  await scanFreeRoutes({fetchFn:async()=>new Response(JSON.stringify({data:[]}))});
+  await scanFreeRoutes({fetchFn:async()=>present()});
+  const rows=db.prepare('SELECT base_url,enabled,status FROM routes WHERE model=? ORDER BY base_url').all(model);
+  assert.deepEqual(rows.map(x=>[x.base_url,x.enabled,x.status]),[['https://openrouter.ai/api/v1',0,'DISABLED'],['https://other.example/v1',1,'OK']]);
+ });
