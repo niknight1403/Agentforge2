@@ -151,9 +151,9 @@ export function createCascade({routes,key,call,success=()=>{},failure=()=>{},clo
     return {...out,offline:false,failovers:attempted};
    }catch(e){
     if(opts.signal?.aborted)throw opts.signal.reason;
-    const retryMs=e.busy?Math.max(1000,Math.min(Number(e.retryAfterMs)||15000,60000)):e.status===429?Math.max(120000,Math.min(Number(e.retryAfterMs)||0,600000)):15000;
+    const retryMs=e.busy?Math.max(1000,Math.min(Number(e.retryAfterMs)||15000,60000)):e.status===429?Math.max(120000,Math.min(Number(e.retryAfterMs)||0,86400000)):15000;
     earliestRetryAt=Math.min(earliestRetryAt,clock()+retryMs);
-    if(credential && [401,403,429].includes(e.status))credentialBlocks.set(credential,clock()+(e.status===429?Math.max(120000,Math.min(Number(e.retryAfterMs)||0,600000)):300000));
+    if(credential && [401,403,429].includes(e.status))credentialBlocks.set(credential,clock()+(e.status===429?Math.max(120000,Math.min(Number(e.retryAfterMs)||0,86400000)):300000));
     const code=e.busy?'BUSY':e.status ? `HTTP_${e.status}` : /timeout|abort/i.test(e.name||'')?'TIMEOUT':(e.code||'CONNECTION_ERROR');
     attempted.push({route:r.name,code});failure(r,e);
     opts.onFailover?.(r.name,code);
