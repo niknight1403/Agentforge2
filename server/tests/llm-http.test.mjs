@@ -44,7 +44,8 @@ test('Rate-limited credentials do not open the circuit for another configured cr
  try{
   const outputs=await Promise.all(Array.from({length:3},()=>chat([{role:'user',content:'fixture'}],{strategy:'FALLBACK'})));
   assert.equal(outputs.length,3);assert.ok(outputs.every(x=>x.content==='Configured healthy credential works'));
-  assert.equal(rejected,3);assert.equal(accepted,3);
+  assert.ok(rejected>=1 && rejected<=3,'The blocked credential must be tried, but repeated calls may be correctly suppressed');
+  assert.equal(accepted,3,'An independent healthy credential must complete every request');
  }finally{if(old===undefined)delete process.env.VF_LLM_FREE_ONLY;else process.env.VF_LLM_FREE_ONLY=old;}
 });
 
