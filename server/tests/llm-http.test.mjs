@@ -96,3 +96,18 @@ test('Local discovery and completion share a single provider deadline',async()=>
  // wall-clock limits when CI is running hundreds of tests concurrently.
  await assert.rejects(chat([{role:'user',content:'fixture'}],{timeoutMs:200}),e=>e.code==='LLM_UNAVAILABLE'&&e.attempts[0].code==='TIMEOUT');
 });
+
+test('A provider failure cannot shorten a cooldown persisted while the request was in flight',async()=>{
+ let persisted;
+ const endpoint=await listen((req,res)=>{
+  req.resume();
+  persisted=Date.now()+3600000;
+  db.prepare('UPDATE routes SET cooldown_until=? WHERE name=?').run(persisted,'Concurrent cooldown fixture');
+  send(res,429,{error:'quota'},'120');
+ });
+ db.exec('DELETE FROM routes');
+ db.prepare('INSERT INTO routes(name,provider,base_url,model,priority) VALUES (?,?,?,?,?)').run('Concurrent cooldown fixture','gemini',endpoint,'cloud-model',1);
+ await assert.rejects(chat([{role:'user',content:'fixture'}]),e=>e.code==='LLM_UNAVAILABLE');
+ assert.ok(persisted>0,'Provider must have received the request');
+ assert.equal(db.prepare('SELECT cooldown_until FROM routes WHERE name=?').get('Concurrent cooldown fixture').cooldown_until,persisted);
+});
