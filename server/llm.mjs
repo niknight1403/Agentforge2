@@ -65,7 +65,7 @@ function coolDown(route,error) {
  const ms=[401,403].includes(status)?300000:status===429?Math.max(120000,Math.min(retry,86400000)):15000;
  // Historical failures do not prove permanent unavailability. Keep routes
  // enabled so quota resets and recovered providers can be probed again.
- db.prepare('UPDATE routes SET cooldown_until=? WHERE id=?').run(Math.max(now()+ms,Number(route.cooldown_until)||0),route.id);
+ db.prepare('UPDATE routes SET cooldown_until=MAX(COALESCE(cooldown_until,0),?) WHERE id=?').run(now()+ms,route.id);
 }
 
 /** Routen, die gerade nicht gesperrt sind. */
