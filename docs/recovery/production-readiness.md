@@ -15,10 +15,10 @@ Quelle jeder Zeile: GitHub-API (Branches/PRs/Issues/Workflow-Runs), lokaler Test
 | Live-Test & Design-Audit | GRUEN | Run 46565648300 success |
 | CodeQL | GRUEN | Run 46565648279 success |
 | Secret Hygiene | GRUEN | Run 46565648294 success |
-| Kostenlose LLM-Kaskade | ROT -> FIX AUSSTEHEND VERIFIZIERT | Run 46565648276 failure; Ursache behoben, Live-Abnahme offen |
-| Produkt-Factory Livebetrieb | ROT | Run 46565648246 failure (`VILLA_NOT_STARTED_INITIAL_PLAN_UNAVAILABLE`) |
+| Kostenlose LLM-Kaskade | GRUEN auf Branch | Run 46565648276 failure -> `npm run test:llm` auf `fix/llm-cascade-per-model-limits-20261201` zweimal success (Runs 46569399668, 46572257611) |
+| Produkt-Factory Livebetrieb | ROT | Run 46565648246 failure (`VILLA_NOT_STARTED_INITIAL_PLAN_UNAVAILABLE`); Live-Gate scheitert jetzt spaeter: "no verified answer without side effects" |
 | Villa-Qualitaetspruefung | ROT | Run 46566216452 failure, 0/27 abgenommen |
-| Zero-Cost Stack Workflow | ROT | Run 46565646395 failure |
+| Zero-Cost Stack Workflow | GRUEN | auf main durch #266 repariert; eigener Nachweis: Run auf `fix/zero-cost-workflow-yaml` success (YAML war unparsebar) |
 | Produktions-APK-Abnahme | ROT | Run 46566216651 failure (LLM-Antwort fehlt) |
 
 ## Belegte Ursache der LLM-Kaskade (Sprint 2)
@@ -57,3 +57,21 @@ denselben schluesselweiten Topf.
 - Villa-Audit: 27/27 einzeln abnehmen.
 - Diagnose `VILLA_NOT_STARTED_INITIAL_PLAN_UNAVAILABLE` braucht Hub-Logs;
   ohne Admin-Zugang zum Hub nicht belegbar.
+
+## Nachtrag 04:10 UTC
+
+- `main` ist waehrend der Arbeit um fuenf Commits gewachsen (#263, #265, #266,
+  #267, #268) - parallele Arbeit am selben Repo. Der Fix wurde darauf gemerged.
+- `#267` hob den 429-Cooldown-Deckel auf 24 h. Mit der alten credentialweiten
+  Sperre haette ein einzelner Groq-429 alle Modelle des Kontos einen Tag lang
+  blockiert; die modellweite Sperre ist damit noch wichtiger.
+- `npm run test:llm` (Abnahmekriterium Sprint 2) lief auf dem Branch zweimal
+  gruen mit echten Groq-/OpenRouter-Keys.
+- Das Live-Gate (`scripts/live-llm-smoke.mjs`, Produktions-Hub) kommt jetzt
+  weiter als vorher: statt `HTTP 503 LLM_UNAVAILABLE` meldet es
+  `no verified answer without side effects`. Das heisst: der Hub antwortet,
+  aber `/api/master/chat` liefert `steps` (ausgefuehrte Aktionen) fuer eine
+  reine Frage, oder eine Offline-Antwort. Naechster Sprint-4-Blocker; braucht
+  Hub-Logs oder eine Admin-Session, keine Code-Vermutung.
+- Der Live-Smoke wartet jetzt 5/15/30/45/60 s statt 2/4/8/15 s und hat 300 s
+  Gesamtbudget, damit ein 429-Sturm im Free-Tier nicht als Release-Fehler zaehlt.
