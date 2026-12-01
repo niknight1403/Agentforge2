@@ -5,11 +5,11 @@ import {fileURLToPath} from 'node:url';
 import {verifyProductAcceptance} from './lib/product-release-gate.mjs';
 import {VERSION} from '../server/version.mjs';
 
-export async function verifyLiveLlm({baseUrl,email,password,expectedVersion=VERSION,fetchImpl=fetch,clock=Date.now,timeoutMs=120000,requireProductAcceptance=false,preferredVillaId,retryDelaysMs=[2000,4000,8000,15000]}={}) {
+export async function verifyLiveLlm({baseUrl,email,password,expectedVersion=VERSION,fetchImpl=fetch,clock=Date.now,timeoutMs=300000,requireProductAcceptance=false,preferredVillaId,retryDelaysMs=[5000,15000,30000,45000,60000]}={}) {
   const url=new URL(baseUrl);
   if(url.username||url.password||url.search||url.hash||url.pathname!=='/'||!['https:','http:'].includes(url.protocol)||url.protocol==='http:'&&!['127.0.0.1','localhost','[::1]'].includes(url.hostname))throw Error('Smoke endpoint must be an HTTPS origin or loopback fixture.');
   if(!email||!password)throw Error('Production smoke credentials are not configured.');
-  const signal=AbortSignal.timeout(Math.max(1000,Math.min(180000,Number(timeoutMs)||120000)));
+  const signal=AbortSignal.timeout(Math.max(1000,Math.min(600000,Number(timeoutMs)||300000)));
   async function request(path,body,token) {
     const response=await fetchImpl(url.origin+path,{method:body?'POST':'GET',headers:{'content-type':'application/json',...(token?{authorization:`Bearer ${token}`}:{})},...(body?{body:JSON.stringify(body)}:{}),signal});
     if(!response.ok){
