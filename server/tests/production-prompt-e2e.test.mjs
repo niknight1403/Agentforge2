@@ -32,3 +32,13 @@ test('live proof stops before project creation when only paid models are availab
  assert.equal(created,false);
  assert.deepEqual(result.blockers,['PAID_ROUTES_NOT_DISABLED']);
 });
+test('pending handover polls the original project and preserves its failure reason',async()=>{
+ const paths=[];
+ const responses=[{ok:true},{token:'test'},{freeOnly:true,routes:[{eligible:true,isFree:true}]},{id:18,intent:'AUTO_BUILD',development:{pending:true,ok:true}},{development:{pending:false,ok:false,code:'LLM_UNAVAILABLE'}}];
+ const result=await liveProof({email:'unit@example.test',password:'fixture',sleep:async()=>{},fetchImpl:async url=>{
+  paths.push(new URL(url).pathname);
+  return Response.json(responses.shift());
+ }});
+ assert.deepEqual(result.blockers,['VILLA_NOT_STARTED_LLM_UNAVAILABLE']);
+ assert.deepEqual(paths.slice(3),['/api/deep/projects','/api/deep/projects/18']);
+});

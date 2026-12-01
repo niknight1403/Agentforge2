@@ -41,9 +41,17 @@ export async function liveProof({baseUrl='https://hub.cybersarah-ki.com',email,p
   const idea='Entwickle eine mobile Web-App mit lokaler Aufgabenliste, Hinzufuegen, Erledigen, Tests, produktivem Web-Build und geprueftem Download. Referenz '+String(process.env.GITHUB_RUN_ID||'live');
   const project=await api('/api/deep/projects',{idea},240000);
   report.projectId=Number(project?.id||0);
-  report.villaId=Number(project?.development?.villaId||0);
   if(project?.intent!=='AUTO_BUILD'||!report.projectId)throw Error('PROMPT_NOT_AUTO_DISPATCHED');
-  if(!report.villaId||project?.development?.ok!==true)throw Error('VILLA_NOT_STARTED_'+String(project?.development?.code||'UNKNOWN').replace(/[^A-Za-z0-9_-]/g,''));
+  report.phase='WAIT_FOR_HANDOVER';
+  let development=project.development;
+  for(let attempt=0;development?.pending===true && attempt<48;attempt++){
+   await sleep(2500);
+   const detail=await api('/api/deep/projects/'+report.projectId);
+   development=detail.development;
+  }
+  if(development?.pending===true)throw Error('VILLA_HANDOVER_TIMEOUT');
+  report.villaId=Number(development?.villaId||0);
+  if(!Number.isSafeInteger(report.villaId)||report.villaId<1||development?.ok!==true)throw Error('VILLA_NOT_STARTED_'+String(development?.code||'UNKNOWN').replace(/[^A-Za-z0-9_-]/g,''));
   report.phase='WAIT_FOR_PRODUCT';
   let evidence;
   for(let i=0;i<polls;i++){
