@@ -330,3 +330,9 @@ test('Interaktive Anfrage bekommt freie Spur, auch wenn Villen alle Ollama-Plaet
  await run([],{strategy:'FALLBACK'});assert.deepEqual(seen,[2]);seen.length=0;
  await run([],{strategy:'FALLBACK',allowPaidFallback:true});assert.deepEqual(seen,[1]);
  });
+
+test('offline-only retry hint excludes cloud cooldowns',async()=>{
+ const now=Date.now();
+ const run=makeCascade({routes:()=>[route(1,'groq','',{cooldown_until:now+30000}),route(2,'ollama','',{cooldown_until:now+240000})],key:()=>'',call:async()=>{assert.fail('Cooling routes must not be called');}});
+ await assert.rejects(run([],{routeScope:'offlineOnly'}),e=>e.code==='LLM_UNAVAILABLE'&&e.retryAfter>=239&&e.retryAfter<=240);
+});
