@@ -26,6 +26,17 @@ const DEFAULT_VILLA_ID = 12;
 const log = (...a) => console.error('[fix-villa12]', ...a);
 const PIP_RE = /\b(?:pip3?|pytest)\b/i;
 const isPipScript = (v) => typeof v === 'string' && PIP_RE.test(v);
+function dirHasTestFiles(dir, recursive) {
+  try {
+    if (!existsSync(dir) || !statSync(dir).isDirectory()) return false;
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      if (e.isFile() && /\.test\.(?:mjs|js)$/.test(e.name)) return true;
+      if (recursive && e.isDirectory() && dirHasTestFiles(join(dir, e.name), true)) return true;
+    }
+    return false;
+  } catch { return false; }
+}
+const isNodeTestTestsScript = (v) => typeof v === 'string' && /^node\s+--test\b/.test(v.trim()) && v.trim().split(/\s+/).some((tok) => /^(?:\.\/)?tests(?:\/.*)?$/.test(tok.replace(/^['"]|['"]$/g, '')));
 function summarizeChecks(checks) {
   if (!checks || typeof checks !== 'object') return {};
   const out = {};
@@ -101,6 +112,15 @@ async function main() {
       else if (hasRootTest) { fixes.push({ script: 'test', from: pkg.scripts.test.slice(0, 200), to: 'node --test' }); pkg.scripts.test = 'node --test'; }
       else if (hasExplicit('tests')) { fixes.push({ script: 'test', from: pkg.scripts.test.slice(0, 200), to: null }); delete pkg.scripts.test; }
       else problems.push(`scripts.test enthaelt pip/pytest (${JSON.stringify(pkg.scripts.test.slice(0, 120))}), aber weder tests/ noch *.test.mjs im Root existiert — kein node --test-Ziel; nicht geraten/entfernen`);
+    } else if (isNodeTestTestsScript(pkg.scripts.test)) {
+      // Node-Test-Pfad-Fix: tests/ ohne Testdateien, aber packages/ mit Testdateien -> packages/
+      const testsDir = join(root, 'tests');
+      const pkgsDir = join(root, 'packages');
+      if (!dirHasTestFiles(testsDir, false) && dirHasTestFiles(pkgsDir, true)) {
+        fixes.push({ script: 'test', from: pkg.scripts.test.slice(0, 200), to: 'node --test packages/' });
+        pkg.scripts.test = 'node --test packages/';
+      }
+      // sonst unveraendert lassen (Ziel nicht verifiziert -> nicht raten)
     }
     if (problems.length) { errorResult(villaId, problems.join('; '), 1, { fixes: result.fixes, problems }); return; }
     if (fixes.length) {
