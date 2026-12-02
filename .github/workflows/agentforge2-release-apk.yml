@@ -2,9 +2,14 @@ name: Agentforge2 Production APK
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - package.json
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: production-apk
@@ -13,6 +18,9 @@ concurrency:
 jobs:
   signed-apk:
     if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -34,6 +42,26 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.8.2'
+      - name: Require combined main CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          required='["Hub-Tests","CodeQL Security Analysis","Secret hygiene","APEX Omega CI","Agentforge2 Verify and Android Debug APK"]'
+          for attempt in $(seq 1 60); do
+            runs="$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$GITHUB_SHA&event=push&per_page=100")"
+            if jq -e --argjson required "$required" '
+              [.[].workflow_runs[]] as $runs |
+              all($required[]; . as $name |
+                ([$runs[] | select(.name == $name)] | sort_by(.id) | last | .conclusion) == "success")
+            ' <<< "$runs" >/dev/null; then
+              exit 0
+            fi
+            sleep 30
+          done
+          echo "Required main CI not confirmed"
+          exit 1
       - name: Build signed APK and verify pinned certificate
         shell: bash
         run: |
