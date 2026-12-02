@@ -1,6 +1,12 @@
 package dev.villaforge.app.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import dev.villaforge.app.ui.theme.NeonPink
+import dev.villaforge.app.ui.theme.NeonCyan
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -293,12 +299,19 @@ fun DetailScreen(state: UiState, viewModel: MainViewModel, onChat: () -> Unit, o
             else detail.villa.runningTasks.forEach { task -> Text("• $task") }
             Text("${villaEvents.size} empfangene Ereignisse", color = TextMuted)
             Spacer(Modifier.height(12.dp))
-            Text("AGENTEN-SWARM · ${detail.agents.size}", fontWeight = FontWeight.Bold)
+            Text("AGENTEN-SWARM · ${detail.agents.size}", fontWeight = FontWeight.Bold, color = NeonCyan)
+            Text("Rollenübersicht · keine abgeleiteten Aufgabenverbindungen", color = TextMuted, style = muted())
             if (detail.agents.isEmpty()) Text("Keine Agenten gemeldet.", color = TextMuted)
             detail.agents.sortedByDescending { it.isRoot }.forEach { agent ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 5.dp),
+                val accent = if (agent.isRoot) NeonPink else NeonCyan
+                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box(Modifier.size(42.dp).clip(CircleShape)
+                        .background(accent.copy(alpha = 0.13f)).border(1.dp, accent, CircleShape),
+                        contentAlignment = Alignment.Center) {
+                        Text(if (agent.isRoot) "M" else agent.name.take(2).uppercase(), color = accent, fontWeight = FontWeight.Bold)
+                    }
                     Column(Modifier.weight(1f)) {
                         Text(agent.name + if (agent.isRoot) " · Master" else "", fontWeight = FontWeight.SemiBold)
                         Text("#${agent.id} · ${agent.role}", color = TextMuted, style = muted())
