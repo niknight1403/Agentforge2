@@ -409,3 +409,16 @@ test('RUNNING-Status aktualisiert die Villa-ID auch bei idempotenter Statusmeldu
   assert.equal(mission.status, 'RUNNING');
   assert.equal(mission.villa_id, 91);
 });
+
+test('DeepAgent never completes a mission from an unverified start result', async () => {
+  const project = await createDeepProject('Eine App ohne Abschlussnachweis', { chatFn: reply });
+  for (const result of [{ ok: true }, undefined, { completed: true }]) {
+    await runDeepProjectDevelopmentOnce(project.id, async ({ missionId }) => {
+      assert.equal(getDeepMission(missionId).status, 'RUNNING');
+      return result;
+    });
+    const mission = latestDeepMission(project.id);
+    assert.equal(mission.status, 'BLOCKED');
+    assert.equal(mission.error_code, 'COMPLETION_EVIDENCE_REQUIRED');
+  }
+});
