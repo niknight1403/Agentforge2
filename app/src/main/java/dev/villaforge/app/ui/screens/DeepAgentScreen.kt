@@ -819,7 +819,15 @@ private fun DeepWorkflowPanel(
                             if (runningTasks.isEmpty()) TextMuted else NeonCyan)
                     }
                     if (runningTasks.isEmpty()) Text("Keine laufende Aufgabe gemeldet.", color = TextMuted)
-                    else runningTasks.forEach { Text("• $it", color = TextMain) }
+                    else runningTasks.forEach { task ->
+                        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Box(Modifier.size(12.dp).background(NeonCyan, RoundedCornerShape(6.dp)))
+                            Box(Modifier.width(14.dp).height(1.dp).background(NeonCyan.copy(alpha = 0.6f)))
+                            Text(task, color = TextMain, modifier = Modifier.weight(1f))
+                        }
+                    }
                 }
             }
             if (villaId > 0) TextButton(onClick = onOpenVilla, modifier = Modifier.heightIn(min = 44.dp)) {
