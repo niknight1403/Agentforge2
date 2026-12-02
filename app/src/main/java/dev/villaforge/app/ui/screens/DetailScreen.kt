@@ -292,6 +292,21 @@ fun DetailScreen(state: UiState, viewModel: MainViewModel, onChat: () -> Unit, o
             if (detail.villa.runningTasks.isEmpty()) Text("Keine laufenden Aufgaben gemeldet.", color = TextMuted)
             else detail.villa.runningTasks.forEach { task -> Text("• $task") }
             Text("${villaEvents.size} empfangene Ereignisse", color = TextMuted)
+            Spacer(Modifier.height(12.dp))
+            Text("AGENTEN-SWARM · ${detail.agents.size}", fontWeight = FontWeight.Bold)
+            if (detail.agents.isEmpty()) Text("Keine Agenten gemeldet.", color = TextMuted)
+            detail.agents.sortedByDescending { it.isRoot }.forEach { agent ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text(agent.name + if (agent.isRoot) " · Master" else "", fontWeight = FontWeight.SemiBold)
+                        Text("#${agent.id} · ${agent.role}", color = TextMuted, style = muted())
+                    }
+                    StatusBadge(agent.status)
+                }
+            }
+
         }
 
         if (villaEvents.isNotEmpty()) {
