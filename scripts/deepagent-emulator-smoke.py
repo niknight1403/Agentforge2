@@ -60,7 +60,7 @@ try:
     wait("Villa Nexus", scroll=True)
     capture("00-villa-nexus")
     tap("Werkzeuge")
-    wait("Quantum Tool Forge", scroll=True)
+    wait("QUANTUM TOOL FORGE", scroll=True)
     capture("00-tool-forge")
     tap("Studio")
     wait("DeepAgent Studio")
