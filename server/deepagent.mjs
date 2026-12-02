@@ -192,7 +192,7 @@ export function runDeepProjectDevelopmentOnce(projectId, start) {
         else if (result?.ok === false) transitionDeepMission(mission.id, 'FAILED', { villaId: result.villaId, errorCode: result.code || 'DEVELOPMENT_START_FAILED' });
         else if (result?.queued) transitionDeepMission(mission.id, 'QUEUED', { villaId: result.villaId });
         else if (result?.villaId) transitionDeepMission(mission.id, 'RUNNING', { villaId: result.villaId });
-        else transitionDeepMission(mission.id, 'COMPLETED');
+        else transitionDeepMission(mission.id, 'BLOCKED', { errorCode: 'COMPLETION_EVIDENCE_REQUIRED' });
       }
       return result;
     } catch (error) {
