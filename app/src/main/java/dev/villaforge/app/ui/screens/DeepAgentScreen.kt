@@ -126,7 +126,7 @@ fun DeepAgentScreen(state: UiState, viewModel: MainViewModel, onOpenProject: (Lo
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, "zurueck", tint = TextMain) }
             Column(Modifier.weight(1f)) {
-                Text("Deep Agent", fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, color = TextMain)
+                Text("DeepAgent Studio", fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, color = TextMain)
                 Text("Eigene App-Ideen umsetzen - abseits der Villen", style = MaterialTheme.typography.labelSmall, color = TextMuted)
             }
             IconButton(onClick = { showNew = !showNew }) {
@@ -135,10 +135,23 @@ fun DeepAgentScreen(state: UiState, viewModel: MainViewModel, onOpenProject: (Lo
         }
         Spacer(Modifier.height(8.dp))
 
+        GlassCard(accent = NeonPink, modifier = Modifier.fillMaxWidth()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                QuantumCoreOrb(active = state.busy, modifier = Modifier.size(92.dp))
+                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                    Text("QUANTUM WORKSPACE", color = NeonCyan, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                    Text("${state.deepProjects.size} Projekte", fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = TextMain)
+                    Text("${state.deepProjects.sumOf { it.messages }} gespeicherte Nachrichten", color = TextMuted, style = MaterialTheme.typography.bodySmall)
+                    NeonChip(if (state.live) "LIVE VERBUNDEN" else "LIVE GETRENNT", if (state.live) Success else Warn)
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+
         if (showNew || state.deepProjects.isEmpty()) {
             GlassCard(accent = NeonCyan, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth().padding(14.dp)) {
-                    Text("NEUES PROJEKT", style = MaterialTheme.typography.labelSmall, color = TextMuted, fontWeight = FontWeight.Bold)
+                    Text("APP FACTORY · NEUES PROJEKT", style = MaterialTheme.typography.labelSmall, color = NeonCyan, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(6.dp))
                     OutlinedTextField(
                         value = idea,
@@ -175,6 +188,7 @@ fun DeepAgentScreen(state: UiState, viewModel: MainViewModel, onOpenProject: (Lo
             }
         }
 
+        Text("PROJEKTGEDÄCHTNIS", color = NeonCyan, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.padding(vertical = 8.dp))
         LazyColumn(state = rememberLazyListState(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(state.deepProjects) { prj ->
                 GlassCard(accent = ElectricBlue, modifier = Modifier.fillMaxWidth()) {
@@ -303,7 +317,7 @@ fun DeepChatScreen(state: UiState, viewModel: MainViewModel, onBack: () -> Unit,
             IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, "Zurück zu Projekten", tint = TextMain) }
             Column(Modifier.weight(1f)) {
                 Text(project.title, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = TextMain, maxLines = 1)
-                Text("DeepAgent · ${project.status}", style = MaterialTheme.typography.bodySmall, color = TextMuted)
+                Text("Quantum Studio · ${project.status}", style = MaterialTheme.typography.bodySmall, color = TextMuted)
             }
             if (state.busy) CircularProgressIndicator(Modifier.size(20.dp), color = NeonCyan)
         }
@@ -316,7 +330,7 @@ fun DeepChatScreen(state: UiState, viewModel: MainViewModel, onBack: () -> Unit,
             listOf("Workflow", "Chat", "Vorschau").forEachIndexed { index, label ->
                 val selected = if (index == 0) showWorkflow else !showWorkflow && showPreview == (index == 2)
                 TextButton(
-                    onClick = { showWorkflow = index == 0; showPreview = index == 2; if (index == 1) showWorkspaceDetails = false },
+                    onClick = { showWorkflow = index == 0; showPreview = index == 2; showWorkspaceDetails = false },
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                         .semantics { this.selected = selected }
                         .clip(RoundedCornerShape(12.dp))
@@ -346,6 +360,9 @@ fun DeepChatScreen(state: UiState, viewModel: MainViewModel, onBack: () -> Unit,
                     )
                     if (completion?.optBoolean("liveViewAvailable") == true && entry.isNotBlank()) {
                         DeepPreview(previewUrl, previewReloadKey, state.serverUrl, viewModel)
+                        TextButton(onClick = { showWorkflow = false; showPreview = true; showWorkspaceDetails = false }) {
+                            Text("Vorschau maximieren", color = NeonCyan)
+                        }
                     } else Text("Noch keine Live-Vorschau verfügbar.", color = TextMuted)
                 },
                 onOpenVilla = { onOpenVilla(project.villaId) }
@@ -377,7 +394,7 @@ fun DeepChatScreen(state: UiState, viewModel: MainViewModel, onBack: () -> Unit,
         if (showPreview || (!keyboardOpen && !composerFocused && !compactChat)) {
         Column(
             modifier = Modifier.fillMaxWidth()
-                .then(if (showPreview || showWorkspaceDetails) Modifier.weight(1f).verticalScroll(rememberScrollState()) else Modifier)
+                .then(if (showPreview || showWorkspaceDetails) Modifier.weight(1f).then(if (!showPreview || showWorkspaceDetails) Modifier.verticalScroll(rememberScrollState()) else Modifier) else Modifier)
                 .clip(RoundedCornerShape(16.dp))
                 .background(Surface1).border(1.dp, Border, RoundedCornerShape(16.dp)).padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -389,7 +406,7 @@ fun DeepChatScreen(state: UiState, viewModel: MainViewModel, onBack: () -> Unit,
             )
             if (completion?.optBoolean("liveViewAvailable") == true && entry.isNotBlank() && !keyboardOpen && !composerFocused) {
                     AndroidView(
-                        modifier = Modifier.fillMaxWidth().height(if (showPreview) 360.dp else 170.dp)
+                        modifier = Modifier.fillMaxWidth().then(if (showPreview && !showWorkspaceDetails) Modifier.weight(1f) else Modifier.height(if (showPreview) 240.dp else 170.dp))
                             .clip(RoundedCornerShape(12.dp)),
                         factory = { ctx ->
                             WebView(ctx).apply {
@@ -661,7 +678,7 @@ fun DeepChatScreen(state: UiState, viewModel: MainViewModel, onBack: () -> Unit,
 @Composable
 private fun DeepPreview(previewUrl: String, previewReloadKey: String, serverUrl: String, viewModel: MainViewModel) {
                         AndroidView(
-                            modifier = Modifier.fillMaxWidth().height(170.dp).clip(RoundedCornerShape(12.dp)),
+                            modifier = Modifier.fillMaxWidth().height(260.dp).clip(RoundedCornerShape(12.dp)),
                             factory = { ctx ->
                                 WebView(ctx).apply {
                                     settings.javaScriptEnabled = true
@@ -781,11 +798,25 @@ private fun DeepWorkflowPanel(
                     }
                 }
             }
-            stages.forEachIndexed { index, (name, ready) ->
-                GlassCard(accent = if (ready) NeonCyan else ElectricBlue, modifier = Modifier.fillMaxWidth()) {
-                    Row(Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("${index + 1}. $name", color = TextMain, modifier = Modifier.weight(1f))
-                        Text(if (ready) "Erfüllt" else "Offen", color = if (ready) NeonCyan else TextMuted)
+            GlassCard(accent = ElectricBlue, modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth().padding(8.dp)) {
+                    Text("ABNAHME-NETZWERK", color = NeonCyan, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                    Spacer(Modifier.height(12.dp))
+                    stages.forEachIndexed { index, (name, ready) ->
+                        val accent = if (ready) NeonCyan else TextMuted
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(36.dp).clip(RoundedCornerShape(18.dp))
+                                .background(accent.copy(alpha = 0.12f))
+                                .border(1.dp, accent, RoundedCornerShape(18.dp)), contentAlignment = Alignment.Center) {
+                                Text("${index + 1}", color = accent, fontWeight = FontWeight.Bold)
+                            }
+                            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                                Text(name, color = TextMain, fontWeight = FontWeight.SemiBold)
+                                Text(if (ready) "Erfüllt" else "Offen", color = accent, style = MaterialTheme.typography.labelSmall)
+                            }
+                            NeonChip(if (ready) "OK" else "OFFEN", accent)
+                        }
+                        if (index < stages.lastIndex) Box(Modifier.padding(start = 17.dp).width(2.dp).height(18.dp).background(accent.copy(alpha = 0.45f)))
                     }
                 }
             }

@@ -231,9 +231,20 @@ fun QuantumCoreOrb(active: Boolean, modifier: Modifier = Modifier) {
         value
     } else 0.12f
     Canvas(modifier.size(88.dp)) {
-        val r = size.minDimension * 0.25f
+        val r = size.minDimension * 0.27f
         drawCircle(Brush.radialGradient(listOf(accent.copy(alpha = pulse), Color.Transparent), center, r * 1.8f), radius = r * 1.8f)
-        for (angle in listOf(-28f, 28f)) {
+        for (i in 0..47) {
+            val a = i * kotlin.math.PI / 24.0
+            val inner = r * if (i % 4 == 0) 1.63f else 1.78f
+            val outer = r * 1.87f
+            val x = kotlin.math.cos(a).toFloat()
+            val y = kotlin.math.sin(a).toFloat()
+            drawLine(accent.copy(alpha = if (i % 4 == 0) 0.7f else 0.24f),
+                Offset(center.x + x * inner, center.y + y * inner),
+                Offset(center.x + x * outer, center.y + y * outer), strokeWidth = 1.dp.toPx())
+        }
+        drawCircle(Color(0xFF7764D9).copy(alpha = 0.42f), radius = r * 1.48f, style = Stroke(1.dp.toPx()))
+        for (angle in listOf(-28f, 28f, 90f)) {
             rotate(angle) {
                 drawOval(accent.copy(alpha = 0.55f), topLeft = Offset(center.x-r*1.65f,center.y-r*0.55f),
                     size = androidx.compose.ui.geometry.Size(r*3.3f,r*1.1f), style = Stroke(1.dp.toPx()))
@@ -241,6 +252,13 @@ fun QuantumCoreOrb(active: Boolean, modifier: Modifier = Modifier) {
         }
         drawCircle(Brush.radialGradient(listOf(Color(0xFFB8EFFF), Color(0xFF6450C9), Color(0xFF15102C)),
             center = Offset(center.x-r*0.3f,center.y-r*0.35f), radius = r*1.5f), radius = r)
+        for (fraction in listOf(0.35f, 0.65f)) {
+            drawOval(Color(0xFFB8EFFF).copy(alpha = 0.22f), topLeft = Offset(center.x-r, center.y-r*fraction),
+                size = androidx.compose.ui.geometry.Size(r*2, r*2*fraction), style = Stroke(0.7.dp.toPx()))
+        }
+        drawOval(Color(0xFFB8EFFF).copy(alpha = 0.26f), topLeft = Offset(center.x-r*0.42f, center.y-r),
+            size = androidx.compose.ui.geometry.Size(r*0.84f,r*2), style = Stroke(0.7.dp.toPx()))
         drawCircle(accent, radius = r, style = Stroke(1.dp.toPx()))
+        drawCircle(Color.White.copy(alpha = 0.55f), radius = r*0.12f, center = Offset(center.x-r*0.35f, center.y-r*0.38f))
     }
 }

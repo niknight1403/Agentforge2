@@ -39,6 +39,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import dev.villaforge.app.ui.components.auroraBg
 import androidx.compose.ui.graphics.Color
@@ -85,7 +86,7 @@ import dev.villaforge.app.ui.theme.TextMuted
  */
 private enum class Screen { LIST, CREATE, DASHBOARD, DETAIL, CHAT, MASTER, DEV, DEEP, DEEP_CHAT, SETTINGS, DIAGNOSTICS, CAPABILITIES, FILES }
 
-private val topLevelScreens = listOf(Screen.LIST, Screen.DASHBOARD, Screen.MASTER, Screen.DIAGNOSTICS, Screen.SETTINGS, Screen.CAPABILITIES, Screen.FILES)
+private val topLevelScreens = listOf(Screen.LIST, Screen.DASHBOARD, Screen.DEEP, Screen.MASTER, Screen.DIAGNOSTICS, Screen.SETTINGS, Screen.CAPABILITIES, Screen.FILES)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -103,7 +104,7 @@ fun VillaForgeApp(viewModel: MainViewModel) {
             if (screen != Screen.DASHBOARD && screen != Screen.DEEP_CHAT) TopAppBar(
                 title = {
                     Column {
-                        Text("VillaForge", fontWeight = FontWeight.Bold)
+                        Text("Quantum Infinity", fontWeight = FontWeight.Bold)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(state.healthText, style = muted(), color = TextMuted)
                             Spacer(Modifier.width(6.dp))
@@ -143,11 +144,12 @@ fun VillaForgeApp(viewModel: MainViewModel) {
                     val (label, destination) = when (screen) {
                         Screen.LIST -> "Neue Villa erstellen" to Screen.CREATE
                         Screen.MASTER -> "DeepAgent öffnen" to Screen.DEEP
+                        Screen.DEEP -> "Master-Agent öffnen" to Screen.MASTER
                         Screen.CAPABILITIES -> "Systemdiagnose" to Screen.DIAGNOSTICS
                         Screen.DIAGNOSTICS -> "Einstellungen" to Screen.SETTINGS
                         Screen.SETTINGS -> "Werkzeuge öffnen" to Screen.CAPABILITIES
                         Screen.FILES -> "Villen öffnen" to Screen.LIST
-                        else -> "DeepAgent beauftragen" to Screen.MASTER
+                        else -> "DeepAgent Studio öffnen" to Screen.DEEP
                     }
                     Button(onClick = { viewModel.closeDetail(); screen = destination },
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).heightIn(min = 52.dp),
@@ -156,20 +158,20 @@ fun VillaForgeApp(viewModel: MainViewModel) {
                         Spacer(Modifier.width(8.dp))
                         Text(label)
                     }
-                NavigationBar(containerColor = Color.Transparent, tonalElevation = 0.dp) {
-                    NavigationBarItem(selected = screen == Screen.DASHBOARD, onClick = { viewModel.closeDetail(); screen = Screen.DASHBOARD },
+                NavigationBar(containerColor = Color(0xFF10132B), tonalElevation = 0.dp) {
+                    NavigationBarItem(colors = NavigationBarItemDefaults.colors(indicatorColor = Color(0xFF30305C), selectedTextColor = NeonCyan, unselectedTextColor = TextMuted), selected = screen == Screen.DASHBOARD, onClick = { viewModel.closeDetail(); screen = Screen.DASHBOARD },
                         icon = { Icon(Icons.Filled.Dashboard, contentDescription = "Übersicht", tint = if (screen == Screen.DASHBOARD) NeonCyan else TextMuted) },
                         label = { Text("Übersicht") })
-                    NavigationBarItem(selected = screen == Screen.MASTER, onClick = { viewModel.closeDetail(); screen = Screen.MASTER },
-                        icon = { Icon(Icons.Filled.AutoAwesome, contentDescription = "Master-Agent", tint = if (screen == Screen.MASTER) NeonCyan else TextMuted) },
-                        label = { Text("Master") })
-                    NavigationBarItem(selected = screen == Screen.LIST, onClick = { viewModel.closeDetail(); screen = Screen.LIST },
+                    NavigationBarItem(colors = NavigationBarItemDefaults.colors(indicatorColor = Color(0xFF30305C), selectedTextColor = NeonCyan, unselectedTextColor = TextMuted), selected = screen == Screen.DEEP || screen == Screen.MASTER, onClick = { viewModel.closeDetail(); screen = Screen.DEEP },
+                        icon = { Icon(Icons.Filled.AutoAwesome, contentDescription = "DeepAgent Studio", tint = if (screen == Screen.DEEP || screen == Screen.MASTER) NeonCyan else TextMuted) },
+                        label = { Text("Studio") })
+                    NavigationBarItem(colors = NavigationBarItemDefaults.colors(indicatorColor = Color(0xFF30305C), selectedTextColor = NeonCyan, unselectedTextColor = TextMuted), selected = screen == Screen.LIST, onClick = { viewModel.closeDetail(); screen = Screen.LIST },
                         icon = { Icon(Icons.Filled.Home, contentDescription = "Villen", tint = if (screen == Screen.LIST) NeonCyan else TextMuted) },
                         label = { Text("Villen") })
-                    NavigationBarItem(selected = screen == Screen.CAPABILITIES, onClick = { viewModel.closeDetail(); screen = Screen.CAPABILITIES },
+                    NavigationBarItem(colors = NavigationBarItemDefaults.colors(indicatorColor = Color(0xFF30305C), selectedTextColor = NeonCyan, unselectedTextColor = TextMuted), selected = screen == Screen.CAPABILITIES, onClick = { viewModel.closeDetail(); screen = Screen.CAPABILITIES },
                         icon = { Icon(Icons.Filled.Build, contentDescription = "Werkzeuge", tint = if (screen == Screen.CAPABILITIES) NeonCyan else TextMuted) },
                         label = { Text("Werkzeuge") })
-                    NavigationBarItem(selected = screen == Screen.FILES, onClick = { viewModel.closeDetail(); screen = Screen.FILES },
+                    NavigationBarItem(colors = NavigationBarItemDefaults.colors(indicatorColor = Color(0xFF30305C), selectedTextColor = NeonCyan, unselectedTextColor = TextMuted), selected = screen == Screen.FILES, onClick = { viewModel.closeDetail(); screen = Screen.FILES },
                         icon = { Icon(Icons.Filled.Folder, contentDescription = "Dateien", tint = if (screen == Screen.FILES) NeonCyan else TextMuted) },
                         label = { Text("Dateien") })
                 }

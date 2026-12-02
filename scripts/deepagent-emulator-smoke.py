@@ -54,7 +54,17 @@ def capture(name):
 
 try:
     wait("Übersicht", timeout=45)
-    tap("Deep Agent", scroll=True)
+    wait("QUANTUM INFINITY", scroll=True)
+    capture("00-command-center")
+    tap("Villen")
+    wait("Villa Nexus", scroll=True)
+    capture("00-villa-nexus")
+    tap("Werkzeuge")
+    wait("QUANTUM TOOL FORGE", scroll=True)
+    capture("00-tool-forge")
+    tap("Studio")
+    wait("DeepAgent Studio")
+    capture("00-studio")
     tap("Emulator-Projekt Design 3")
     wait("Chat")
     wait("Vorschau")
@@ -97,6 +107,7 @@ try:
     for _ in range(3):
         tap("Vorschau")
         wait("LIVE VORSCHAU TEST")
+        capture("05-compact-full-preview")
         tap("Chat")
         wait("Nachricht an DeepAgent")
     if adb("shell", "pidof", "dev.villaforge.app").strip() != app_pid:

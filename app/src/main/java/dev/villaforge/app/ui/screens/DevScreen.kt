@@ -38,6 +38,12 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import dev.villaforge.app.ui.MainViewModel
 import dev.villaforge.app.ui.UiState
+import dev.villaforge.app.ui.components.GlassCard
+import dev.villaforge.app.ui.components.QuantumCoreOrb
+import dev.villaforge.app.ui.components.NeonChip
+import androidx.compose.foundation.layout.size
+import dev.villaforge.app.ui.theme.NeonCyan
+import dev.villaforge.app.ui.theme.TextMain
 import dev.villaforge.app.ui.components.EmptyState
 import dev.villaforge.app.ui.components.KeyRow
 import dev.villaforge.app.ui.components.SectionCard
@@ -438,14 +444,29 @@ private fun BuildCard(state: UiState, viewModel: MainViewModel) {
     val context = LocalContext.current
 
     /* Solange der Build laeuft, Status abfragen bis er fertig ist. */
-    LaunchedEffect(Unit) {
-        while (true) {
+    LaunchedEffect(detail.villa.id, status) {
+        while (status == "running") {
             kotlinx.coroutines.delay(5000)
-            val st = viewModel.state.value.build?.optString("status")
-            if (st == "running") viewModel.refreshBuild() else break
+            viewModel.refreshBuild()
         }
     }
 
+    GlassCard(accent = NeonCyan, modifier = Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            QuantumCoreOrb(active = status == "running", modifier = Modifier.size(88.dp))
+            Column(Modifier.weight(1f)) {
+                Text("QUANTUM RELEASE CENTER", color = NeonCyan, fontWeight = FontWeight.Bold)
+                Text(detail.villa.name, color = TextMain, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                NeonChip(when (status) {
+                    "running" -> "BUILD LÄUFT"
+                    "ready" -> "ARTEFAKT GEMELDET"
+                    "failed" -> "BUILD FEHLER"
+                    else -> "KEIN BUILD"
+                }, if (status == "failed") Danger else if (status == "running" || status == "ready") Aqua else TextMuted)
+                Text("Buildstatus des Projekts · keine Signaturbestätigung", color = TextMuted, style = muted())
+            }
+        }
+    }
     SectionCard("Produkt-Build (APK / Paket)") {
         KeyRow("Status", when (status) {
             "running" -> "baut gerade …"

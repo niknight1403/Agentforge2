@@ -51,6 +51,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.villaforge.app.ui.MainViewModel
 import dev.villaforge.app.ui.UiState
+import dev.villaforge.app.ui.components.QuantumCoreOrb
+import dev.villaforge.app.ui.components.NeonChip
 import dev.villaforge.app.ui.components.EmptyState
 import dev.villaforge.app.ui.components.SkeletonList
 import dev.villaforge.app.ui.theme.Aqua
@@ -93,7 +95,7 @@ fun VillaListScreen(state: UiState, viewModel: MainViewModel? = null, onOpen: (L
             contentPadding = PaddingValues(top = 22.dp, bottom = 96.dp)
         ) {
             item { state.error?.let { ErrorBanner(it) { viewModel?.refreshAll() } } }
-            item { ControlCenterHero() }
+            item { ControlCenterHero(state.villas.count { it.executing }, state.villas.count { it.queued }, state.live) }
             item {
                 state.focusVillaId?.let { focusId ->
                     val focusName = state.villas.firstOrNull { it.id == focusId }?.name ?: "Test Villa"
@@ -207,21 +209,26 @@ fun VillaListScreen(state: UiState, viewModel: MainViewModel? = null, onOpen: (L
 }
 
 @Composable
-private fun ControlCenterHero() {
-    Box(
+private fun ControlCenterHero(active: Int, queued: Int, live: Boolean) {
+    Column(
         Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large)
-            .background(Brush.linearGradient(listOf(Color(0xFF241A63), Color(0xFF102F4E), Color(0xFF092A35))))
-            .padding(20.dp)
+            .background(Brush.linearGradient(listOf(Color(0xFF25154D), Color(0xFF10243D), Color(0xFF0A1228))))
+            .padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Box(Modifier.align(Alignment.TopEnd).size(116.dp).clip(CircleShape).background(Gold.copy(alpha = 0.10f)))
-        Column {
-            Text("DEEP-AGENT CONTROL CENTER", color = Gold, style = MaterialTheme.typography.labelSmall)
-            Spacer(Modifier.height(8.dp))
-            Text("Deine Idee.", color = TextMain, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-            Text("Deine Villa.", color = Color(0xFFB9A6FF), fontSize = 28.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(7.dp))
-            Text("Planung, Chat und Umsetzung in einem fokussierten Entwicklungsraum.", color = TextMuted, style = muted())
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            QuantumCoreOrb(active = live && active > 0, modifier = Modifier.size(100.dp))
+            Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                Text("QUANTUM VILLAS", color = NeonCyan, style = MaterialTheme.typography.labelSmall)
+                Text("Villa Nexus", color = TextMain, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
+                NeonChip(if (live) "LIVE VERBUNDEN" else "LIVE GETRENNT", if (live) Aqua else TextMuted)
+            }
         }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MetricTile("Aktiv", active.toString(), "◆", Aqua, Modifier.weight(1f))
+            MetricTile("Wartend", queued.toString(), "◇", Violet, Modifier.weight(1f))
+        }
+        Text("Autonome Projekte einzeln steuern und Live-Workflows öffnen.", color = TextMuted, style = muted())
     }
 }
 
