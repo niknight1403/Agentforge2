@@ -126,7 +126,7 @@ fun DeepAgentScreen(state: UiState, viewModel: MainViewModel, onOpenProject: (Lo
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, "zurueck", tint = TextMain) }
             Column(Modifier.weight(1f)) {
-                Text("Deep Agent", fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, color = TextMain)
+                Text("DeepAgent Studio", fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, color = TextMain)
                 Text("Eigene App-Ideen umsetzen - abseits der Villen", style = MaterialTheme.typography.labelSmall, color = TextMuted)
             }
             IconButton(onClick = { showNew = !showNew }) {
@@ -135,10 +135,23 @@ fun DeepAgentScreen(state: UiState, viewModel: MainViewModel, onOpenProject: (Lo
         }
         Spacer(Modifier.height(8.dp))
 
+        GlassCard(accent = NeonPink, modifier = Modifier.fillMaxWidth()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                QuantumCoreOrb(active = state.busy, modifier = Modifier.size(92.dp))
+                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                    Text("QUANTUM WORKSPACE", color = NeonCyan, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                    Text("${state.deepProjects.size} Projekte", fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = TextMain)
+                    Text("${state.deepProjects.sumOf { it.messages }} gespeicherte Nachrichten", color = TextMuted, style = MaterialTheme.typography.bodySmall)
+                    NeonChip(if (state.live) "LIVE VERBUNDEN" else "LIVE GETRENNT", if (state.live) Success else Warn)
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+
         if (showNew || state.deepProjects.isEmpty()) {
             GlassCard(accent = NeonCyan, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth().padding(14.dp)) {
-                    Text("NEUES PROJEKT", style = MaterialTheme.typography.labelSmall, color = TextMuted, fontWeight = FontWeight.Bold)
+                    Text("APP FACTORY · NEUES PROJEKT", style = MaterialTheme.typography.labelSmall, color = NeonCyan, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(6.dp))
                     OutlinedTextField(
                         value = idea,
@@ -175,6 +188,7 @@ fun DeepAgentScreen(state: UiState, viewModel: MainViewModel, onOpenProject: (Lo
             }
         }
 
+        Text("PROJEKTGEDÄCHTNIS", color = NeonCyan, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.padding(vertical = 8.dp))
         LazyColumn(state = rememberLazyListState(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(state.deepProjects) { prj ->
                 GlassCard(accent = ElectricBlue, modifier = Modifier.fillMaxWidth()) {
@@ -303,7 +317,7 @@ fun DeepChatScreen(state: UiState, viewModel: MainViewModel, onBack: () -> Unit,
             IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, "Zurück zu Projekten", tint = TextMain) }
             Column(Modifier.weight(1f)) {
                 Text(project.title, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = TextMain, maxLines = 1)
-                Text("DeepAgent · ${project.status}", style = MaterialTheme.typography.bodySmall, color = TextMuted)
+                Text("Quantum Studio · ${project.status}", style = MaterialTheme.typography.bodySmall, color = TextMuted)
             }
             if (state.busy) CircularProgressIndicator(Modifier.size(20.dp), color = NeonCyan)
         }
