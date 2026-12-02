@@ -185,7 +185,10 @@ export async function probeRoute(route, { fetchImpl = fetch, timeoutMs = 15_000 
   if (route.key_env) {
     const row = db.prepare('SELECT value FROM secrets WHERE name = ?').get(route.key_env);
     const value = row?.value || process.env[route.key_env] || '';
-    if (!value) return { id: route.id, name: route.name, state: 'NOKEY', ms: 0, status: 0 };
+    if (!value) {
+      db.prepare("UPDATE routes SET status = 'NOKEY', last_used = ? WHERE id = ?").run(now(), route.id);
+      return { id: route.id, name: route.name, state: 'NOKEY', ms: 0, status: 0 };
+    }
     headers.Authorization = `Bearer ${value}`;
   }
   const started = Date.now();
@@ -194,12 +197,13 @@ export async function probeRoute(route, { fetchImpl = fetch, timeoutMs = 15_000 
   let status = 0;
   let responseValid = false;
   try {
-    const res = await fetchImpl(`${String(route.base_url).replace(/\/$/, '')}/chat/completions`, {
+    const endpoint = String(route.base_url).replace(/\/$/, '') + '/chat/completions';
+    const res = await fetchImpl(endpoint, {
       method: 'POST',
       redirect: 'error',
       headers,
       signal: ctrl.signal,
-      body: JSON.stringify({ model: route.model, messages: [{ role: 'user', content: 'ping' }], max_tokens: 1 })
+      body: JSON.stringify({ model: route.model, messages: [{ role: 'user', content: 'Reply with the single word: pong' }], max_tokens: 8 })
     });
     status = res.status;
     if (res.ok) {
@@ -213,7 +217,8 @@ export async function probeRoute(route, { fetchImpl = fetch, timeoutMs = 15_000 
       } catch { responseValid = false; }
     }
   } catch {
-    status = 0;
+    // Keep a received HTTP status: malformed/empty JSON is not a network outage.
+    if (!status) status = 0;
   } finally {
     clearTimeout(timer);
   }

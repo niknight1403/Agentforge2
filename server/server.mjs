@@ -44,7 +44,7 @@ import {deliveryEvidence} from './delivery-evidence.mjs';
 import { productGateForProjectDir } from './deep-product-gate.mjs';
 import { classifyDeepDevelopmentIntent } from './deep-intent.mjs';
 import { scanHandoverArtifacts } from './handover-artifacts.mjs';
-import { createDeepProject, listDeepProjects, deepProjectDetail, deepProjectDevelopmentStatus, deepChat, addDeepFile, deepFileById, deepPreviewFile, deleteDeepProject, deepProjectDir, linkDeepProjectVilla, isDeepProjectDeveloping, isInitialPlanPending, prepareDeepProjectHandover, runDeepProjectDevelopmentOnce } from './deepagent.mjs';
+import { createDeepProject, listDeepProjects, deepProjectDetail, deepProjectDevelopmentStatus, deepChat, addDeepFile, deepFileById, deepPreviewFile, deleteDeepProject, deepProjectDir, linkDeepProjectVilla, isDeepProjectDeveloping, isInitialPlanPending, prepareDeepProjectHandover, runDeepProjectDevelopmentOnce, transitionDeepMission, getDeepMission, latestDeepMission } from './deepagent.mjs';
 import { projectReadiness } from './deep-completion.mjs';
 import { keyforgeTick, keyforgeStatus } from './keyforge.mjs';
 import { routeforgeTick, routeforgeStatus } from './routeforge.mjs';
@@ -799,6 +799,11 @@ async function api(req, res, url) {
     } catch(e) { return json(res,503,{error:String(e?.message||e).slice(0,300)}); }
   }
   if (p === '/api/llm/status' && m === 'GET') return json(res,200,routingStatus());
+  if (p === '/api/admin/configured-routes/probe' && m === 'POST') {
+    if (!isAdmin) return json(res, needAuth ? 401 : 403, { error: 'Administrator role required.' });
+    const { probeConfiguredRoutes } = await import('./route-generator-agent.mjs');
+    return json(res, 200, { routes: await probeConfiguredRoutes(), inference: false });
+  }
   if (p === '/api/routes' && m === 'GET') {
     const rows = db.prepare('SELECT * FROM routes ORDER BY priority ASC, id ASC').all();
     return json(res, 200, rows.map((r) => ({ ...r, hasKey: r.provider === 'offline' || !!resolveKey(r.key_env) })));
@@ -1139,11 +1144,12 @@ async function api(req, res, url) {
           endpointConfigured: !!baseUrl,
           configured: !!baseUrl && (!keyEnv || !!resolveKey(keyEnv)),
         })),
+        configuredRouteDiscovery: (await import('./route-generator-agent.mjs')).discoverConfiguredRoutes().map(({name,model,key_env}) => ({name,model,credentialConfigured:!!key_env})),
         summary: routingSummary(),
       },
       api: {
         connectors,
-        endpoints: ['/api/routes', '/api/llm/status', '/api/connectors', '/api/admin/mcp/servers', '/api/admin/mcp/servers/:serverId/tools', '/api/admin/mcp/tools/:toolId/policy'],
+        endpoints: ['/api/routes', '/api/llm/status', '/api/admin/configured-routes/probe', '/api/connectors', '/api/admin/mcp/servers', '/api/admin/mcp/servers/:serverId/tools', '/api/admin/mcp/tools/:toolId/policy'],
       },
       tools,
       mcpTools: tools.filter(tool => tool.name.startsWith('mcp:')),
@@ -1542,6 +1548,10 @@ async function api(req, res, url) {
   if (p === '/api/deep/projects' && m === 'GET') {
     return json(res, 200, isAdmin || (!user && openMode) ? listDeepProjects() : listDeepProjects({ ownerUserId: user.id }));
   }
+  if (parts[0] === 'api' && parts[1] === 'deep' && parts[2] === 'missions' && parts[3] && m === 'GET') {
+    const mission = getDeepMission(parts[3]);
+    return mission && canAccessDeepProject(mission.project_id) ? json(res, 200, mission) : json(res, 404, { error: 'Mission nicht gefunden' });
+  }
   if (parts[0] === 'api' && parts[1] === 'deep' && parts[2] === 'projects' && parts[3] && parts.length === 4 && m === 'DELETE') {
     const projectId = Number(parts[3]);
     if (!canAccessDeepProject(projectId)) return json(res, 404, { error: 'Projekt nicht gefunden' });
@@ -1582,7 +1592,7 @@ async function api(req, res, url) {
       });
     }
     deepAutoStartResults.delete(projectId);
-    return runDeepProjectDevelopmentOnce(projectId, async () => {
+    return runDeepProjectDevelopmentOnce(projectId, async ({ missionId }) => {
       try {
         const currentDetail = deepProjectDetail(projectId);
         if (!currentDetail) return json(res, 404, { error: 'Projekt nicht gefunden' });
@@ -1594,9 +1604,11 @@ async function api(req, res, url) {
           // Beleg, antwortet der Endpunkt mit den konkreten Blockern.
           const gate = productGateForProjectDir(deepProjectDir(projectId));
           if (!bootstrap && !gate.ready) {
+            transitionDeepMission(missionId, 'BLOCKED', { errorCode: 'PRODUCT_GATE_BLOCKED' });
             return json(res, 409, {
               ok: false,
               projectId,
+              missionId,
               villaId: 0,
               gateBlocked: true,
               checks: gate.checks,
@@ -1611,9 +1623,11 @@ async function api(req, res, url) {
           // entsteht keine Villa - der Endpunkt nennt die fehlenden Artefakte.
           const handover = scanHandoverArtifacts(deepProjectDir(projectId));
           if (!bootstrap && !handover.ready) {
+            transitionDeepMission(missionId, 'BLOCKED', { errorCode: 'HANDOVER_ARTIFACTS_MISSING' });
             return json(res, 409, {
               ok: false,
               projectId,
+              missionId,
               villaId: 0,
               gateBlocked: true,
               artifactBlocked: true,
@@ -1628,8 +1642,10 @@ async function api(req, res, url) {
           // provider must never mask a deterministic 409 gate response.
           const prepared = await prepareDeepProjectHandover(projectId);
           if (!prepared.ok) {
+            transitionDeepMission(missionId, 'FAILED', { errorCode: 'LLM_UNAVAILABLE' });
             return json(res, 503, {
               ok: false,
+              missionId,
               projectId,
               villaId: 0,
               code: 'LLM_UNAVAILABLE',
@@ -1643,12 +1659,16 @@ async function api(req, res, url) {
           ? { active: [villaId], queue: [] }
           : scheduleVilla(villaId, { concurrency: 2, maxRounds: 12 });
         const blocked = Number(scheduled.blockedVillaId || 0) === villaId;
+        const started = !blocked && (scheduled.active || []).includes(villaId);
+        const queued = !blocked && (scheduled.queue || []).includes(villaId);
+        transitionDeepMission(missionId, blocked ? 'BLOCKED' : queued ? 'QUEUED' : 'RUNNING', { villaId, errorCode: blocked ? (scheduled.reason || 'VILLA_START_BLOCKED') : null });
         return json(res, 202, {
           ok: !blocked,
           projectId,
+          missionId,
           villaId,
-          started: !blocked && (scheduled.active || []).includes(villaId),
-          queued: !blocked && (scheduled.queue || []).includes(villaId),
+          started,
+          queued,
           blocked,
           reason: blocked ? scheduled.reason : undefined,
           message: blocked
@@ -1657,16 +1677,17 @@ async function api(req, res, url) {
             : 'Projekt an die autonome VillaForge-Entwicklungs- und Build-Kette übergeben.'
         });
       } catch (e) {
-        return json(res, 503, { error: String(e.message || e).slice(0, 400), code: e.code || 'DEVELOPMENT_START_FAILED' });
+        try { transitionDeepMission(missionId, 'FAILED', { errorCode: e.code || 'DEVELOPMENT_START_FAILED' }); } catch { /* mission may already be terminal */ }
+        return json(res, 503, { missionId, error: String(e.message || e).slice(0, 400), code: e.code || 'DEVELOPMENT_START_FAILED' });
       }
     });
   }
   // The project creation/chat actions explicitly authorized here can start a Villa
   // without the separate "Autonom umsetzen" button. Existing projects are reused.
-  const autoStartDeepProject = async (projectId) => runDeepProjectDevelopmentOnce(projectId,async()=>{
+  const autoStartDeepProject = async (projectId) => runDeepProjectDevelopmentOnce(projectId,async({missionId})=>{
     try {
       let detail=deepProjectDetail(projectId);
-      if(!detail)return {ok:false,code:'PROJECT_NOT_FOUND'};
+      if(!detail)return {ok:false,code:'PROJECT_NOT_FOUND',missionId};
       let villaId=Number(detail.project.villa_id||0);
       if(!villaId||!db.prepare('SELECT id FROM villas WHERE id=?').get(villaId)){
         const handover=await prepareDeepProjectHandover(projectId);
@@ -1681,8 +1702,8 @@ async function api(req, res, url) {
       }
       const scheduled=isRunning(villaId)?{active:[villaId],queue:[]}:scheduleVilla(villaId,{concurrency:2,maxRounds:12});
       const blocked=Number(scheduled.blockedVillaId||0)===villaId;
-      return {ok:!blocked,villaId,started:!blocked&&(scheduled.active||[]).includes(villaId),queued:!blocked&&(scheduled.queue||[]).includes(villaId),blocked,reason:scheduled.reason||null};
-    }catch(error){return {ok:false,code:error.code||'AUTO_START_FAILED',error:String(error.message||error).slice(0,250)};}
+      return {ok:!blocked,missionId,villaId,started:!blocked&&(scheduled.active||[]).includes(villaId),queued:!blocked&&(scheduled.queue||[]).includes(villaId),blocked,reason:scheduled.reason||null};
+    }catch(error){return {ok:false,missionId,code:error.code||'AUTO_START_FAILED',error:String(error.message||error).slice(0,250)};}
   });
   const scheduleAutoStartDeepProject = (projectId) => {
     const id = Number(projectId);

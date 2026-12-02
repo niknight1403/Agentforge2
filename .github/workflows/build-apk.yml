@@ -23,14 +23,14 @@ jobs:
     outputs:
       release_tag: ${{ steps.verify-tag.outputs.release_tag }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: main
           fetch-depth: 0
 
       - name: Untrusted Tag-Metadaten aus Tag-Intake-Lauf holen
         if: github.event_name == 'workflow_run' && github.event.workflow_run.name == 'VillaForge Tag Intake'
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: villaforge-release-tag
           github-token: ${{ github.token }}
@@ -90,7 +90,7 @@ jobs:
       VF_BUILD_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ env.VF_BUILD_SHA }}
           persist-credentials: false
@@ -100,13 +100,13 @@ jobs:
         run: echo "build_sha=$VF_BUILD_SHA" >> "$GITHUB_OUTPUT"
 
       - name: JDK 17 einrichten
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "17"
 
       - name: Gradle 8.7 einrichten
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: "9.8.2"
 
@@ -202,14 +202,14 @@ jobs:
         run: cp app/build/outputs/apk/release/app-release.apk VillaForge.apk
 
       - name: APK als Artefakt hochladen
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: villaforge-apk
           path: VillaForge.apk
           if-no-files-found: error
 
       - name: Node 24 einrichten
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "24"
 
@@ -239,7 +239,7 @@ jobs:
             VillaForge-Web.zip
 
       - name: Web-Paket als Artefakt hochladen
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: villaforge-web
           path: VillaForge-Web.zip
@@ -279,19 +279,19 @@ jobs:
       contents: write
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.apk.outputs.build_sha }}
           persist-credentials: false
 
       - name: APK-Artefakt herunterladen
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: villaforge-apk
           path: release-assets/apk
 
       - name: Web-Artefakt herunterladen
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: villaforge-web
           path: release-assets/web

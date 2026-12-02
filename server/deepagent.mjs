@@ -17,6 +17,7 @@
  * Strategie, Rolle ARCHITECT) und vollem Projekt-Kontext.
  */
 import { db, now } from './db.mjs';
+import { randomUUID } from 'node:crypto';
 import { deepMissionBrief } from './deep-mission.mjs';
 import { villaLessonsContext } from './villa-knowledge.mjs';
 import { chat as realChat } from './llm.mjs';
@@ -59,6 +60,16 @@ db.exec(`
     owner_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
     created_at INTEGER NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS deep_missions (
+    id TEXT PRIMARY KEY,
+    project_id INTEGER NOT NULL,
+    status TEXT NOT NULL,
+    villa_id INTEGER,
+    error_code TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_deep_missions_project ON deep_missions(project_id, created_at DESC);
 `);
 
 // Additive ownership migration. Existing rows remain unassigned (NULL) and are
@@ -84,6 +95,14 @@ const deepDevelopmentJobs = new Map();
 const initialPlanJobs = new Map();
 const initialPlanResults = new Map();
 const initialPlanPending = new Set();
+const MISSION_TRANSITIONS = Object.freeze({
+  CREATED: ['RUNNING', 'FAILED'],
+  RUNNING: ['QUEUED', 'BLOCKED', 'FAILED', 'COMPLETED'],
+  QUEUED: ['RUNNING', 'BLOCKED', 'FAILED', 'COMPLETED'],
+  BLOCKED: ['RUNNING'],
+  FAILED: ['RUNNING'],
+  COMPLETED: []
+});
 
 export function isDeepProjectDeveloping(projectId) {
   return deepDevelopmentJobs.has(Number(projectId));
@@ -128,12 +147,62 @@ export async function prepareDeepProjectHandover(projectId) {
   return { ok: true, project: detail.project, idea };
 }
 
-/** Parallele Taps/HTTP-Retries erzeugen höchstens eine Villa pro Deep-Projekt. */
+export function createDeepMission(projectId) {
+  const id = Number(projectId);
+  if (!Number.isSafeInteger(id) || id <= 0) throw new Error('Projekt-ID ungueltig');
+  const missionId = randomUUID();
+  const ts = now();
+  db.prepare('INSERT INTO deep_missions(id,project_id,status,created_at,updated_at) VALUES (?,?,?,?,?)')
+    .run(missionId, id, 'CREATED', ts, ts);
+  return getDeepMission(missionId);
+}
+
+export function transitionDeepMission(missionId, status, details = {}) {
+  const current = db.prepare('SELECT * FROM deep_missions WHERE id=?').get(String(missionId || ''));
+  if (!current) throw new Error('MISSION_NOT_FOUND');
+  if (current.status !== status && !MISSION_TRANSITIONS[current.status]?.includes(status)) {
+    throw new Error(`MISSION_TRANSITION_INVALID:${current.status}->${status}`);
+  }
+  db.prepare('UPDATE deep_missions SET status=?,villa_id=COALESCE(?,villa_id),error_code=?,updated_at=? WHERE id=?')
+    .run(status, Number(details.villaId) || null, details.errorCode ? String(details.errorCode).slice(0,80) : null, now(), current.id);
+  return getDeepMission(current.id);
+}
+
+export function getDeepMission(missionId) {
+  return db.prepare('SELECT * FROM deep_missions WHERE id=?').get(String(missionId || '')) || null;
+}
+
+export function latestDeepMission(projectId) {
+  return db.prepare('SELECT * FROM deep_missions WHERE project_id=? ORDER BY created_at DESC LIMIT 1').get(Number(projectId)) || null;
+}
+
+/** Parallele Taps/HTTP-Retries teilen denselben persistenten Missionsdatensatz. */
 export function runDeepProjectDevelopmentOnce(projectId, start) {
   const id = Number(projectId);
   const existing = deepDevelopmentJobs.get(id);
   if (existing) return existing;
-  const job = Promise.resolve().then(start).finally(() => deepDevelopmentJobs.delete(id));
+  const mission = createDeepMission(id);
+  const job = Promise.resolve().then(async () => {
+    transitionDeepMission(mission.id, 'RUNNING');
+    try {
+      const result = await start({ missionId: mission.id });
+      const current = getDeepMission(mission.id);
+      if (current?.status === 'RUNNING') {
+        if (result?.blocked) transitionDeepMission(mission.id, 'BLOCKED', { villaId: result.villaId });
+        else if (result?.ok === false) transitionDeepMission(mission.id, 'FAILED', { villaId: result.villaId, errorCode: result.code || 'DEVELOPMENT_START_FAILED' });
+        else if (result?.queued) transitionDeepMission(mission.id, 'QUEUED', { villaId: result.villaId });
+        else if (result?.villaId) transitionDeepMission(mission.id, 'RUNNING', { villaId: result.villaId });
+        else transitionDeepMission(mission.id, 'COMPLETED');
+      }
+      return result;
+    } catch (error) {
+      const current = getDeepMission(mission.id);
+      if (current && ['RUNNING','QUEUED'].includes(current.status)) {
+        transitionDeepMission(mission.id, 'FAILED', { errorCode: error?.code || 'DEVELOPMENT_START_FAILED' });
+      }
+      throw error;
+    }
+  }).finally(() => deepDevelopmentJobs.delete(id));
   deepDevelopmentJobs.set(id, job);
   return job;
 }
@@ -235,6 +304,8 @@ export async function deepChat(projectId, userMessage, attachments = [], { chatF
   const history = db.prepare('SELECT role, content FROM deep_messages WHERE project_id = ? ORDER BY id DESC LIMIT 12').all(project.id).reverse();
 
   const routePolicy = deepAgentRoutePolicy(project.idea, userMessage);
+  const configuredRouteNames = (await import('./route-generator-agent.mjs')).discoverConfiguredRoutes().map(({name})=>name);
+  const routeContext = '\n\nKonfigurierte Modellserver (nur Konfiguration, keine Live- oder Kostenfreigabe): ' + (configuredRouteNames.join(', ') || 'keine') + '. Keine automatische Aktivierung behaupten.';
   const attLines = describeAttachments(attachments, project.id);
   const userContent = [
     ...(attLines.length ? ['ANHAENGE AN DIESER NACHRICHT:', ...attLines] : []),
@@ -251,7 +322,7 @@ export async function deepChat(projectId, userMessage, attachments = [], { chatF
     try {
       const res = await chatFn(
         [
-          { role: 'system', content: SYSTEM_PROMPT + '\n\n' + buildContext(project, files) },
+          { role: 'system', content: SYSTEM_PROMPT + '\n\n' + buildContext(project, files) + routeContext },
           ...history.map((h) => ({ role: h.role, content: h.content })),
           { role: 'user', content: userContent }
         ],
@@ -412,6 +483,7 @@ export function deleteDeepProject(projectId) {
     db.prepare('DELETE FROM deep_messages WHERE project_id=?').run(id);
     db.prepare('DELETE FROM deep_files WHERE project_id=?').run(id);
     db.prepare('DELETE FROM deep_project_villas WHERE project_id=?').run(id);
+    db.prepare('DELETE FROM deep_missions WHERE project_id=?').run(id);
     db.prepare('DELETE FROM deep_projects WHERE id=?').run(id);
     db.exec('COMMIT');
   } catch (error) {

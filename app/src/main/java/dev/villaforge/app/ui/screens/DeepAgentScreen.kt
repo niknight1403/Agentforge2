@@ -86,6 +86,8 @@ import androidx.compose.ui.unit.sp
 import dev.villaforge.app.ui.MainViewModel
 import dev.villaforge.app.ui.UiState
 import dev.villaforge.app.ui.components.GlassCard
+import dev.villaforge.app.ui.components.QuantumCoreOrb
+import dev.villaforge.app.ui.components.NeonRing
 import dev.villaforge.app.ui.components.NeonChip
 import dev.villaforge.app.ui.theme.ElectricBlue
 import dev.villaforge.app.ui.theme.NeonCyan
@@ -742,7 +744,16 @@ private fun DeepWorkflowPanel(
         Text("Autonome Entwicklung", color = TextMain, fontWeight = FontWeight.ExtraBold, fontSize = 24.sp)
         GlassCard(accent = NeonCyan, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                Text("PROJEKT-WORKSPACE", color = TextMuted, style = MaterialTheme.typography.labelSmall)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    QuantumCoreOrb(active = runningTasks.isNotEmpty())
+                    Column(Modifier.weight(1f)) {
+                        Text("QUANTUM INFINITY", color = NeonCyan, fontWeight = FontWeight.Bold)
+                        Text("PROJEKT-WORKSPACE", color = TextMuted, style = MaterialTheme.typography.labelSmall)
+                        NeonChip(if (runningTasks.isNotEmpty()) "AUFGABEN AKTIV" else "KEINE AKTIVEN AUFGABEN",
+                            if (runningTasks.isNotEmpty()) NeonCyan else TextMuted)
+                    }
+                }
                 Text(title, color = TextMain, fontWeight = FontWeight.Bold, fontSize = 20.sp)
                 Text("Status: $projectStatus" + if (villaId > 0) " · Villa #$villaId" else "", color = TextMuted)
             }
@@ -759,6 +770,17 @@ private fun DeepWorkflowPanel(
                 "Villa verknüpft" to completion.optBoolean("villaLinked"),
                 "Live-Vorschau verfügbar" to completion.optBoolean("liveViewAvailable")
             )
+            GlassCard(accent = NeonPink, modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    NeonRing(stages.count { it.second }.toFloat() / stages.size, label = "%", accent = NeonCyan, size = 72.dp)
+                    Column(Modifier.weight(1f)) {
+                        Text("QUANTUM CORE", color = NeonCyan, fontWeight = FontWeight.Bold)
+                        Text("${stages.count { it.second }} / ${stages.size} Prüfpunkte erfüllt", color = TextMain)
+                        Text("Abnahmestatus · kein geschätzter Build-Fortschritt", color = TextMuted, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
             stages.forEachIndexed { index, (name, ready) ->
                 GlassCard(accent = if (ready) NeonCyan else ElectricBlue, modifier = Modifier.fillMaxWidth()) {
                     Row(Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -790,7 +812,12 @@ private fun DeepWorkflowPanel(
             }
             GlassCard(accent = Color(0xFFFF7869), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("AKTUELLE AUFGABEN", color = TextMain, fontWeight = FontWeight.Bold)
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("AKTUELLE AUFGABEN", color = TextMain, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        NeonChip(if (runningTasks.isEmpty()) "INAKTIV" else "${runningTasks.size} AKTIV",
+                            if (runningTasks.isEmpty()) TextMuted else NeonCyan)
+                    }
                     if (runningTasks.isEmpty()) Text("Keine laufende Aufgabe gemeldet.", color = TextMuted)
                     else runningTasks.forEach { Text("• $it", color = TextMain) }
                 }
