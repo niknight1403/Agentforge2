@@ -795,11 +795,25 @@ private fun DeepWorkflowPanel(
                     }
                 }
             }
-            stages.forEachIndexed { index, (name, ready) ->
-                GlassCard(accent = if (ready) NeonCyan else ElectricBlue, modifier = Modifier.fillMaxWidth()) {
-                    Row(Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("${index + 1}. $name", color = TextMain, modifier = Modifier.weight(1f))
-                        Text(if (ready) "Erfüllt" else "Offen", color = if (ready) NeonCyan else TextMuted)
+            GlassCard(accent = ElectricBlue, modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth().padding(8.dp)) {
+                    Text("ABNAHME-NETZWERK", color = NeonCyan, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                    Spacer(Modifier.height(12.dp))
+                    stages.forEachIndexed { index, (name, ready) ->
+                        val accent = if (ready) NeonCyan else TextMuted
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(36.dp).clip(RoundedCornerShape(18.dp))
+                                .background(accent.copy(alpha = 0.12f))
+                                .border(1.dp, accent, RoundedCornerShape(18.dp)), contentAlignment = Alignment.Center) {
+                                Text("${index + 1}", color = accent, fontWeight = FontWeight.Bold)
+                            }
+                            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                                Text(name, color = TextMain, fontWeight = FontWeight.SemiBold)
+                                Text(if (ready) "Erfüllt" else "Offen", color = accent, style = MaterialTheme.typography.labelSmall)
+                            }
+                            NeonChip(if (ready) "OK" else "OFFEN", accent)
+                        }
+                        if (index < stages.lastIndex) Box(Modifier.padding(start = 17.dp).width(2.dp).height(18.dp).background(accent.copy(alpha = 0.45f)))
                     }
                 }
             }
