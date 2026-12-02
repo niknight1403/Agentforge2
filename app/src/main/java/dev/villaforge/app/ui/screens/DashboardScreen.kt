@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.villaforge.app.ui.MainViewModel
 import dev.villaforge.app.ui.UiState
+import dev.villaforge.app.ui.components.QuantumCoreOrb
 import dev.villaforge.app.ui.components.GlassCard
 import dev.villaforge.app.ui.components.MetricChip
 import dev.villaforge.app.ui.components.NeonChip
@@ -124,7 +125,7 @@ fun DashboardScreen(
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text("VillaForge", fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, color = TextMain)
-                Text("AURORA STUDIO", style = MaterialTheme.typography.labelSmall, color = TextMuted, letterSpacing = 2.sp)
+                Text("QUANTUM INFINITY", style = MaterialTheme.typography.labelSmall, color = TextMuted, letterSpacing = 2.sp)
                 Spacer(Modifier.height(4.dp))
                 Text("PROJEKTSTUDIO · DEEP AGENT", style = MaterialTheme.typography.labelSmall, color = TextMuted)
             }
@@ -141,29 +142,24 @@ fun DashboardScreen(
             }
         }
 
-        /* ---- Profil: Avatar mit Neon-Ring, Begruessung, Status ---- */
-        GlassCard(accent = NeonCyan) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier.size(62.dp).clip(CircleShape).border(2.dp, GoldGradient, CircleShape).padding(3.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Box(
-                        Modifier.size(56.dp).clip(CircleShape).background(Color(0xFF172342)),
-                        contentAlignment = Alignment.Center
-                    ) { Icon(Icons.Filled.Person, null, tint = NeonCyan, modifier = Modifier.size(30.dp)) }
+        GlassCard(accent = NeonCyan, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("QUANTUM CORE", color = NeonCyan, letterSpacing = 3.sp, fontWeight = FontWeight.Bold)
+                QuantumCoreOrb(active = state.live && running > 0, modifier = Modifier.size(156.dp))
+                Text("Autonomous Command Center", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = TextMain)
+                NeonChip(if (state.live) "EVENTSTREAM LIVE" else "EVENTSTREAM GETRENNT", if (state.live) Success else Warn)
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MetricChip("$running", "Aktive Villen", NeonCyan, Modifier.weight(1f))
+                    MetricChip("$open", "Offene Tasks", NeonPink, Modifier.weight(1f))
                 }
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("Willkommen zurück,", style = MaterialTheme.typography.bodySmall, color = TextMuted)
-                    Text(profileName, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = TextMain)
-                    Spacer(Modifier.height(5.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        NeonChip("Administrator", NeonCyan)
-                        NeonChip(if (state.online) "Online" else "Offline", if (state.online) Success else Danger)
-                    }
+                androidx.compose.material3.Button(onClick = onDeepAgent, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
+                    Text("DeepAgent Studio öffnen")
                 }
-                TextButton(onClick = onSettings) { Text("Profil ›") }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    TextButton(onClick = onSuperagent) { Text("Master-Agent") }
+                    TextButton(onClick = onSettings) { Text("Profil & System") }
+                }
             }
         }
 
