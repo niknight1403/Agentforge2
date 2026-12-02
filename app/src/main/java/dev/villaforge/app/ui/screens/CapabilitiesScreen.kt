@@ -15,6 +15,10 @@ import androidx.compose.ui.unit.dp
 import dev.villaforge.app.ui.MainViewModel
 import dev.villaforge.app.ui.UiState
 import dev.villaforge.app.ui.components.SectionCard
+import dev.villaforge.app.ui.components.GlassCard
+import dev.villaforge.app.ui.components.QuantumCoreOrb
+import dev.villaforge.app.ui.components.MetricChip
+import dev.villaforge.app.ui.components.NeonChip
 import dev.villaforge.app.ui.theme.*
 import org.json.JSONArray
 import org.json.JSONObject
@@ -57,7 +61,28 @@ fun CapabilitiesScreen(state: UiState, viewModel: MainViewModel, onOpenMaster: (
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Text("Deine KI-Werkstatt", style = MaterialTheme.typography.headlineSmall, color = TextMain)
+            GlassCard(accent = NeonCyan, modifier = Modifier.fillMaxWidth()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    QuantumCoreOrb(active = state.masterBusy, modifier = Modifier.size(88.dp))
+                    Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                        Text("QUANTUM TOOL FORGE", color = NeonCyan, fontWeight = FontWeight.Bold)
+                        Text("Werkzeugzentrale", style = MaterialTheme.typography.headlineSmall, color = TextMain)
+                        NeonChip(if (status == null) "STATUS OFFEN" else if (state.online) "HUB VERBUNDEN" else "OFFLINE", if (status != null && state.online) Success else Warn)
+                    }
+                }
+                if (status != null) {
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        MetricChip("${features.size + toolPacks.size}", "Packs", NeonCyan, Modifier.weight(1f))
+                        MetricChip("${tools.count { it.isEnabled() }}", "Freigaben", NeonPink, Modifier.weight(1f))
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        MetricChip("${skills.size}", "Skills", ElectricBlue, Modifier.weight(1f))
+                        MetricChip("${connectors.size}", "Connectoren", NeonCyan, Modifier.weight(1f))
+                    }
+                }
+            }
             Text("Sieh, was der Hub wirklich kann. Änderungen wirken direkt auf die Agenten.",
                 style = MaterialTheme.typography.bodyMedium, color = TextMuted)
             Spacer(Modifier.height(10.dp))
