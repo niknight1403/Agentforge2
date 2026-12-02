@@ -330,7 +330,7 @@ fun DeepChatScreen(state: UiState, viewModel: MainViewModel, onBack: () -> Unit,
             listOf("Workflow", "Chat", "Vorschau").forEachIndexed { index, label ->
                 val selected = if (index == 0) showWorkflow else !showWorkflow && showPreview == (index == 2)
                 TextButton(
-                    onClick = { showWorkflow = index == 0; showPreview = index == 2; if (index == 1) showWorkspaceDetails = false },
+                    onClick = { showWorkflow = index == 0; showPreview = index == 2; showWorkspaceDetails = false },
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                         .semantics { this.selected = selected }
                         .clip(RoundedCornerShape(12.dp))
@@ -391,7 +391,7 @@ fun DeepChatScreen(state: UiState, viewModel: MainViewModel, onBack: () -> Unit,
         if (showPreview || (!keyboardOpen && !composerFocused && !compactChat)) {
         Column(
             modifier = Modifier.fillMaxWidth()
-                .then(if (showPreview || showWorkspaceDetails) Modifier.weight(1f).verticalScroll(rememberScrollState()) else Modifier)
+                .then(if (showPreview || showWorkspaceDetails) Modifier.weight(1f).then(if (!showPreview || showWorkspaceDetails) Modifier.verticalScroll(rememberScrollState()) else Modifier) else Modifier)
                 .clip(RoundedCornerShape(16.dp))
                 .background(Surface1).border(1.dp, Border, RoundedCornerShape(16.dp)).padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -403,7 +403,7 @@ fun DeepChatScreen(state: UiState, viewModel: MainViewModel, onBack: () -> Unit,
             )
             if (completion?.optBoolean("liveViewAvailable") == true && entry.isNotBlank() && !keyboardOpen && !composerFocused) {
                     AndroidView(
-                        modifier = Modifier.fillMaxWidth().height(if (showPreview) 360.dp else 170.dp)
+                        modifier = Modifier.fillMaxWidth().then(if (showPreview && !showWorkspaceDetails) Modifier.weight(1f) else Modifier.height(if (showPreview) 240.dp else 170.dp))
                             .clip(RoundedCornerShape(12.dp)),
                         factory = { ctx ->
                             WebView(ctx).apply {
