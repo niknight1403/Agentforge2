@@ -52,6 +52,9 @@ import dev.villaforge.app.ui.UiState
 import dev.villaforge.app.ui.components.AnimatedStatTile
 import dev.villaforge.app.ui.components.RingProgress
 import dev.villaforge.app.ui.components.StackedBar
+import dev.villaforge.app.ui.components.QuantumCoreOrb
+import dev.villaforge.app.ui.components.GlassCard
+import dev.villaforge.app.ui.components.NeonChip
 import dev.villaforge.app.ui.components.SectionCard
 import dev.villaforge.app.ui.components.StatusBadge
 import dev.villaforge.app.ui.theme.Aqua
@@ -277,6 +280,20 @@ fun DetailScreen(state: UiState, viewModel: MainViewModel, onChat: () -> Unit, o
         }
 
         val villaEvents = state.events.filter { it.villaId == detail.villa.id }
+        GlassCard(modifier = Modifier.fillMaxWidth(), accent = Aqua) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                QuantumCoreOrb(active = detail.villa.executing && detail.villa.runningTasks.isNotEmpty())
+                Column(Modifier.weight(1f)) {
+                    Text("VILLA LIVE-WORKFLOW", fontWeight = FontWeight.Bold)
+                    NeonChip(if (state.live) "EVENTSTREAM VERBUNDEN" else "EVENTSTREAM GETRENNT", if (state.live) Aqua else TextMuted)
+                    Text("${detail.tasks.count { it.status == "DONE" }} / ${detail.tasks.size} Aufgaben erledigt", color = TextMuted)
+                }
+            }
+            if (detail.villa.runningTasks.isEmpty()) Text("Keine laufenden Aufgaben gemeldet.", color = TextMuted)
+            else detail.villa.runningTasks.forEach { task -> Text("• $task") }
+            Text("${villaEvents.size} empfangene Ereignisse", color = TextMuted)
+        }
+
         if (villaEvents.isNotEmpty()) {
             Section("Live-Ereignisse" + if (state.live) " · verbunden" else "") {
                 villaEvents.take(20).forEach { event -> EventRow(event) }
