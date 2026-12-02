@@ -1642,8 +1642,10 @@ async function api(req, res, url) {
           // provider must never mask a deterministic 409 gate response.
           const prepared = await prepareDeepProjectHandover(projectId);
           if (!prepared.ok) {
+            transitionDeepMission(missionId, 'FAILED', { errorCode: 'LLM_UNAVAILABLE' });
             return json(res, 503, {
               ok: false,
+              missionId,
               projectId,
               villaId: 0,
               code: 'LLM_UNAVAILABLE',
