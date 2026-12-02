@@ -20,6 +20,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -215,9 +221,18 @@ fun GoldChip(text: String, modifier: Modifier = Modifier) {
 @Composable
 fun QuantumCoreOrb(active: Boolean, modifier: Modifier = Modifier) {
     val accent = if (active) NeonCyan else TextMuted
+    val pulse = if (active) {
+        val transition = rememberInfiniteTransition(label = "quantum-active")
+        val value by transition.animateFloat(
+            initialValue = 0.18f, targetValue = 0.42f,
+            animationSpec = infiniteRepeatable(tween(1600), RepeatMode.Reverse),
+            label = "quantum-halo"
+        )
+        value
+    } else 0.12f
     Canvas(modifier.size(88.dp)) {
         val r = size.minDimension * 0.25f
-        drawCircle(Brush.radialGradient(listOf(accent.copy(alpha = 0.28f), Color.Transparent), center, r * 1.8f), radius = r * 1.8f)
+        drawCircle(Brush.radialGradient(listOf(accent.copy(alpha = pulse), Color.Transparent), center, r * 1.8f), radius = r * 1.8f)
         for (angle in listOf(-28f, 28f)) {
             rotate(angle) {
                 drawOval(accent.copy(alpha = 0.55f), topLeft = Offset(center.x-r*1.65f,center.y-r*0.55f),
