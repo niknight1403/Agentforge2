@@ -66,7 +66,7 @@ jobs:
               console.log('BUILD_MANIFEST',JSON.stringify({id:v.id,name:pkg.name,scripts:Object.fromEntries(Object.entries(pkg.scripts||{}).map(([k,c])=>[k,/password|token|secret|_key|https?:/i.test(String(c))?'REDACTED':c])),dependencies:Object.keys(pkg.dependencies||{})}));
             }catch{}}
 
-            console.log('VILLA_PRODUCT',JSON.stringify({id:v.id,status:v.status,sourceRoot:p.root,sourceFiles:p.sourceFiles,files:p.files.slice(0,24),sourceError:p.error||null,domain:m.domain,verified:m.verified,unfinishedTasks:m.unfinishedTasks,blockers:m.blockers,deliveryTerms:terms,checks:Object.fromEntries(Object.entries(plan).map(([k,c])=>[k,c?{binary:c.binary,args:c.args.map(a=>/secret|password|token|https?:/i.test(a)?'REDACTED':a)}:null]))}));
+            console.log('VILLA_PRODUCT',JSON.stringify({id:v.id,status:v.status,sourceRoot:p.root,sourceFiles:p.sourceFiles,files:p.files.slice(0,24),sourceError:p.error||null,domain:m.domain,verified:m.verified,unfinishedTasks:m?.unfinishedTasks,blockers:m?.blockers,deliveryTerms:terms,checks:Object.fromEntries(Object.entries(plan).map(([k,c])=>[k,c?{binary:c.binary,args:(Array.isArray(c.args)?c.args:[]).map(a=>/secret|password|token|https?:/i.test(String(a))?'REDACTED':a)}:null]))}));
           }
 
           const health=await fetch('http://127.0.0.1:12000/api/health',{signal:AbortSignal.timeout(5000)}).then(r=>r.json());

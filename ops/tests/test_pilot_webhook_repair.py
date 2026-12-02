@@ -25,6 +25,22 @@ class FakeResponse:
 
 
 class WebhookRecoveryTests(unittest.TestCase):
+    def test_existing_signing_secret_is_kept_and_recovery_is_a_noop(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            env = Path(tmp) / "anfragepilot.env"
+            original = "PORT=3910\nSTRIPE_SECRET_KEY=sk_live_unit_test_only\nSTRIPE_WEBHOOK_SECRET=whsec_existing\n"
+            env.write_text(original)
+            key = Path(tmp) / "setup.key"
+            key.write_text("sk_live_unit_test_only")
+            with patch.object(module, "ENV", env), patch.object(module, "SETUP_KEY_FILE", key), \
+                    patch.object(module.os, "geteuid", return_value=0), \
+                    patch.object(module, "request_stripe", side_effect=AssertionError("no Stripe call")), \
+                    patch.object(module, "restart", side_effect=AssertionError("no restart")):
+                module.main()
+            self.assertEqual(env.read_text(), original)
+            self.assertFalse(key.exists(), "setup key file must always be removed")
+
     def test_secret_install_preserves_existing_environment(self):
         result = module.install_secret("PORT=3910\nSTRIPE_PRICE_PRO=price_123\n",
                                        "whsec_test_only", "we_new")

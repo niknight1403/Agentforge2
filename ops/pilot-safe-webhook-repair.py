@@ -141,7 +141,10 @@ def main():
     original = ENV.read_text()
     previous = entries_from(original)
     if previous.get("STRIPE_WEBHOOK_SECRET", "").startswith("whsec_"):
-        raise RuntimeError("Webhook signing secret already set: refusing replacement")
+        # Idempotent: an installed signing secret is never replaced. Nothing to
+        # recover; the public billing check in the workflow verifies readiness.
+        print("WEBHOOK_ALREADY_CONFIGURED: existing signing secret kept unchanged")
+        return
     runtime_key = previous.get("STRIPE_SECRET_KEY", "")
     if not runtime_key.startswith(("sk_live_", "rk_live_")):
         raise RuntimeError("Runtime Stripe key missing; refusing webhook changes")
