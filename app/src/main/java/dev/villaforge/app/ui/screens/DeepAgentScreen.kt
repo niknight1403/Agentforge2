@@ -360,6 +360,9 @@ fun DeepChatScreen(state: UiState, viewModel: MainViewModel, onBack: () -> Unit,
                     )
                     if (completion?.optBoolean("liveViewAvailable") == true && entry.isNotBlank()) {
                         DeepPreview(previewUrl, previewReloadKey, state.serverUrl, viewModel)
+                        TextButton(onClick = { showWorkflow = false; showPreview = true; showWorkspaceDetails = false }) {
+                            Text("Vorschau maximieren", color = NeonCyan)
+                        }
                     } else Text("Noch keine Live-Vorschau verfügbar.", color = TextMuted)
                 },
                 onOpenVilla = { onOpenVilla(project.villaId) }
@@ -675,7 +678,7 @@ fun DeepChatScreen(state: UiState, viewModel: MainViewModel, onBack: () -> Unit,
 @Composable
 private fun DeepPreview(previewUrl: String, previewReloadKey: String, serverUrl: String, viewModel: MainViewModel) {
                         AndroidView(
-                            modifier = Modifier.fillMaxWidth().height(170.dp).clip(RoundedCornerShape(12.dp)),
+                            modifier = Modifier.fillMaxWidth().height(260.dp).clip(RoundedCornerShape(12.dp)),
                             factory = { ctx ->
                                 WebView(ctx).apply {
                                     settings.javaScriptEnabled = true
