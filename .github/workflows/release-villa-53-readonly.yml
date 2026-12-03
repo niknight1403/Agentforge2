@@ -75,8 +75,21 @@ jobs:
                 lastRecordedResult:resultClass(t.result),retryCount:count(t.retry_count)};
             });
             const allowedTools=['code_write','project_read','project_run','memory_search','memory_write','artifact_write','artifact_patch'];
-            const latestTools=(Array.isArray(detail.audit)?detail.audit:[]).slice(0,12).filter(x=>allowedTools.includes(x.tool))
-              .map(x=>({kind:x.tool,allowed:x.allowed===1,ageMs:age(x.ts)}));
+            function toolOutcome(value){
+              const s=String(value||'');
+              for(const [code,re] of [
+                ['NO_PROJECT_ROOT',/kein Quellprojekt|Quellordner nicht gefunden/i],
+                ['SANDBOX_UNAVAILABLE',/sandbox.*(?:fehlt|nicht verfügbar|not available|required)|docker.*(?:not found|nicht verfügbar)/i],
+                ['POLICY_DENIED',/blockiert:|nicht erlaubt|nicht freigegeben|au(?:ß|ss)erhalb des Projekts/i],
+                ['DEPENDENCY_MISSING',/MODULE_NOT_FOUND|Cannot find module|ENOENT|Missing script|command not found|Prüfbefehl fehlt/i],
+                ['TIMEOUT',/timeout|Zeitlimit|Zeitüberschreitung/i],
+                ['EXIT_ZERO',/^Exit 0:/i],['EXIT_NONZERO',/^Exit (?!0:)\d+:/i],
+                ['WRITE_REPORTED',/im Projekt geschrieben|Code-Datei gespeichert/i]
+              ]) if(re.test(s))return code;
+              return s?'OTHER':null;
+            }
+            const latestTools=(Array.isArray(detail.audit)?detail.audit:[]).slice(0,26).filter(x=>allowedTools.includes(x.tool))
+              .map(x=>({kind:x.tool,allowed:x.allowed===1,ageMs:age(x.ts),outcome:toolOutcome(x.result)}));
             const freeRoutes=(Array.isArray(routing.routes)?routing.routes:[]).filter(r=>r.isFree===true);
             function routeClass(local){
               const rows=freeRoutes.filter(r=>Boolean(r.local)===local);
@@ -98,7 +111,7 @@ jobs:
                 targetFocusIsAnother:Boolean(scheduler.focusVillaId && Number(scheduler.focusVillaId)!==villaId),
                 lastStartCode:code(last?.reason||last?.code),lastStartAt:count(last?.at)
               },
-              verified:product.verified===true,sourceFiles:count(product.readiness?.sourceFiles),
+              verified:product.verified===true,domain:['software','document','research','video','image','audio','pitch','data','business','education','event','invention'].includes(product.domain)?product.domain:null,sourceFiles:count(product.readiness?.sourceFiles),
               unfinished:count(product.unfinishedTasks),checks,
               buildStatus:['none','running','ready','failed','unverified'].includes(delivery.buildStatus)?delivery.buildStatus:null,
               downloadAvailable:delivery.downloadAvailable===true
