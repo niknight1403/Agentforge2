@@ -130,6 +130,26 @@ jobs:
                 circuitOpen:rows.filter(r=>r.circuit?.state==='OPEN').length};
             }
             const downloadIntegrity=await verifyDownload(delivery);
+            function dependencyClass(value) {
+              const x=String(value||'');
+              for(const [label,re] of [
+                ['SANDBOX_CONFIGURATION',/PROJECT_SANDBOX_|Docker image|image.*not found/i],
+                ['NPM_EXECUTABLE_MISSING',/spawn npm ENOENT|npm: (?:not found|command not found)|exec:.*npm.*not found/i],
+                ['NODE_EXECUTABLE_MISSING',/spawn node ENOENT|node: (?:not found|command not found)|exec:.*node.*not found/i],
+                ['NPM_SCRIPT_MISSING',/Missing script|Skriptpfad fehlt/i],
+                ['SOURCE_OR_TEST_FILE_MISSING',/Could not find|No test files|Skript nicht im Projekt/i],
+                ['THIRD_PARTY_RUNNER_MISSING',/(?:vitest|jest|vite|mocha|playwright): (?:not found|command not found)|Cannot find package ['"](?:vitest|jest|vite|mocha|playwright)/i],
+                ['MODULE_RESOLUTION',/ERR_MODULE_NOT_FOUND|MODULE_NOT_FOUND|Cannot find (?:module|package)/i],
+                ['FILESYSTEM_PERMISSION',/EACCES|EPERM|EROFS|permission denied|read.only file system/i],
+                ['GENERIC_ENOENT',/ENOENT|no such file or directory/i],
+                ['GENERIC_DEPENDENCY_GATE',/Testwerkzeug fehlt/i],
+                ['NONZERO_NO_CLASS',/^Exit (?!0:)\d+:/i]
+              ]) if(re.test(x))return label;
+              return x ? 'OTHER' : null;
+            }
+            const knownFailures=(Array.isArray(detail.tasks)?detail.tasks:[]).filter(t=>[181056,181075].includes(t.id)).map(t=>[t.id,dependencyClass(t.result)]);
+            const recentChecks=(Array.isArray(detail.audit)?detail.audit:[]).filter(x=>x.tool==='project_run').slice(0,8).map(x=>[age(x.ts),dependencyClass(x.result)]);
+            console.log('RELEASE_FAILURE_CLASS',JSON.stringify({knownFailures,recentChecks}));
             console.log('RELEASE_VILLA_STATE',JSON.stringify({
               projectId,villaId,http:[detail.http,completion.http,product.http,scheduler.http,delivery.http,health.http].map(x=>x??200),
               villaStatus:code(detail.villa?.status),running:detail.running===true,pointer,latestTools,
