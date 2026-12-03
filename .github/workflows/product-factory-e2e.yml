@@ -2,11 +2,10 @@ name: Product Factory - production prompt-to-product proof
 
 on:
   workflow_dispatch:
-  push:
+  workflow_run:
+    workflows: ['Hub-Deploy']
+    types: [completed]
     branches: [main]
-    paths:
-      - 'scripts/verify-live-prompt-product.mjs'
-      - '.github/workflows/product-factory-e2e.yml'
 
 permissions:
   contents: read
@@ -17,16 +16,49 @@ concurrency:
 
 jobs:
   production-proof:
+    # Never run secrets against PR, fork or failed deployment sources.
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Limit automatic proof to an explicit relevant main change
+        id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          changed="$(git diff --name-only HEAD^ HEAD --             scripts/verify-live-prompt-product.mjs .github/workflows/product-factory-e2e.yml)"
+          latest="$(git ls-remote origin refs/heads/main | cut -f1)"
+          if [ -n "$changed" ] && [ "$latest" = "$(git rev-parse HEAD)" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "No requested product proof on the current deployed main revision."
+          fi
       - uses: actions/setup-node@v7
+        if: steps.scope.outputs.run == 'true'
         with:
           node-version: '24'
       - name: Verify proof policy in unit tests
+        if: steps.scope.outputs.run == 'true'
         run: node --test server/tests/production-prompt-e2e.test.mjs
       - name: Run real single-prompt Villa build and download proof
+        if: steps.scope.outputs.run == 'true'
         env:
           VF_ADMIN_EMAIL: ${{ secrets.VF_ADMIN_EMAIL }}
           VF_ADMIN_PASSWORD: ${{ secrets.VF_ADMIN_PASSWORD }}
@@ -34,7 +66,7 @@ jobs:
           VF_E2E_REPORT_PATH: product-factory-e2e-report.json
         run: node scripts/verify-live-prompt-product.mjs
       - name: Archive verified result or actual blockers
-        if: always()
+        if: always() && steps.scope.outputs.run == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: production-product-proof-${{ github.run_id }}
