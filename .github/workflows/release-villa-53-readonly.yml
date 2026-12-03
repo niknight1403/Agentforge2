@@ -17,7 +17,7 @@ jobs:
           VF_ADMIN_PASSWORD: ${{ secrets.VF_ADMIN_PASSWORD }}
         run: |
           node --input-type=module <<'JS'
-          import {createHash,randomUUID} from 'node:crypto';
+          import {createHash} from 'node:crypto';
           const base = 'https://hub.cybersarah-ki.com';
           const projectId = 14, villaId = 53;
           let token = '';
@@ -61,28 +61,6 @@ jobs:
             return typeof x === 'string' && /^[A-Z][A-Z0-9_]{0,62}$/.test(x) ? x : null;
           }
           function count(x) { return Number.isSafeInteger(x) && x >= 0 ? x : null; }
-          async function modelProbe(){
-            const started=Date.now();
-            try {
-              const res=await fetch(base+'/api/master/chat',{method:'POST',
-                headers:{authorization:'Bearer '+token,'content-type':'application/json'},
-                body:JSON.stringify({message:'Erkläre in zwei kurzen Sätzen, wie ich eine bestehende Villa im Dashboard starte und wieder anhalte. Führe keine Aktionen aus.',requestId:randomUUID()}),
-                signal:AbortSignal.timeout(85000),redirect:'error'});
-              const response=await res.json().catch(()=>({}));
-              const attempts=Array.isArray(response.routeAttempts)?response.routeAttempts.slice(0,30):[];
-              const causes={};
-              for (const a of attempts) {
-                const cause=typeof a.code==='string' && /^(?:HTTP_[1-5]\d\d|TIMEOUT|BUSY|INVALID_RESPONSE|CONNECTION_ERROR|RATE_LIMIT|GLOBAL_TOKEN_BUDGET)$/.test(a.code) ? a.code:'OTHER';
-                causes[cause]=(causes[cause]||0)+1;
-              }
-              const fresh=await get('/api/health');
-              return {http:res.status,ok:response.ok===true,offline:response.offline===true,code:code(response.code),
-                hasAnswer:typeof response.answer==='string'&&response.answer.trim().length>=12,
-                withoutActions:Array.isArray(response.steps)&&response.steps.length===0,
-                freshModelReply:(!fresh.http&&Number(fresh.llm?.lastSuccessfulReplyAt)>=started-5000),
-                durationMs:Date.now()-started,causes};
-            } catch (e) {return {http:e?.name==='TimeoutError'?'TIMEOUT':'READ_FAILED',durationMs:Date.now()-started};}
-          }
           function statusCounts(tasks) {
             const statuses = ['PENDING','READY','RUNNING','REVIEW','DONE','FAILED','BLOCKED','CANCELLED'];
             return Object.fromEntries(statuses.map(s=>[s,(Array.isArray(tasks)?tasks:[]).filter(t=>t.status===s).length]));
@@ -107,6 +85,11 @@ jobs:
                 ['LLM_UNAVAILABLE',/LLM_UNAVAILABLE|Warte auf (?:echte )?Modell/i],
                 ['TOKEN_BUDGET',/QUOTA_EXCEEDED|GLOBAL_TOKEN_BUDGET/i],
                 ['STEP_BUDGET',/STEP_BUDGET_EXHAUSTED|Schrittbudget|Schrittlimit/i],
+                ['EMPTY_PROJECT',/Projektordner ist leer|Keine ausführbare Implementierung|Projektordner fehlt/i],
+                ['DEPENDENCY_MISSING',/MODULE_NOT_FOUND|Cannot find module|ENOENT|Missing script|command not found|Testwerkzeug fehlt/i],
+                ['TEST_SCRIPT_MISSING',/Tests fehlen|Keine ausführbare Testprüfung|fehlende Prüfbefehle/i],
+                ['TEST_ASSERTION_FAILURE',/AssertionError|ERR_ASSERTION|test failed|failing tests/i],
+                ['SYNTAX_ERROR',/SyntaxError|Unexpected token/i],
                 ['QUALITY_GATE',/Qualitaetstor|Qualitätstor/i],
                 ['TOOL_OR_AGENT_ERROR',/Interner Fehler|Agentenlauf unterbrochen|Supervisor stopped/i],
                 ['INVALID_MODEL_RESPONSE',/ungültiges JSON|invalid model response|malformed JSON/i]
@@ -127,6 +110,9 @@ jobs:
                 ['SANDBOX_UNAVAILABLE',/sandbox.*(?:fehlt|nicht verfügbar|not available|required)|docker.*(?:not found|nicht verfügbar)/i],
                 ['POLICY_DENIED',/blockiert:|nicht erlaubt|nicht freigegeben|au(?:ß|ss)erhalb des Projekts/i],
                 ['DEPENDENCY_MISSING',/MODULE_NOT_FOUND|Cannot find module|ENOENT|Missing script|command not found|Prüfbefehl fehlt/i],
+                ['TEST_ASSERTION_FAILURE',/AssertionError|ERR_ASSERTION|test failed|failing tests/i],
+                ['SYNTAX_ERROR',/SyntaxError|Unexpected token/i],
+                ['NPM_USAGE_ERROR',/npm (?:ERR!|error).*(?:usage|EUSAGE|script)/i],
                 ['TIMEOUT',/timeout|Zeitlimit|Zeitüberschreitung/i],
                 ['EXIT_ZERO',/^Exit 0:/i],['EXIT_NONZERO',/^Exit (?!0:)\d+:/i],
                 ['WRITE_REPORTED',/im Projekt geschrieben|Code-Datei gespeichert/i]
@@ -147,6 +133,10 @@ jobs:
             console.log('RELEASE_VILLA_STATE',JSON.stringify({
               projectId,villaId,http:[detail.http,completion.http,product.http,scheduler.http,delivery.http,health.http].map(x=>x??200),
               villaStatus:code(detail.villa?.status),running:detail.running===true,pointer,latestTools,
+              retainedTasks:(Array.isArray(detail.tasks)?detail.tasks:[]).filter(t=>[181068,181056].includes(t.id)).map(t=>({
+                id:t.id,status:code(t.status),retryCount:count(t.retry_count),assignments:count(t.assignments),result:resultClass(t.result),ageMs:age(t.updated_at)
+              })),
+              productBlockers:(Array.isArray(product.blockers)?product.blockers:[]).slice(0,20).map(resultClass),
               modelQueue:{active:count(health.llm?.queue?.active),waiting:count(health.llm?.queue?.waiting),lastReplyAgeMs:age(health.llm?.lastSuccessfulReplyAt)},
               tasks:statusCounts(detail.tasks),missionStatus:code(completion.workflow?.status),missionError:code(completion.workflow?.errorCode),
               routes:{http:routing.http??200,freeOnly:routing.freeOnly===true,local:routeClass(true),cloud:routeClass(false)},
@@ -162,8 +152,6 @@ jobs:
               buildStatus:['none','running','ready','failed','unverified'].includes(delivery.buildStatus)?delivery.buildStatus:null,
               downloadAvailable:delivery.downloadAvailable===true,downloadIntegrity
             }));
-            if (health.llm?.queue?.active===0 && health.llm?.queue?.waiting===0 && routing.freeOnly===true) console.log('RELEASE_FREE_MODEL_PROBE',JSON.stringify(await modelProbe()));
-            else console.log('RELEASE_FREE_MODEL_PROBE',JSON.stringify({skipped:'ROUTE_POLICY_OR_QUEUE_BUSY'}));
           } catch {
             console.error('Read-only production diagnosis failed.');
             process.exitCode = 1;
