@@ -519,7 +519,7 @@ function renderUnifiedRouter(router) {
   const panel = document.getElementById('unifiedRouter');
   if (!panel) return;
   panel.hidden = !router;
-  if (!router) return;
+  if (!router) { sessionStorage.removeItem('vf-router-master-model'); return; }
   const active = router.activeRoute;
   const tier = active?.costTier === 'prepaid_payg' ? 'Prepaid' : active?.local ? '0 € Lokal' : '0 € Free';
   document.getElementById('unifiedRouterActive').textContent = !router.available
@@ -529,10 +529,14 @@ function renderUnifiedRouter(router) {
     stage.name + ' (' + (stage.stage === 3 && !router.prepaidEnabled ? 'aus' : stage.ready ? 'bereit' : 'nicht bereit') + ')'
   ).join(' → ');
   const select = document.getElementById('unifiedRouterModels');
-  const current = select.value;
-  select.replaceChildren(...router.models.map(model => new Option(model.name, model.id)));
+  const current = sessionStorage.getItem('vf-router-master-model') || '';
+  select.replaceChildren(new Option('Automatisch (Standard)', ''), ...router.models.map(model => new Option(model.name, model.id)));
   if (router.models.some(model => model.id === current)) select.value = current;
+  else if (router.available) sessionStorage.removeItem('vf-router-master-model');
   select.disabled = router.models.length === 0;
+  select.onchange = () => select.value
+    ? sessionStorage.setItem('vf-router-master-model', select.value)
+    : sessionStorage.removeItem('vf-router-master-model');
 }
 async function loadRoutes() {
   const [routes, status] = await Promise.all([api('/api/routes'), api('/api/llm/status')]);

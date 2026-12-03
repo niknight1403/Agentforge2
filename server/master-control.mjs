@@ -1,3 +1,4 @@
+import { hunterConfig } from './unified-route-hunter.mjs';
 import { discoverConfiguredRoutes } from './route-generator-agent.mjs';
 import {masterAnswerMessages} from './master-answer-context.mjs';
 import { randomUUID } from 'node:crypto';
@@ -216,6 +217,7 @@ export function createMasterControl(deps) {
   }
   async function turn(raw) {
     const message = cleanMessage(raw.message);
+    const preferredModel = hunterConfig() && typeof raw.preferredModel === 'string' && /^hunter:[a-z0-9][a-z0-9._:/-]{0,99}$/i.test(raw.preferredModel) && !raw.preferredModel.includes('://') ? raw.preferredModel : undefined;
     const requestId = text(raw.requestId,'requestId',100);
     if (!/^[a-zA-Z0-9_-]{8,100}$/.test(requestId)) throw new Error('Ungültige requestId.');
     const previous = db.prepare('SELECT * FROM control_turns WHERE request_id=?').get(requestId);
@@ -237,7 +239,7 @@ export function createMasterControl(deps) {
         // quality-first free cascade; routine local-first routing overloads
         // the small Ollama host during concurrent villa work.
         const readOnlyMessages=masterAnswerMessages(message);
-        const out = await chat(readOnlyMessages||[{role:'system',content:prompt},...history],{json:true,mode:'plan',priority:'interactive',role:'ARCHITECT',strategy:'FALLBACK',maxTokens:1200,totalTimeoutMs:60000,temperature:0.15});
+        const out = await chat(readOnlyMessages||[{role:'system',content:prompt},...history],{json:true,mode:'plan',priority:'interactive',role:'ARCHITECT',strategy:'FALLBACK',maxTokens:1200,totalTimeoutMs:60000,temperature:0.15,preferredModel});
         if (out.offline) answer = 'Keine aktive KI-Route verfügbar. Direkte Befehle funktionieren weiterhin: „Status“, „Archiviere doppelte Villen“, „Aktiviere Pack council“ oder „Erstelle Villa "Name": Ziel“. Freie Konfiguration benötigt eine erreichbare bestehende KI-Route.';
         else {
           const parsed = JSON.parse(String(out.content).replace(/^```(?:json)?\s*|\s*```$/g,''));

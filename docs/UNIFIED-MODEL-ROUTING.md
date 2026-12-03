@@ -25,6 +25,6 @@ Dienst; der normale Agentenpfad zieht kein Guthaben.
 Unter Konto → KI-Routenkette zeigt der Hub den zuletzt erfolgreichen Router-
 Provider, tatsächliche Kostenstufe, die drei Stufen und eine Modellübersicht
 aus `/v1/models`. Bei einem Ausfall wird kein erfolgreicher Anbieter behauptet.
-Die Übersicht speichert keine Modellauswahl; der Standard ist die Kaskade.
-Modelle können von programmatischen Hub-Aufrufen mit `preferredModel: 'hunter:<id>'`
+Die Auswahl gilt nur für den Master-Chat im aktuellen Browser-Tab; andere Agenten
+verwenden weiterhin die Standardkaskade. Modelle können auch in programmatischen Hub-Aufrufen mit `preferredModel: 'hunter:<id>'`
 gewählt werden.

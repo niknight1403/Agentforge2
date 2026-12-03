@@ -61,7 +61,7 @@ export async function inspectHunter({ config = hunterConfig(), freeOnly = true, 
     const data = await Promise.all(['health', 'v1/models'].map(async path => {
       try {
         const response = await fetchImpl(config.origin + '/' + path, { redirect: 'error',
-          signal: AbortSignal.timeout(1400), headers: hunterRequestPolicy(config, {
+          signal: AbortSignal.timeout(path === 'health' ? 1400 : 5000), headers: hunterRequestPolicy(config, {
             freeOnly, allowPaidFallback: true, budgetAllowsPaid }).headers });
         if (!response.ok) return null;
         return await response.json();
