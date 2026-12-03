@@ -13,7 +13,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -187,7 +187,7 @@ test('Qualitaetstor blockiert Projekte ohne Test-Script', async () => {
   assert.match(out.output,/Tests fehlen/);
 });
 
-test('Qualitaetstor: fehlendes Testwerkzeug wird nachinstalliert statt endlos zu pendeln', async () => {
+test('Qualitaetstor: fehlendes Testwerkzeug wird ohne Download konkret gemeldet', async () => {
   const t = now();
   db.prepare("INSERT INTO villas (name, idea, status, max_agents, autonomy, created_at, updated_at) VALUES ('Werkzeug-Villa','x','CREATED',10,1,?,?)").run(t, t);
   const villaId = Number(db.prepare('SELECT id FROM villas ORDER BY id DESC LIMIT 1').get().id);
@@ -213,14 +213,13 @@ test('Qualitaetstor: fehlendes Testwerkzeug wird nachinstalliert statt endlos zu
   assert.equal(gruen.environment, undefined);
 });
 
-test('Qualitaetstor: fehlendes Testwerkzeug wird als devDependency nachgezogen', async () => {
+test('Qualitaetstor: fehlendes Testwerkzeug aendert keine Abhaengigkeiten', async () => {
   const t = now();
   db.prepare("INSERT INTO villas (name, idea, status, max_agents, autonomy, created_at, updated_at) VALUES ('Werkzeug2-Villa','x','CREATED',10,1,?,?)").run(t, t);
   const villaId = Number(db.prepare('SELECT id FROM villas ORDER BY id DESC LIMIT 1').get().id);
 
   // Test-Script ruft ein Werkzeug, das weder installiert noch deklariert ist.
-  // Der Fix zieht es als devDependency nach; hier bleibt es unaufloesbar,
-  // deshalb muss ehrlich 'environment' stehen - nicht gruen, nicht endlos.
+  // Das Tor laedt keine Software nach und veraendert die Abhaengigkeiten nicht.
   const dir = join(tmp, 'projekt-werkzeug2-' + t);
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, 'package.json'), JSON.stringify({
@@ -232,6 +231,12 @@ test('Qualitaetstor: fehlendes Testwerkzeug wird als devDependency nachgezogen',
   assert.equal(res.passed, false);
   assert.equal(res.environment, true, 'unaufloesbares Werkzeug bleibt ein Umgebungsproblem');
   assert.doesNotMatch(String(res.annotated), /gruen/, 'kein falsches Gruen');
+  assert.match(res.output,/Keine Pakete automatisch nachladen/);
+  const runs=db.prepare("SELECT args FROM audit WHERE villa_id=? AND tool='project_run'").all(villaId);
+  assert.equal(runs.length,1);
+  assert.match(runs[0].args,/"test"/);
+  assert.doesNotMatch(runs[0].args,/install/);
+  assert.deepEqual(JSON.parse(readFileSync(join(dir,'package.json'),'utf8')).devDependencies,{});
 });
 
 test('Qualitaetstor: Python-Projekt mit liegengebliebener package.json nutzt das Python-Tor', async () => {

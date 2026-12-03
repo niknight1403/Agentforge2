@@ -212,8 +212,14 @@ export async function verifyProjectRuntime(id,{runner=runCommand}={}){
 export function ensureVerificationTasks(id){
  const ready=projectReadiness(id);if(ready.verified)return 0;
  const title='[VERIFICATION] Lauffähiges Produkt mit Build, Tests und Nutzerfluss nachweisen';
- const existing=db.prepare("SELECT id,status FROM tasks WHERE villa_id=? AND title=? ORDER BY id DESC LIMIT 1").get(id,title);
+ const existing=db.prepare(`SELECT id,status,retry_count FROM tasks WHERE villa_id=?
+   AND title IN (?,?) ORDER BY CASE WHEN status IN ('PENDING','READY','RUNNING','REVIEW') THEN 0
+   WHEN retry_count>=3 THEN 1 ELSE 2 END,id DESC LIMIT 1`).get(id,title,title+' [Q-GATE]');
  const description='Keine weiteren Planungsberichte. '+ready.blockers.join('; ')+'. Implementiere fehlende Dateien und funktionierende Befehle build, test und smoke in package.json oder villaforge.verify.json. Smoke prüft den wichtigsten echten Nutzerfluss einschließlich Fehlerfall. Führe alle Prüfungen aus. Dokumentiere Start/Installation. Rolle: INTEGRATOR. Akzeptanz: Prüfungen am unveränderten Quellstand erfolgreich; kein Echo- oder Platzhaltertest.';
- if(existing){if(['DONE','FAILED'].includes(existing.status))db.prepare("UPDATE tasks SET status='PENDING',description=?,updated_at=? WHERE id=?").run(description,now(),existing.id);return 0;}
+ if(existing){
+  if(!['DONE','FAILED'].includes(existing.status)||Number(existing.retry_count||0)>=3)return 0;
+  return Number(db.prepare(`UPDATE tasks SET status='PENDING',description=?,retry_count=COALESCE(retry_count,0)+1,
+    updated_at=? WHERE id=? AND status IN ('DONE','FAILED') AND COALESCE(retry_count,0)<3`).run(description,now(),existing.id).changes);
+ }
  db.prepare('INSERT INTO tasks(villa_id,title,description,status,priority,created_at,updated_at) VALUES (?,?,?,\'PENDING\',1,?,?)').run(id,title,description,now(),now());return 1;
 }
