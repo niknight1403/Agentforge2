@@ -22,7 +22,7 @@ async function freshClient() {
 }
 
 /** Minimaler RESP-Server: PING/SET NX/GET/DEL/AUTH/SELECT, replies in Empfangsreihenfolge. */
-function startRespServer({ rejectAuth = false } = {}) {
+function startRespServer({ rejectAuth = false, onCommand } = {}) {
   const sockets = [];
   const store = new Map();
   const seen = [];
@@ -58,6 +58,7 @@ function startRespServer({ rejectAuth = false } = {}) {
         seen.push(args);
         const [cmd, ...rest] = args;
         const c = cmd.toUpperCase();
+        if (onCommand?.(c, rest, reply)) continue;
         if (c === 'PING') { replyPong(); continue; }
         if (c === 'AUTH') {
           if (rejectAuth) replyErr('WRONGPASS invalid username-password pair or user is disabled.');
@@ -143,4 +144,67 @@ test('REDIS_URL ungesetzt: null ohne jeden Verbindungsaufbau', async () => {
   delete process.env.REDIS_URL;
   assert.equal(await redisTrySetNx('k', '1', 60), null, 'ohne URL: null (In-Process-Fallback)');
   assert.equal(redisAvailable(), false);
+});
+
+test('timeout closes the shared connection and does not replay pending commands', async () => {
+  const { redisCommand, redisAvailable } = await freshClient();
+  const first = await startRespServer({onCommand: c => ['GET','SET'].includes(c)});
+  process.env.REDIS_URL = 'redis://127.0.0.1:' + first.port;
+  let second;
+  try {
+    assert.equal(await redisCommand('PING'), 'PONG');
+    const outcomes = await Promise.allSettled([redisCommand('GET', 'k'), redisCommand('SET', 'k', 'v')]);
+    assert.ok(outcomes.every(r => r.status === 'rejected' && /Redis-Timeout/.test(r.reason.message)));
+    assert.equal(redisAvailable(), false);
+    await delay(1100);
+    second=await startRespServer();
+    process.env.REDIS_URL='redis://127.0.0.1:'+second.port;
+    assert.equal(await redisCommand('PING'), 'PONG');
+    assert.deepEqual(second.seen,[['PING']]);
+  } finally {
+    delete process.env.REDIS_URL;
+    for(const fixture of [first,second].filter(Boolean)){
+      for(const socket of fixture.sockets)socket.destroy();
+      fixture.srv.close();
+    }
+  }
+});
+
+test('healthy Redis poll consumes fresh work even with no stale pending entries', async () => {
+  const {startAgentConsumer}=await import('../event-mesh.mjs');
+  const simple=value=>'$'+Buffer.byteLength(value)+'\r\n'+value+'\r\n';
+  const frame=value=>Array.isArray(value)?'*'+value.length+'\r\n'+value.map(frame).join(''):simple(value);
+  let dispatches=0;
+  let finishAck;
+  const acked=new Promise(resolve=>{finishAck=resolve;});
+  const fixture=await startRespServer({onCommand:(command,args,reply)=>{
+    if(command==='XGROUP'){reply('+OK\r\n');return true;}
+    if(command==='XAUTOCLAIM'){reply(frame(['0-0',[],[]]));return true;}
+    if(command==='XREADGROUP'){
+      reply(frame(dispatches++===0 ? [[args.at(-2),[['1-0',['json','{"id":"test-fresh","type":"task.created"}']]]]] : []));
+      return true;
+    }
+    if(command==='XACK'){reply(':1\r\n');finishAck(args[2]);return true;}
+    return false;
+  }});
+  process.env.REDIS_URL='redis://127.0.0.1:'+fixture.port;
+  const delivered=[];
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),1500);
+  let job;
+  try {
+    job=await startAgentConsumer({group:'test-group',consumer:'test-consumer',pollMs:5,signal:controller.signal,handler:async event=>{delivered.push(event.id);}});
+    assert.equal(job.ok,true);
+    const id=await Promise.race([acked,job.done.then(()=>null)]);
+    assert.equal(id,'1-0');
+    assert.deepEqual(delivered,['test-fresh']);
+    assert.ok(fixture.seen.some(args=>args[0]==='XREADGROUP'&&args.at(-1)==='>'));
+  } finally {
+    clearTimeout(timer);
+    controller.abort();
+    await job?.done;
+    delete process.env.REDIS_URL;
+    for(const socket of fixture.sockets)socket.destroy();
+    fixture.srv.close();
+  }
 });

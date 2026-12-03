@@ -1,6 +1,6 @@
 {
   "ok": true,
-  "checked_at": "2026-12-01T10:39:26Z",
+  "checked_at": "2026-12-03T11:16:40Z",
   "ok_count": 1,
   "providers": [
     {
@@ -21,14 +21,14 @@
       "provider": "openrouter",
       "model": "openai/gpt-4o-mini",
       "ok": true,
-      "latency_ms": 685,
+      "latency_ms": 636,
       "reply_chars": 3
     }
   ],
   "relay": {
     "url": "https://aboriginal-swarm-sync-flow.base44.app/functions/swarmRelay",
     "ok": false,
-    "status": 500,
-    "error": "{\"error\":\"user-exception\",\"detail\":\"user worker threw an exception\"}"
+    "status": 402,
+    "error": "{\"message\":\"You have reached the limit of integrations for this month. Please upgrade your plan\",\"detail\":\"You"
   }
 }

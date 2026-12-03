@@ -125,6 +125,20 @@ test('DeepAgent endpoints require login and isolate projects, chat and files by 
   const initialDetail = await fetch(`${base}/api/deep/projects/${projectId}`, {headers: auth(tokenA)});
   assert.equal(initialDetail.status, 200);
   assert.equal(typeof (await initialDetail.json()).development?.pending, 'boolean');
+  const workflowResponse = await fetch(`${base}/api/deep/projects/${projectId}/completion`, {headers: auth(tokenA)});
+  assert.equal(workflowResponse.status, 200);
+  const {workflow, computer} = await workflowResponse.json();
+  assert.equal(computer.available, false);
+  assert.equal(computer.recordedState, null);
+  const computerResponse = await fetch(base + '/api/deep/projects/' + projectId + '/computer', {headers: auth(tokenA)});
+  assert.equal(computerResponse.status, 200);
+  assert.equal(computerResponse.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await computerResponse.json(),computer);
+  const anonymousComputer = await fetch(base + '/api/deep/projects/' + projectId + '/computer');
+  assert.equal(anonymousComputer.status,401);
+  assert.equal(typeof workflow.pending, 'boolean');
+  assert.ok(['CREATED','RUNNING','QUEUED','BLOCKED','FAILED','COMPLETED'].includes(workflow.handoffStatus));
+
 
   let privateAgentId = 0;
   let privatePersonaId = 0;
@@ -153,6 +167,32 @@ test('DeepAgent endpoints require login and isolate projects, chat and files by 
   assert.ok(ownerVillas.some((villa) => Number(villa.id) === villaId), 'project owner can see the linked Villa');
   assert.ok(!otherVillas.some((villa) => Number(villa.id) === villaId), 'another user cannot discover the private Villa or idea');
   assert.ok(adminVillas.some((villa) => Number(villa.id) === villaId), 'administrators retain access to linked Villen');
+  const readVillaPages = async (token) => {
+    const ids = [];
+    let cursor = null;
+    let pages = 0;
+    const maxPages = Math.max(1, ownerVillas.length, otherVillas.length, adminVillas.length);
+    do {
+      assert.ok(++pages <= maxPages, 'cursor advances');
+      const query = new URLSearchParams({ limit: '1' });
+      if (cursor) query.set('cursor', cursor);
+      const response = await fetch(`${base}/api/villas?${query}`, {headers: auth(token)});
+      assert.equal(response.status, 200);
+      const items = await response.json();
+      assert.ok(Array.isArray(items), 'pagination keeps the existing response body shape');
+      assert.ok(items.length <= 1);
+      ids.push(...items.map(row => Number(row.id)));
+      cursor = response.headers.get('x-next-cursor');
+      assert.ok(ids.length <= maxPages);
+    } while (cursor);
+    return ids;
+  };
+  assert.deepEqual(await readVillaPages(tokenA), ownerVillas.map(row => Number(row.id)));
+  assert.deepEqual(await readVillaPages(tokenB), otherVillas.map(row => Number(row.id)));
+  assert.deepEqual(await readVillaPages(adminToken), adminVillas.map(row => Number(row.id)));
+  const badCursor = await fetch(`${base}/api/villas?cursor=invalid`, {headers: auth(tokenA)});
+  assert.equal(badCursor.status, 400);
+  assert.equal((await badCursor.json()).code, 'INVALID_VILLA_PAGINATION');
   const ownerVillaDetail = await fetch(`${base}/api/villas/${villaId}`, { headers: auth(tokenA) });
   const otherVillaDetail = await fetch(`${base}/api/villas/${villaId}`, { headers: auth(tokenB) });
   assert.equal(ownerVillaDetail.status, 200, 'project owner can read the linked Villa detail');
@@ -324,7 +364,12 @@ test('DeepAgent endpoints require login and isolate projects, chat and files by 
   assert.equal(otherList.status, 200);
   assert.ok(!(await otherList.json()).some((project) => project.id === projectId));
 
+  const owningStudio = await fetch(base + '/api/studio/villas/' + villaId, {headers: auth(tokenA)});
+  assert.equal(owningStudio.status, 200);
+  assert.deepEqual((await owningStudio.json()).computer,computer);
+
   for (const [method, path, body] of [
+    ['GET', '/api/deep/projects/' + projectId + '/computer'],
     ['GET', `/api/deep/projects/${projectId}`],
     ['GET', `/api/deep/projects/${projectId}/completion`],
     ['POST', `/api/deep/projects/${projectId}/develop`, {}],

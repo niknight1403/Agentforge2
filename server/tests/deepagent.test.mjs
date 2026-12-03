@@ -9,7 +9,7 @@ import { createUser } from '../auth.mjs';
 import { TMP } from './_env.mjs';
 
 process.env.DEEP_DIR = join(TMP, 'deep-files');
-const { createDeepProject, deepChat, addDeepFile, deepPreviewFile, deleteDeepProject, listDeepProjects, deepProjectDetail, deepProjectDevelopmentStatus, linkDeepProjectVilla, runDeepProjectDevelopmentOnce, isDeepProjectDeveloping, waitForInitialPlan, prepareDeepProjectHandover, isInitialPlanPending, latestDeepMission, getDeepMission, transitionDeepMission } = await import('../deepagent.mjs');
+const { createDeepProject, deepChat, enqueueDeepFollowUp, addDeepFile, deepPreviewFile, deleteDeepProject, listDeepProjects, deepProjectDetail, deepProjectDevelopmentStatus, linkDeepProjectVilla, runDeepProjectDevelopmentOnce, isDeepProjectDeveloping, waitForInitialPlan, prepareDeepProjectHandover, isInitialPlanPending, latestDeepMission, getDeepMission, transitionDeepMission } = await import('../deepagent.mjs');
 const { insertVillaRecord, selectSequentialTaskBatch } = await import('../agents.mjs');
 const reply = async () => ({ content: 'Bauplan: MVP, Tests und Startanleitung.' });
 
@@ -421,4 +421,34 @@ test('DeepAgent never completes a mission from an unverified start result', asyn
     assert.equal(mission.status, 'BLOCKED');
     assert.equal(mission.error_code, 'COMPLETION_EVIDENCE_REQUIRED');
   }
+});
+
+test('authorized follow-up becomes one real task in the linked Villa', async () => {
+  const project = await createDeepProject('Eine Web-App mit einer bestehenden Projektentwicklung', {chatFn: reply});
+  const now = Date.now();
+  const villaId = Number(db.prepare("INSERT INTO villas (name,idea,status,autonomy,created_at,updated_at) VALUES (?,?,'COMPLETED',0,?,?)").run('Deep Follow Up','Eine Web-App',now,now).lastInsertRowid);
+  linkDeepProjectVilla(project.id, villaId);
+  const answer = await deepChat(project.id, 'Implementiere eine Suchfunktion.', [], {chatFn: reply});
+  assert.equal(enqueueDeepFollowUp(project.id + 1000000, answer.userMessageId), false);
+  assert.equal(enqueueDeepFollowUp(project.id, answer.userMessageId), true);
+  assert.equal(enqueueDeepFollowUp(project.id, answer.userMessageId), false);
+  const tasks = db.prepare('SELECT status,description FROM tasks WHERE villa_id=?').all(villaId);
+  assert.equal(tasks.length, 1);
+  assert.equal(tasks[0].status, 'PENDING');
+  assert.match(tasks[0].description, /Suchfunktion/);
+  assert.deepEqual({...db.prepare('SELECT status,autonomy FROM villas WHERE id=?').get(villaId)}, {status:'PAUSED',autonomy:0});
+});
+
+test('DeepAgent preview resolves the default workspace of a linked Villa without a source override', async () => {
+  const {ownProjectDir}=await import('../project-verification.mjs');
+  const project=await createDeepProject('Eine Web-App aus dem echten Villa-Standardarbeitsordner', {chatFn:reply});
+  const id=insertVillaRecord({name:'Default Preview Villa',idea:'Web-App',ownerUserId:null});
+  const root=ownProjectDir(id);
+  mkdirSync(join(root,'dist'),{recursive:true});
+  writeFileSync(join(root,'dist','index.html'),'<title>Default Villa Workspace</title>');
+  linkDeepProjectVilla(project.id,id);
+  const preview=deepPreviewFile(project.id,'dist/index.html');
+  assert.ok(preview);
+  try { assert.match(readFileSync(preview.fd,'utf8'), /Default Villa Workspace/); }
+  finally { closeSync(preview.fd); }
 });

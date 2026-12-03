@@ -299,7 +299,8 @@ fun DeepChatScreen(state: UiState, viewModel: MainViewModel, onBack: () -> Unit,
     val livePreview = completion?.optJSONObject("live")
     val entry = livePreview?.optString("entry").orEmpty()
     val previewUrl = if (entry.isNotBlank()) viewModel.deepPreviewUrl(projectId, entry) else ""
-    val previewReloadKey = "$previewUrl|${livePreview?.optString("revision").orEmpty()}"
+    var previewRefresh by remember(projectId) { mutableStateOf(0) }
+    val previewReloadKey = "$previewUrl|${livePreview?.optString("revision").orEmpty()}|$previewRefresh"
     val projectEvents = if (project.villaId > 0) state.events.filter { it.villaId == project.villaId }.take(5) else emptyList()
     val keyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val compactChat = LocalConfiguration.current.screenHeightDp < 700
@@ -360,6 +361,7 @@ fun DeepChatScreen(state: UiState, viewModel: MainViewModel, onBack: () -> Unit,
                     )
                     if (completion?.optBoolean("liveViewAvailable") == true && entry.isNotBlank()) {
                         DeepPreview(previewUrl, previewReloadKey, state.serverUrl, viewModel)
+                        TextButton(onClick = { previewRefresh++ }) { Text("Vorschau neu laden", color = NeonCyan) }
                         TextButton(onClick = { showWorkflow = false; showPreview = true; showWorkspaceDetails = false }) {
                             Text("Vorschau maximieren", color = NeonCyan)
                         }
@@ -405,11 +407,13 @@ fun DeepChatScreen(state: UiState, viewModel: MainViewModel, onBack: () -> Unit,
                 style = MaterialTheme.typography.titleMedium, color = TextMain
             )
             if (completion?.optBoolean("liveViewAvailable") == true && entry.isNotBlank() && !keyboardOpen && !composerFocused) {
+                    TextButton(onClick = { previewRefresh++ }) { Text("Vorschau neu laden", color = NeonCyan) }
                     AndroidView(
                         modifier = Modifier.fillMaxWidth().then(if (showPreview && !showWorkspaceDetails) Modifier.weight(1f) else Modifier.height(if (showPreview) 240.dp else 170.dp))
                             .clip(RoundedCornerShape(12.dp)),
                         factory = { ctx ->
                             WebView(ctx).apply {
+                                settings.cacheMode = android.webkit.WebSettings.LOAD_NO_CACHE
                                 settings.javaScriptEnabled = true
                                 settings.domStorageEnabled = true
                                 settings.allowFileAccess = false
@@ -681,6 +685,7 @@ private fun DeepPreview(previewUrl: String, previewReloadKey: String, serverUrl:
                             modifier = Modifier.fillMaxWidth().height(260.dp).clip(RoundedCornerShape(12.dp)),
                             factory = { ctx ->
                                 WebView(ctx).apply {
+                                    settings.cacheMode = android.webkit.WebSettings.LOAD_NO_CACHE
                                     settings.javaScriptEnabled = true
                                     settings.domStorageEnabled = true
                                     settings.allowFileAccess = false
@@ -781,6 +786,38 @@ private fun DeepWorkflowPanel(
         } else if (completion == null) {
             Text("Workflow-Status wird geladen …", color = TextMuted)
         } else {
+            completion.optJSONObject("computer")?.let { computer ->
+                GlassCard(accent = ElectricBlue, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                        Text("Dot-Computer", color = TextMain, fontWeight = FontWeight.Bold)
+                        val message = when (computer.optString("reason")) {
+                            "DISABLED" -> "Der isolierte Computer ist noch nicht freigeschaltet."
+                            "NOT_CONFIGURED" -> "Der isolierte Computer ist noch nicht eingerichtet."
+                            "WORKER_NOT_CONNECTED" -> "Der geprüfte Runner ist noch nicht mit diesem Hub verbunden."
+                            else -> "Der Computer-Status ist unbekannt."
+                        }
+                        Text(message, color = TextMuted)
+                    }
+                }
+            }
+            val workflow = completion.optJSONObject("workflow")
+            if (workflow != null) {
+                val handoff = when {
+                    workflow.optBoolean("pending") -> "Übergabe läuft"
+                    else -> when (workflow.optString("handoffStatus")) {
+                        "QUEUED" -> "Zur Ausführung eingeplant"
+                        "RUNNING" -> "An Entwicklungs-Villa übergeben"
+                        "BLOCKED" -> "Entwicklungsstart blockiert"
+                        "FAILED" -> "Entwicklungsstart fehlgeschlagen"
+                        "COMPLETED" -> "Mission abgeschlossen"
+                        else -> "Noch kein Entwicklungsstart"
+                    }
+                }
+                Text(handoff, color = TextMain)
+                workflow.optString("errorCode").takeIf { it.isNotBlank() && it != "null" }?.let {
+                    Text(it, color = NeonPink)
+                }
+            }
             val stages = listOf(
                 "Produktprüfung" to completion.optBoolean("productGateReady"),
                 "Übergabeprüfung" to completion.optBoolean("handoverReady"),
