@@ -21,6 +21,7 @@ import { redisTryStreamAdd } from './redis.mjs';
 export const DLQ_STREAM = process.env.VF_EVENT_DLQ_STREAM || 'vf:agent-events:dlq';
 export const MAX_ATTEMPTS = Number(process.env.VF_DLQ_MAX_ATTEMPTS || 3);
 const OPEN_STATES = ['OPEN', 'ESCALATED'];
+const TASK_RETRY_EXHAUSTED = 'TASK_RETRY_EXHAUSTED';
 
 let initialized = false;
 
@@ -79,6 +80,8 @@ export function isolateFailedWorkflow({ eventId = '', villaId = null, taskId = n
       "SELECT id, attempts FROM event_dlq WHERE status IN ('OPEN','ESCALATED') AND COALESCE(task_id,-1) = COALESCE(?, -1) AND code = ? ORDER BY id DESC LIMIT 1"
     ).get(tid, String(code || ''));
     if (existing) {
+      // A periodic scan is not a new failure or a new retry.
+      if (code === TASK_RETRY_EXHAUSTED) return { ok: true, id: existing.id, duplicate: true };
       db.prepare('UPDATE event_dlq SET attempts = attempts + 1, message = ?, updated_at = ? WHERE id = ?')
         .run(String(message || '').slice(0, 500), t, existing.id);
       return { ok: true, id: existing.id, duplicate: true };
@@ -129,15 +132,11 @@ export function restartFailedWorkflow(id) {
     if (!entry) return { ok: false, error: 'dlq_entry_not_found' };
     if (!OPEN_STATES.includes(entry.status)) return { ok: false, error: 'not_open' };
     const t = Date.now();
-    let taskRequeued = false;
-    if (entry.task_id) {
-      const task = db.prepare('SELECT id, retry_count FROM tasks WHERE id = ?').get(entry.task_id);
-      if (task) {
-        db.prepare("UPDATE tasks SET status = 'PENDING', retry_count = COALESCE(retry_count,0) + 1, updated_at = ? WHERE id = ?")
-          .run(t, task.id);
-        taskRequeued = true;
-      }
-    }
+    if (!entry.task_id) return { ok: false, error: 'task_missing' };
+    const taskRequeued = db.prepare(`UPDATE tasks SET status = 'PENDING',
+      retry_count = COALESCE(retry_count,0) + 1, updated_at = ?
+      WHERE id = ? AND status = 'FAILED'`).run(t, entry.task_id).changes > 0;
+    if (!taskRequeued) return { ok: false, error: 'task_not_failed' };
     db.prepare("UPDATE event_dlq SET status = 'REQUEUED', attempts = attempts + 1, updated_at = ? WHERE id = ?").run(t, entry.id);
     return { ok: true, id: entry.id, taskRequeued };
   } catch (error) {
@@ -163,7 +162,7 @@ export function dlqTick({ limit = 20, autoRestart = true, failedRetryThreshold =
     for (const task of dead) {
       const created = isolateFailedWorkflow({
         villaId: task.villa_id, taskId: task.id, agentId: task.agent_id,
-        code: 'TASK_RETRY_EXHAUSTED', message: `${task.title}: ${String(task.result || '').slice(0, 200)}`,
+        code: TASK_RETRY_EXHAUSTED, message: `${task.title}: ${String(task.result || '').slice(0, 200)}`,
       });
       if (created.ok && !created.duplicate) result.isolated += 1;
       else if (!created.ok) result.errors.push(created.error);
@@ -173,15 +172,17 @@ export function dlqTick({ limit = 20, autoRestart = true, failedRetryThreshold =
       WHERE status = 'OPEN' ORDER BY created_at ASC LIMIT ?`).all(limit);
     result.scanned = open.length;
     for (const entry of open) {
-      if (autoRestart && entry.attempts < MAX_ATTEMPTS && entry.task_id) {
+      const task = entry.task_id && db.prepare('SELECT status, retry_count FROM tasks WHERE id = ?').get(entry.task_id);
+      const exhausted = entry.code === TASK_RETRY_EXHAUSTED || (task && Number(task.retry_count || 0) >= failedRetryThreshold);
+      if (autoRestart && !exhausted && entry.attempts < MAX_ATTEMPTS && task?.status === 'FAILED') {
         const out = restartFailedWorkflow(entry.id);
-        if (out.ok) result.restarted += 1; else result.errors.push(out.error);
-        continue;
+        if (out.ok) { result.restarted += 1; continue; }
+        result.errors.push(out.error);
       }
       db.prepare("UPDATE event_dlq SET status = 'ESCALATED', updated_at = ? WHERE id = ?").run(t, entry.id);
       db.prepare('INSERT INTO event_alerts (dlq_id, villa_id, severity, message, created_at) VALUES (?,?,?,?,?)')
-        .run(entry.id, entry.villa_id, entry.attempts >= MAX_ATTEMPTS ? 'critical' : 'warn',
-          `Workflow ${entry.code} nach ${entry.attempts} Versuchen aufgegeben (Task ${entry.task_id ?? '-'})`, t);
+        .run(entry.id, entry.villa_id, (exhausted || entry.attempts >= MAX_ATTEMPTS) ? 'critical' : 'warn',
+          exhausted ? `Retry-Budget erschoepft (Task ${entry.task_id ?? '-'})` : `Workflow ${entry.code} nach ${entry.attempts} Versuchen aufgegeben (Task ${entry.task_id ?? '-'})`, t);
       result.escalated += 1;
       result.alerts += 1;
     }
