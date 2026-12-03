@@ -4,6 +4,7 @@ import { neuralNetworkStatus, activateNeuralNetwork, deactivateNeuralNetwork } f
 import {cachedRuntimeCapabilityInventory} from './runtime-capabilities.mjs';
 import {villaDiagnostics} from './villa-diagnostics.mjs';
 import { VERSION } from './version.mjs';
+import { inspectHunter } from './unified-route-hunter.mjs';
 import { studioStatus,proposeDesigns,selectDesign,createPreviewSession,serveStudioPreview } from './studio.mjs';
 import { castOverview,createPersona,createWardrobePack,listPersonas,listWardrobePacks,personaCard,personaDetail,resolveLook,updatePersona } from './persona-packs.mjs';
 import { activeDirections,consumeDirections,directorHistory,directorStatus,postInstruction } from './director-chat.mjs';
@@ -803,7 +804,11 @@ async function api(req, res, url) {
       return json(res,200,{text:out?.text||out?.content||out?.message?.content||String(out||''),provider:out?.provider||null,route:out?.route||null});
     } catch(e) { return json(res,503,{error:String(e?.message||e).slice(0,300)}); }
   }
-  if (p === '/api/llm/status' && m === 'GET') return json(res,200,routingStatus());
+  if (p === '/api/llm/status' && m === 'GET') {
+    const status = routingStatus();
+    const unifiedRouter = await inspectHunter({ freeOnly: status.freeOnly, budgetAllowsPaid: tokenBudgetStatus().paidRoutesAllowed });
+    return json(res,200,{ ...status, unifiedRouter });
+  }
   if (p === '/api/admin/configured-routes/probe' && m === 'POST') {
     if (!isAdmin) return json(res, needAuth ? 401 : 403, { error: 'Administrator role required.' });
     const { probeConfiguredRoutes } = await import('./route-generator-agent.mjs');
