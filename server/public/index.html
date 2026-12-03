@@ -148,6 +148,12 @@
     <section class="section-block route-control"><div class="section-head"><div><p class="eyebrow">LLM ORCHESTRIERUNG</p><h2>KI-Routenkette</h2></div><span id="routeCount" class="section-pill">0</span></div>
       <p class="hint">Routinearbeit bevorzugt lokal; komplexe Aufgaben folgen einer priorisierten Ausweichkette. Schlüssel bleiben im Secret-Speicher.</p>
       <div id="routePolicy" class="route-policy"><span>Routine · lokal zuerst</span><span>Komplex · Qualitätskette</span><span id="routeFreePolicy">Free-only: –</span></div>
+      <div id="unifiedRouter" class="route-chain" hidden>
+        <p id="unifiedRouterActive" class="hint" role="status"></p>
+        <p id="unifiedRouterChain" class="hint"></p>
+        <label>Verfügbare Modelle im zentralen Router <select id="unifiedRouterModels" aria-describedby="unifiedRouterModelsHint"></select></label>
+        <p id="unifiedRouterModelsHint" class="hint">Modellübersicht; automatisches Routing bleibt aktiv.</p>
+      </div>
       <div class="route-chain-grid"><article class="route-chain"><h3>Routine</h3><div id="routeRoutineChain" class="route-chain-list"></div></article><article class="route-chain"><h3>Komplexe Aufgaben</h3><div id="routeQualityChain" class="route-chain-list"></div></article></div>
       <div class="section-head compact-head"><h3>Konfigurierte Routen</h3><span id="routeHealth" class="hint">Status lädt …</span></div>
       <div id="routeList" class="list"></div>

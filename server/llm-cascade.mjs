@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { freeOnlyEnabled,isLocalRoute,isTrustedSelfHostedRoute,isVercelAiGatewayEnabled,routeAllowedByCostPolicy,routeTier } from './llm-config.mjs';
 import { withOtelSpan } from './otel.mjs';
+import { isManagedHunterRoute } from './unified-route-hunter.mjs';
 const finiteLimit=(value,fallback,min,max)=>{const n=Number(value);return Number.isFinite(n)&&n>0?Math.max(min,Math.min(max,Math.floor(n))):fallback;};
 export const normalizeEndpoint=value=>String(value||'').replace(/\/+$/,'');
 export class LlmUnavailableError extends Error {
@@ -12,7 +13,7 @@ export function orderCascadeRoutes(routes,{role='',strategy='',freeOnlyMode=free
  const checkedAt=Date.now();
  const verifiedCloud=r=>!isLocalRoute(r)&&r.status==='OK'&&Number(r.last_used)>0&&checkedAt-Number(r.last_used)>=0&&checkedAt-Number(r.last_used)<300000;
  return routes.filter(r=>r.provider!=='offline'&&routeAllowedByCostPolicy(r,{freeOnlyMode}))
-  .sort((a,b)=>(preferredModel?Number(String(b.model||'')===preferredModel)-Number(String(a.model||'')===preferredModel):0)||(localFirst?Number(!isLocalRoute(a))-Number(!isLocalRoute(b)):0)||Number(verifiedCloud(b))-Number(verifiedCloud(a))||routeTier(a)-routeTier(b)||Number(a.priority)-Number(b.priority)||Number(b.weight||1)-Number(a.weight||1)||Number(a.last_used||0)-Number(b.last_used||0)||a.id-b.id);
+  .sort((a,b)=>Number(isManagedHunterRoute(b))-Number(isManagedHunterRoute(a))||(preferredModel?Number(String(b.model||'')===preferredModel)-Number(String(a.model||'')===preferredModel):0)||(localFirst?Number(!isLocalRoute(a))-Number(!isLocalRoute(b)):0)||Number(verifiedCloud(b))-Number(verifiedCloud(a))||routeTier(a)-routeTier(b)||Number(a.priority)-Number(b.priority)||Number(b.weight||1)-Number(a.weight||1)||Number(a.last_used||0)-Number(b.last_used||0)||a.id-b.id);
 }
 /** Single pass, no cooldown sleeps and no duplicate endpoint/model attempts. */
 export function createCascade({routes,key,call,success=()=>{},failure=()=>{},clock=Date.now,freeOnly=freeOnlyEnabled}) {
@@ -76,6 +77,8 @@ export function createCascade({routes,key,call,success=()=>{},failure=()=>{},clo
    }catch{return false;}
   };
   const scopedRoutes=configuredRoutes.filter(r=>{
+   if(isManagedHunterRoute(r)) return !opts.routeScope || opts.routeScope==='any';
+   if(String(opts.preferredModel||'').startsWith('hunter:') && !['hunter:auto','hunter:free','hunter:local'].includes(opts.preferredModel)) return false;
    if(opts.routeScope==='selfHostedOnly')return (isLocalRoute(r)||isTrustedSelfHostedRoute(r))&&isApprovedHost(r);
    if(opts.routeScope==='offlineOnly'){
     if(!isLocalRoute(r))return false;

@@ -513,7 +513,26 @@ async function renderChain(targetId, chain) {
   const el = document.getElementById(targetId);
   if (!el) return;
   if (!Array.isArray(chain) || !chain.length) { el.innerHTML = '<p class="hint">Keine passende, konfigurierte Route verfügbar.</p>'; return; }
-  el.innerHTML = chain.map((r, i) => `<div class="chain-node"><span class="chain-position">${i + 1}</span><div><b>${esc(r.name)}</b><small>${esc(r.model || r.provider)} · ${r.local ? 'lokal' : r.free ? 'kostenlos' : 'Cloud'}</small></div>${i < chain.length - 1 ? '<span class="chain-arrow" aria-hidden="true">↓</span>' : ''}</div>`).join('');
+  el.innerHTML = chain.map((r, i) => `<div class="chain-node"><span class="chain-position">${i + 1}</span><div><b>${esc(r.name)}</b><small>${esc(r.model || r.provider)} · ${r.central ? 'zentrale Kaskade' : r.local ? 'lokal' : r.free ? 'kostenlos' : 'Cloud'}</small></div>${i < chain.length - 1 ? '<span class="chain-arrow" aria-hidden="true">↓</span>' : ''}</div>`).join('');
+}
+function renderUnifiedRouter(router) {
+  const panel = document.getElementById('unifiedRouter');
+  if (!panel) return;
+  panel.hidden = !router;
+  if (!router) return;
+  const active = router.activeRoute;
+  const tier = active?.costTier === 'prepaid_payg' ? 'Prepaid' : active?.local ? '0 € Lokal' : '0 € Free';
+  document.getElementById('unifiedRouterActive').textContent = !router.available
+    ? 'Zentraler Router nicht erreichbar · lokale Reserve'
+    : active ? 'Zuletzt aktiv: ' + active.provider + ' · ' + tier : 'Zentraler Router bereit · noch keine Antwort';
+  document.getElementById('unifiedRouterChain').textContent = router.stages.map(stage =>
+    stage.name + ' (' + (stage.stage === 3 && !router.prepaidEnabled ? 'aus' : stage.ready ? 'bereit' : 'nicht bereit') + ')'
+  ).join(' → ');
+  const select = document.getElementById('unifiedRouterModels');
+  const current = select.value;
+  select.replaceChildren(...router.models.map(model => new Option(model.name, model.id)));
+  if (router.models.some(model => model.id === current)) select.value = current;
+  select.disabled = router.models.length === 0;
 }
 async function loadRoutes() {
   const [routes, status] = await Promise.all([api('/api/routes'), api('/api/llm/status')]);
@@ -523,6 +542,7 @@ async function loadRoutes() {
     renderChain('routeRoutineChain', status.routineChain);
     renderChain('routeQualityChain', status.qualityChain);
     $('#routeFreePolicy').textContent = `Free-only: ${status.freeOnly ? 'aktiv' : 'aus'}`;
+    renderUnifiedRouter(status.unifiedRouter);
   }
   const available = (status.routes || []).filter(r => r.eligible).length;
   const verified = (status.routes || []).filter(r => r.eligible && r.status==='OK').length;
