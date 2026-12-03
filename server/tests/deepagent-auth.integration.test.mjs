@@ -127,7 +127,15 @@ test('DeepAgent endpoints require login and isolate projects, chat and files by 
   assert.equal(typeof (await initialDetail.json()).development?.pending, 'boolean');
   const workflowResponse = await fetch(`${base}/api/deep/projects/${projectId}/completion`, {headers: auth(tokenA)});
   assert.equal(workflowResponse.status, 200);
-  const {workflow} = await workflowResponse.json();
+  const {workflow, computer} = await workflowResponse.json();
+  assert.equal(computer.available, false);
+  assert.equal(computer.recordedState, null);
+  const computerResponse = await fetch(base + '/api/deep/projects/' + projectId + '/computer', {headers: auth(tokenA)});
+  assert.equal(computerResponse.status, 200);
+  assert.equal(computerResponse.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await computerResponse.json(),computer);
+  const anonymousComputer = await fetch(base + '/api/deep/projects/' + projectId + '/computer');
+  assert.equal(anonymousComputer.status,401);
   assert.equal(typeof workflow.pending, 'boolean');
   assert.ok(['CREATED','RUNNING','QUEUED','BLOCKED','FAILED','COMPLETED'].includes(workflow.handoffStatus));
 
@@ -330,7 +338,12 @@ test('DeepAgent endpoints require login and isolate projects, chat and files by 
   assert.equal(otherList.status, 200);
   assert.ok(!(await otherList.json()).some((project) => project.id === projectId));
 
+  const owningStudio = await fetch(base + '/api/studio/villas/' + villaId, {headers: auth(tokenA)});
+  assert.equal(owningStudio.status, 200);
+  assert.deepEqual((await owningStudio.json()).computer,computer);
+
   for (const [method, path, body] of [
+    ['GET', '/api/deep/projects/' + projectId + '/computer'],
     ['GET', `/api/deep/projects/${projectId}`],
     ['GET', `/api/deep/projects/${projectId}/completion`],
     ['POST', `/api/deep/projects/${projectId}/develop`, {}],

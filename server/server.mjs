@@ -46,6 +46,7 @@ import { classifyDeepDevelopmentIntent } from './deep-intent.mjs';
 import { scanHandoverArtifacts } from './handover-artifacts.mjs';
 import { createDeepProject, listDeepProjects, deepProjectDetail, deepProjectDevelopmentStatus, deepChat, enqueueDeepFollowUp, addDeepFile, deepFileById, deepPreviewFile, deleteDeepProject, deepProjectDir, linkDeepProjectVilla, isDeepProjectDeveloping, isInitialPlanPending, prepareDeepProjectHandover, runDeepProjectDevelopmentOnce, transitionDeepMission, getDeepMission, latestDeepMission } from './deepagent.mjs';
 import { projectReadiness } from './deep-completion.mjs';
+import {dotComputerProjectStatus} from './dot-computer-status.mjs';
 import { keyforgeTick, keyforgeStatus } from './keyforge.mjs';
 import { routeforgeTick, routeforgeStatus } from './routeforge.mjs';
 import { studioStatus as routeStudioStatus, eliteRanking as routeEliteRanking, simulateChain as routeSimulateChain, saveChain as routeSaveChain, listChains as routeListChains, buildChainFromGoal as routeChainFromGoal, recordSimulation as routeRecordSim } from './route-studio.mjs';
@@ -784,7 +785,10 @@ async function api(req, res, url) {
   if(parts[0]==='api'&&parts[1]==='studio'&&parts[2]==='villas'&&/^\d+$/.test(parts[3]||'')) {
     const id=Number(parts[3]);
     if (!canAccessLinkedVilla(id)) return json(res, 404, {error: 'Villa nicht gefunden'});
-    if(parts.length===4&&m==='GET')return json(res,200,studioStatus(id));
+    if(parts.length===4&&m==='GET'){
+      const computer=dotComputerProjectStatus(db,{villaId:id,ownerId:user?.id});
+      return json(res,200,{...studioStatus(id),...(computer?{computer}:{})});
+    }
     if(parts[4]==='designs'&&m==='POST')return json(res,200,await proposeDesigns(id));
     if(parts[4]==='design-selection'&&m==='POST'){const body=await readBody(req);return json(res,200,selectDesign(id,Number(body.designId),Number(body.index)));}
     if(parts[4]==='preview-session'&&m==='POST')return json(res,200,createPreviewSession(id));
@@ -1560,6 +1564,10 @@ async function api(req, res, url) {
       ? json(res, 200, { ok: true, deleted: true })
       : json(res, 404, { error: 'Projekt nicht gefunden' });
   }
+  if (parts[0] === 'api' && parts[1] === 'deep' && parts[2] === 'projects' && parts.length === 5 && parts[4] === 'computer' && m === 'GET') {
+    const computer=dotComputerProjectStatus(db,{projectId:Number(parts[3]),ownerId:user?.id});
+    return computer ? json(res,200,computer) : json(res,404,{error:'Projekt nicht gefunden'});
+  }
   /* ---- Deep-Projekt: Fertigstellungs-Bericht inkl. Live-Ansicht ---- */
   if (parts[0] === 'api' && parts[1] === 'deep' && parts[2] === 'projects' && parts[3] && parts[4] === 'completion' && m === 'GET') {
     const projectId = Number(parts[3]);
@@ -1567,7 +1575,8 @@ async function api(req, res, url) {
     const report = projectReadiness(projectId);
     if (!report) return json(res, 404, { error: 'Projekt nicht gefunden' });
     const mission = latestDeepMission(projectId);
-    return json(res, 200, { ...report, workflow: {
+    const computer=dotComputerProjectStatus(db,{projectId,ownerId:user?.id});
+    return json(res, 200, { ...report, ...(computer?{computer}:{}), workflow: {
       pending: isDeepProjectDeveloping(projectId),
       handoffStatus: mission?.status ?? null,
       errorCode: mission?.error_code ?? null

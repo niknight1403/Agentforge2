@@ -786,6 +786,20 @@ private fun DeepWorkflowPanel(
         } else if (completion == null) {
             Text("Workflow-Status wird geladen …", color = TextMuted)
         } else {
+            completion.optJSONObject("computer")?.let { computer ->
+                GlassCard(accent = ElectricBlue, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                        Text("Dot-Computer", color = TextMain, fontWeight = FontWeight.Bold)
+                        val message = when (computer.optString("reason")) {
+                            "DISABLED" -> "Der isolierte Computer ist noch nicht freigeschaltet."
+                            "NOT_CONFIGURED" -> "Der isolierte Computer ist noch nicht eingerichtet."
+                            "WORKER_NOT_CONNECTED" -> "Der geprüfte Runner ist noch nicht mit diesem Hub verbunden."
+                            else -> "Der Computer-Status ist unbekannt."
+                        }
+                        Text(message, color = TextMuted)
+                    }
+                }
+            }
             val workflow = completion.optJSONObject("workflow")
             if (workflow != null) {
                 val handoff = when {
