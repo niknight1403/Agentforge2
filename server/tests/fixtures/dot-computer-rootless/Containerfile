@@ -1,0 +1,4 @@
+FROM scratch
+COPY probe /usr/local/bin/vf-dot-init
+USER 65532:65532
+ENTRYPOINT ["/usr/local/bin/vf-dot-init"]

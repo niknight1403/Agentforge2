@@ -268,6 +268,10 @@
           <p class="hint">Planstatus aus den zugeordneten Aufgaben</p><div id="studioPhases" class="studio-phases"></div>
           <p id="studioWorkflowSummary" class="hint" role="status" aria-live="polite">Workflow wird geladen …</p>
           <details><summary>Aufgaben und Fehler anzeigen</summary><div id="studioWorkflowTasks" class="studio-workflow-tasks"></div></details>
+          <section id="studioComputer" aria-labelledby="studioComputerTitle" hidden>
+            <h4 id="studioComputerTitle">Dot-Computer</h4>
+            <p id="studioComputerStatus" class="hint"></p>
+          </section>
         </div>
       </section>
       <section class="studio-live-panel"><div class="section-head"><h3>▣ Live-Vorschau</h3><button id="studioRefresh" class="icon-button" aria-label="Vorschau aktualisieren">↻</button></div><label class="studio-live-toggle"><input id="studioLive" type="checkbox" checked> Automatisch aktualisieren</label><p id="studioPreviewHint" class="hint"></p><iframe id="studioPreview" title="Isolierte Projektvorschau" sandbox="allow-scripts" referrerpolicy="no-referrer" hidden></iframe></section>

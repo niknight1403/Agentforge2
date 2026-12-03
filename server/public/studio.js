@@ -5,6 +5,13 @@ let villaId=null,state=null,session=null,revision='',timer=null,loading=false,do
 const msg=(text,error=false)=>{el('#studioMessage').textContent=text;el('#studioMessage').style.color=error?'#ff9bab':'var(--muted)';};
 function render(){
  el('#studioProjectName').textContent=state.villa.name;
+ const computer=state.computer;
+ el('#studioComputer').hidden=!computer;
+ el('#studioComputerStatus').textContent=({
+  DISABLED:'Der isolierte Computer ist noch nicht freigeschaltet.',
+  NOT_CONFIGURED:'Der isolierte Computer ist noch nicht eingerichtet.',
+  WORKER_NOT_CONNECTED:'Der geprüfte Runner ist noch nicht mit diesem Hub verbunden.'
+ })[computer?.reason]||'';
  const projectRunning=['RUNNING','WAITING_FOR_MODEL'].includes(state.villa.status);
  el('#studioProjectStatus').textContent=projectRunning?'● DeepAgent aktiv':`● ${state.villa.status||'Status unbekannt'}`;
  el('#studioContinue').disabled=projectRunning;el('#studioContinue').textContent=projectRunning?'Entwicklung läuft':'▶ Autonome Entwicklung fortsetzen';
@@ -88,7 +95,7 @@ function bindPreviewFrame(){
  frame.addEventListener('error',()=>{if(!villaId)return;session=null;revision='';refresh();});
 }
 bindPreviewFrame();
-async function open(){if(!currentVilla?.villa?.id)return;villaId=currentVilla.villa.id;session=null;revision='';lastDeliveryCheck=0;downloadEvidence=null;el('#studioDownload').hidden=true;el('#studioDownloadHint').textContent='Prüfe Download …';el('#studioWorkflowSummary').textContent='Workflow wird geladen …';el('#studioWorkflowTasks').textContent='';el('#studioDialog').showModal();await refresh();timer=setInterval(()=>{if(el('#studioLive').checked)refresh();},3000);}
+async function open(){if(!currentVilla?.villa?.id)return;villaId=currentVilla.villa.id;el('#studioComputer').hidden=true;el('#studioComputerStatus').textContent='';session=null;revision='';lastDeliveryCheck=0;downloadEvidence=null;el('#studioDownload').hidden=true;el('#studioDownloadHint').textContent='Prüfe Download …';el('#studioWorkflowSummary').textContent='Workflow wird geladen …';el('#studioWorkflowTasks').textContent='';el('#studioDialog').showModal();await refresh();timer=setInterval(()=>{if(el('#studioLive').checked)refresh();},3000);}
 el('#studioOpenBtn').onclick=open;
 el('#studioCloseBtn').onclick=()=>el('#studioDialog').close();
 el('#studioDialog').addEventListener('close',()=>{clearInterval(timer);timer=null;el('#studioPreview').removeAttribute('src');villaId=null;session=null;downloadEvidence=null;lastDeliveryCheck=0;});
