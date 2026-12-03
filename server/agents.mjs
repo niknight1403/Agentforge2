@@ -2041,6 +2041,16 @@ export function selectTaskAgent(villaId, task, role = guessRole(task)) {
     db.prepare('SELECT * FROM agents WHERE villa_id = ? AND is_root = 1').get(villaId);
 }
 
+// Only vetted diagnosis strings enter the next model prompt, never raw shell output.
+export function missingTestRunnerHint(result) {
+  const prior = String(result || '').slice(0, 1600);
+  if (!/^Qualitaetstor blockiert \(Umgebung\):/.test(prior)) return '';
+  const runner = /(?:^|\n)(?:\s*sh:\s*(?:\d+:\s*)?)?(jest|vitest|mocha|playwright|vite): (?:not found|command not found)\b/im.exec(prior)?.[1]
+    || /Cannot find (?:package|module) ['"](jest|vitest|mocha|playwright|vite)['"]/i.exec(prior)?.[1];
+  if (!runner) return '';
+  return `LETZTER ECHTER TESTFEHLER: ${runner.toLowerCase()} fehlt in dieser Sandbox. Wiederhole den unveränderten Testbefehl jetzt nicht. Prüfe zuerst package.json und die echten Quelldateien. Ergänze fehlende Implementierung und aussagekräftige Tests mit den vorhandenen Projektwerkzeugen. Wenn die Projektanforderungen keinen bestimmten Runner verlangen und keine vorhandenen Tests verloren gehen, migriere den fehlenden Runner mitsamt den Tests auf node:test. Ersetze den Eintrag test nur dann passend; danach Build, Test und Nutzerfluss wirklich ausführen. Keine Paketinstallation, keine leeren Testläufe, keine Platzhalter. Wenn die Abhängigkeit zwingend und nicht verfügbar ist, melde den Blocker.`;
+}
+
 export async function executeTask(villaId, task, executionOptions = {}) {
   const role = guessRole(task);
   const agent = selectTaskAgent(villaId, task, role);
@@ -2061,6 +2071,10 @@ export async function executeTask(villaId, task, executionOptions = {}) {
     "SELECT title, result FROM tasks WHERE villa_id = ? AND status = 'DONE' ORDER BY id DESC LIMIT 4"
   ).all(villaId).map((t) => `- ${t.title}: ${String(t.result || '').replace(/\s+/g, ' ').slice(0, 160)}`).join('\n');
   const codeRole = ['CODER', 'REVIEWER', 'TESTER', 'ARCHITECT', 'INTEGRATOR', 'AGENT_BUILDER', 'AUTOPILOT_BUILDER', 'TOOL_BUILDER', 'ROUTE_BUILDER', 'MULTI_OPTIMIZER'].includes(role);
+  const recentEnvironmentBlock = codeRole && deliveryProfile(villaId).id === 'software'
+    ? db.prepare("SELECT result FROM tasks WHERE villa_id=? AND status='FAILED' AND result LIKE 'Qualitaetstor blockiert (Umgebung):%' ORDER BY updated_at DESC LIMIT 1").get(villaId)?.result
+    : '';
+  const dependencyHint = codeRole && (missingTestRunnerHint(task.result) || missingTestRunnerHint(recentEnvironmentBlock));
   const prompt = [
     'Projekt-Kontext (richtet deine Arbeit an diesem Projekt aus):',
     profile,
@@ -2069,6 +2083,7 @@ export async function executeTask(villaId, task, executionOptions = {}) {
     `Deine Teilaufgabe: ${task.title}`,
     `Beschreibung: ${task.description}`,
     recoveryHint,
+    dependencyHint,
     '',
     codeRole
       ? 'Liefere ECHTEN CODE: Schreibe die Umsetzung als echte Dateien mit code_write in den Projektordner (z.B. src/main.py, tests/, package.json, requirements.txt). Reine Berichte ohne neue Dateien reissen das Qualitaetstor. Verwende vorhandene Werkzeuge; Paketdownloads sind gesperrt. Fuer einfache JavaScript-Webprojekte nutze echte Build-, Test- und Smoke-Skripte mit Standardmodulen, wenn keine zusaetzlichen Abhaengigkeiten vorgesehen sind. Nutze project_read/project_search/project_run zum Pruefen und sichere Ergebnisnotizen zusaetzlich mit artifact_write/artifact_patch.'
