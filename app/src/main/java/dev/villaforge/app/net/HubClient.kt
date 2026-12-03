@@ -480,22 +480,12 @@ class HubClient(context: Context) {
     suspend fun deepDevelopProject(id: Long): JSONObject =
         JSONObject(execute("POST", "/api/deep/projects/$id/bootstrap", JSONObject()))
 
-    /** Live-Arbeitsplatz: belegter Fertigstellungsstand plus Admin-Runtime-Werkzeuge. */
-    suspend fun deepWorkspace(id: Long): JSONObject = withContext(Dispatchers.IO) {
-        val completion = JSONObject(execute("GET", "/api/deep/projects/$id/completion"))
-        // Runtime inventory is intentionally admin-only. A 403 must not hide
-        // the project completion report from ordinary authenticated users.
-        val runtime = try {
-            JSONObject(execute("GET", "/api/system/runtime-capabilities"))
-        } catch (error: HubException) {
-            if (error.code == 403) null else throw error
-        }
-        JSONObject()
-            .put("completion", completion)
-            .put("capabilities", runtime?.optJSONArray("capabilities") ?: JSONArray())
-            .put("capabilitiesRestricted", runtime == null)
-            .put("capabilityNote", runtime?.optString("note").orEmpty())
-    }
+    /** Projektabnahme ist nicht von den Administrator-Werkzeugen abhängig. */
+    suspend fun deepWorkspaceCompletion(id: Long): JSONObject =
+        JSONObject(execute("GET", "/api/deep/projects/$id/completion"))
+
+    suspend fun deepRuntimeInventory(): JSONObject =
+        JSONObject(execute("GET", "/api/system/runtime-capabilities"))
 
     /** Löscht genau dieses Deep-Projekt samt Chat und Anhängen. */
     suspend fun deepDeleteProject(id: Long): JSONObject =
