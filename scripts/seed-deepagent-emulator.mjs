@@ -2,9 +2,9 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { db, now } from '../server/db.mjs';
-import { linkDeepProjectVilla } from '../server/deepagent.mjs';
+import { deepProjectDir, linkDeepProjectVilla } from '../server/deepagent.mjs';
 
-if (process.env.VF_TEST !== '1' || !process.env.DEEP_DIR || !process.env.VF_DB) {
+if (process.env.VF_TEST !== '1' || !process.env.DEEP_DIR || !process.env.VF_DB || !process.env.VF_WORKSPACE) {
   throw new Error('Refusing to seed outside an isolated VF_TEST database and project directory');
 }
 
@@ -19,7 +19,7 @@ linkDeepProjectVilla(projectId, villaId);
 db.prepare('INSERT INTO deep_messages (project_id, role, content, created_at) VALUES (?,?,?,?)')
   .run(projectId, 'assistant', 'Der isolierte DeepAgent-Arbeitsplatz ist bereit.', created);
 
-const dist = join(process.env.DEEP_DIR, String(projectId), 'dist');
+const dist = join(deepProjectDir(projectId), 'dist');
 mkdirSync(dist, { recursive: true });
 writeFileSync(join(dist, 'index.html'), '<!doctype html><html lang="de"><meta name="viewport" content="width=device-width,initial-scale=1"><title>VillaForge E2E</title><style>body{background:#122037;color:#fff;font:20px sans-serif;padding:24px}</style><h1>LIVE VORSCHAU TEST</h1><p>Isolierter Web-Build für den Android-Emulator.</p></html>');
 console.log(JSON.stringify({ projectId, villaId, fixture: join(dist, 'index.html') }));
