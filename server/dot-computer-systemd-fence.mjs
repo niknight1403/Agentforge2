@@ -59,7 +59,7 @@ export function createDotComputerSystemdFence({
       if(!before||before.Id!==unit||before.LoadState!=='loaded'||before.FragmentPath!==template||
         before.InvocationID!==worker[1]||before.Restart!=='no'||before.KillMode!=='control-group'||before.Delegate!=='no'||
         typeof group!=='string'||!group.startsWith(prefix)||!group.endsWith('/'+unit)||
-        !/^\/[A-Za-z0-9_@./-]+$/.test(group)||group.split('/').slice(1).some(part=>!part||part==='.'||part==='..'))
+        !/^\/[A-Za-z0-9_@./-]+$/.test(group.replaceAll('\\x2d','-'))||group.split('/').slice(1).some(part=>!part||part==='.'||part==='..'))
         return fail();
       // The exact generation-specific instance is masked before stopping
       // so no pending restart or second caller can relaunch it.
