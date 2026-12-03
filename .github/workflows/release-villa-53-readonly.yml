@@ -1,0 +1,74 @@
+name: Read-only release Villa diagnosis
+on:
+  push:
+    branches: ['diag/live-villa-53-release']
+    paths: ['.github/workflows/release-villa-53-readonly.yml']
+permissions:
+  contents: read
+jobs:
+  inspect:
+    if: github.ref == 'refs/heads/diag/live-villa-53-release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Read current state of the existing proof project
+        env:
+          VF_ADMIN_EMAIL: ${{ secrets.VF_ADMIN_EMAIL }}
+          VF_ADMIN_PASSWORD: ${{ secrets.VF_ADMIN_PASSWORD }}
+        run: |
+          node --input-type=module <<'JS'
+          const base = 'https://hub.cybersarah-ki.com';
+          const projectId = 14, villaId = 53;
+          let token = '';
+          async function call(path, body) {
+            const r = await fetch(base + path, {
+              method: body ? 'POST' : 'GET',
+              headers: { 'content-type': 'application/json', ...(token ? { authorization: 'Bearer '+token } : {}) },
+              ...(body ? { body: JSON.stringify(body) } : {}),
+              redirect:'error', signal: AbortSignal.timeout(15000)
+            });
+            if (!r.ok) return { http: r.status };
+            return r.json();
+          }
+          function code(x) {
+            return typeof x === 'string' && /^[A-Z][A-Z0-9_]{0,62}$/.test(x) ? x : null;
+          }
+          function count(x) { return Number.isSafeInteger(x) && x >= 0 ? x : null; }
+          function statusCounts(tasks) {
+            const statuses = ['PENDING','READY','RUNNING','REVIEW','DONE','FAILED','BLOCKED','CANCELLED'];
+            return Object.fromEntries(statuses.map(s=>[s,(Array.isArray(tasks)?tasks:[]).filter(t=>t.status===s).length]));
+          }
+          try {
+            const login = await call('/api/auth/login', { email:process.env.VF_ADMIN_EMAIL, password:process.env.VF_ADMIN_PASSWORD });
+            if (!login.token || typeof login.token !== 'string') throw Error('LOGIN_FAILED');
+            token=login.token;
+            const [detail,completion,product,scheduler,delivery] = await Promise.all([
+              call('/api/villas/'+villaId), call('/api/deep/projects/'+projectId+'/completion'),
+              call('/api/villas/'+villaId+'/product'),call('/api/scheduler'),call('/api/villas/'+villaId+'/delivery-evidence')
+            ]);
+            const retry=scheduler.retryDetails?.[villaId], last=scheduler.lastStart?.[villaId];
+            const ids = x => Array.isArray(x) ? x.map(Number) : [];
+            const allowedChecks=['build','tests','smoke','quality'];
+            const allowedCheckStates=['passed','failed','missing','environment','blocked','stale','running','pending','skipped','unknown'];
+            const checks=Object.fromEntries(allowedChecks.map(k=>[k,product.readiness?.checks?.[k]?.status]).filter(([,v])=>allowedCheckStates.includes(v)));
+            console.log('RELEASE_VILLA_STATE',JSON.stringify({
+              projectId,villaId,http:[detail.http,completion.http,product.http,scheduler.http,delivery.http].map(x=>x??200),
+              villaStatus:code(detail.villa?.status),running:detail.running===true,
+              tasks:statusCounts(detail.tasks),missionStatus:code(completion.workflow?.status),missionError:code(completion.workflow?.errorCode),
+              scheduler:{
+                slots:count(scheduler.slots),spent:ids(scheduler.active).length,queued:count(scheduler.queued),
+                targetActive:ids(scheduler.active).includes(villaId),targetQueued:ids(scheduler.queue).includes(villaId),
+                targetRetrying:ids(scheduler.retrying).includes(villaId),retryReason:code(retry?.reason),
+                targetFocusIsAnother:Boolean(scheduler.focusVillaId && Number(scheduler.focusVillaId)!==villaId),
+                lastStartCode:code(last?.reason||last?.code),lastStartAt:count(last?.at)
+              },
+              verified:product.verified===true,sourceFiles:count(product.readiness?.sourceFiles),
+              unfinished:count(product.unfinishedTasks),checks,
+              buildStatus:['none','running','ready','failed','unverified'].includes(delivery.buildStatus)?delivery.buildStatus:null,
+              downloadAvailable:delivery.downloadAvailable===true
+            }));
+          } catch {
+            console.error('Read-only production diagnosis failed.');
+            process.exitCode = 1;
+          }
+          JS
