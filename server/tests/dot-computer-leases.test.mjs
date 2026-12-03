@@ -67,3 +67,47 @@ test('recovery cannot access another owner, accept another token or release capa
     assert.equal(ledger.request(2,10,'start',{admission}).ok,true);
   }finally{db.close();}
 });
+
+test('private dispatch lists bounded pending transitions but never active or quarantined leases',()=>{
+  const {db,ledger,leases,claim,move,admission}=setup();
+  try{
+    db.exec('INSERT INTO deep_projects VALUES (3,30),(4,40)');
+    ledger.ensure(3,30);
+    assert.ok(ledger.request(3,30,'start',{admission}).ok);
+    ledger.ensure(4,40);
+    assert.ok(ledger.request(4,40,'start',{admission}).ok);
+    db.exec('UPDATE deep_projects SET owner_user_id=41 WHERE id=4');
+    const {workerId,...expected}=claim;
+    assert.equal(leases.listPendingDispatch(1).length,1);
+    assert.throws(()=>leases.listPendingDispatch(65),RangeError);
+    const visible=leases.listPendingDispatch();
+    assert.equal(visible.length,2);
+    assert.deepEqual(visible.find(item=>item.projectId===1),expected);
+    assert.deepEqual(visible.map(item=>item.projectId).sort(),[1,3]);
+    const {permit}=leases.claim({...expected,workerId});
+    assert.ok(permit);
+    assert.deepEqual(leases.listPendingDispatch().map(item=>item.projectId),[3]);
+    move(1000);
+    // Expired but not reconciled is still unsafe to dispatch.
+    assert.deepEqual(leases.listPendingDispatch().map(item=>item.projectId),[3]);
+    assert.equal(leases.expireBatch(),1);
+    assert.deepEqual(leases.listPendingDispatch().map(item=>item.projectId),[3]);
+    assert.equal(leases.claim(claim).ok,false);
+  }finally{db.close();}
+});
+
+test('recovery cannot consume a stored lease from a different owner scope',()=>{
+  const {db,leases,claim,move}=setup();
+  try{
+    assert.ok(leases.claim(claim).ok);
+    move(1000);
+    assert.equal(leases.expireBatch(),1);
+    db.exec('UPDATE dot_computer_worker_leases SET owner_user_id=99');
+    assert.equal(leases.reserveRecovery(claim).code,'DOT_COMPUTER_RECOVERY_NOT_ALLOWED');
+    db.exec('UPDATE dot_computer_worker_leases SET owner_user_id=10');
+    const recovery=leases.reserveRecovery(claim);
+    assert.ok(recovery.ok);
+    db.exec('UPDATE dot_computer_worker_leases SET project_id=2');
+    assert.equal(leases.finishRecovery(recovery.permit).code,'DOT_COMPUTER_RECOVERY_NOT_ALLOWED');
+  }finally{db.close();}
+});

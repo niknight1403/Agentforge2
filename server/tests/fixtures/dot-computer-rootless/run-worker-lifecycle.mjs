@@ -41,11 +41,13 @@ try{
   assert.equal(ledger.request(1,10,'start',{admission}).ok,true);
   const request={projectId:1,ownerId:10,sessionId:id,generation:1};
   assert.equal((await worker.start({...request,ownerId:20})).code,'DOT_COMPUTER_STALE_OPERATION');
-  const started=await worker.start(request);
+  assert.deepEqual(leases.listPendingDispatch(),[{...request,state:'STARTING'}]);
+  const started=await worker.start(leases.listPendingDispatch(1)[0]);
   assert.equal(started.session?.state,'RUNNING',JSON.stringify(started));
   assert.equal(ledger.request(1,10,'stop').ok,true);
   assert.equal((await worker.stop(request)).code,'DOT_COMPUTER_STALE_OPERATION');
-  const stopped=await worker.stop({...request,generation:2});
+  assert.deepEqual(leases.listPendingDispatch(),[{...request,generation:2,state:'STOPPING'}]);
+  const stopped=await worker.stop(leases.listPendingDispatch(1)[0]);
   assert.equal(stopped.session?.state,'STOPPED',JSON.stringify(stopped));
   console.log('OWNER_BOUND_WORKER_START_STOP_CONFIRMED');
 

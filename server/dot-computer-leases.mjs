@@ -17,6 +17,14 @@ export function createDotComputerLeases(db,{now=Date.now,ttlMs=45_000}={}){
     "CREATE TABLE IF NOT EXISTS dot_computer_recovery_claims (session_id TEXT PRIMARY KEY, generation INTEGER NOT NULL, token_hash TEXT NOT NULL)");
   const session=db.prepare("SELECT s.session_id AS id,s.state,s.generation,s.project_id AS projectId,s.owner_user_id AS ownerId FROM dot_computer_sessions s JOIN deep_projects p ON p.id=s.project_id AND p.owner_user_id=s.owner_user_id WHERE s.session_id=? AND s.project_id=? AND s.owner_user_id=?");
   const read=db.prepare('SELECT * FROM dot_computer_worker_leases WHERE session_id=?');
+  const pendingDispatch=db.prepare(`SELECT s.session_id AS sessionId,s.project_id AS projectId,
+    s.owner_user_id AS ownerId,s.generation,s.state
+    FROM dot_computer_sessions s
+    JOIN deep_projects p ON p.id=s.project_id AND p.owner_user_id=s.owner_user_id
+    WHERE s.state IN ('STARTING','STOPPING') AND s.generation>0
+      AND NOT EXISTS (SELECT 1 FROM dot_computer_worker_leases l WHERE l.session_id=s.session_id)
+    ORDER BY s.updated_at,s.session_id LIMIT ?`);
+  const matchesScope=(lease,projectId,ownerId)=>lease?.project_id===projectId&&lease?.owner_user_id===ownerId;
   const quarantine=db.prepare("UPDATE dot_computer_worker_leases SET status='QUARANTINED' WHERE session_id=? AND generation=?");
   const transition=db.prepare('UPDATE dot_computer_sessions SET state=?,updated_at=? WHERE session_id=? AND generation=? AND state=?');
   const tx=work=>{
@@ -40,6 +48,12 @@ export function createDotComputerLeases(db,{now=Date.now,ttlMs=45_000}={}){
     return row?.generation===permit.generation&&pending.has(row.state)?row:null;
   }
   return Object.freeze({
+    // Trusted deployment inventory only. This snapshot confers no lease;
+    // a worker must still prove the exact generation with claim().
+    listPendingDispatch(limit=16){
+      if(!Number.isSafeInteger(limit)||limit<1||limit>64)throw new RangeError('Invalid Dot dispatch batch size');
+      return pendingDispatch.all(limit).map(row=>({...row}));
+    },
     claim({sessionId,projectId,ownerId,generation,workerId,state}={}){
       return tx(()=>{
         if(!key(sessionId)||!key(workerId)||!id(projectId)||!id(ownerId)||!id(generation)||!pending.has(state))return fail('DOT_COMPUTER_STALE_OPERATION');
@@ -84,7 +98,7 @@ export function createDotComputerLeases(db,{now=Date.now,ttlMs=45_000}={}){
       return tx(()=>{
         if(!key(sessionId)||!id(projectId)||!id(ownerId)||!id(generation))return fail('DOT_COMPUTER_STALE_OPERATION');
         const row=session.get(sessionId,projectId,ownerId),lease=read.get(sessionId);
-        if(row?.state!=='ERROR'||row.generation!==generation||lease?.status!=='QUARANTINED'||lease.generation!==generation)
+        if(row?.state!=='ERROR'||row.generation!==generation||lease?.status!=='QUARANTINED'||lease.generation!==generation||!matchesScope(lease,projectId,ownerId))
           return fail('DOT_COMPUTER_RECOVERY_NOT_ALLOWED');
         const token=randomBytes(24).toString('hex');
         const result=db.prepare('INSERT OR IGNORE INTO dot_computer_recovery_claims VALUES (?,?,?)')
@@ -103,7 +117,7 @@ export function createDotComputerLeases(db,{now=Date.now,ttlMs=45_000}={}){
         const lease=read.get(permit.sessionId);
         const claim=db.prepare('SELECT generation,token_hash FROM dot_computer_recovery_claims WHERE session_id=?').get(permit.sessionId);
         if(row?.state!=='ERROR'||row.generation!==permit.generation||lease?.status!=='QUARANTINED'||
-          lease.generation!==permit.generation||lease.worker_id!==permit.workerId||claim?.generation!==permit.generation||
+          lease.generation!==permit.generation||!matchesScope(lease,permit.projectId,permit.ownerId)||lease.worker_id!==permit.workerId||claim?.generation!==permit.generation||
           claim.token_hash!==hash(permit.token))return fail('DOT_COMPUTER_RECOVERY_NOT_ALLOWED');
         const t=now();
         if(!transition.run('STOPPED',t,row.id,row.generation,'ERROR').changes)
