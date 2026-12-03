@@ -20,9 +20,17 @@ static void check_limit(const char* path, unsigned long long expected, const cha
 }
 int main(int argc, char** argv) {
   if (argc == 2 && !strcmp(argv[1], "wait")) { sleep(60); return 0; }
+  if (argc == 3 && !strcmp(argv[1], "serve")) {
+    char* end = NULL;
+    unsigned long seconds = strtoul(argv[2], &end, 10);
+    check(end && *end == '\0' && seconds > 0 && seconds <= 3600, "FIXTURE_LIFETIME_INVALID");
+    sleep((unsigned int)seconds);
+    return 0;
+  }
+  int worker = argc == 2 && !strcmp(argv[1], "worker-check");
   check(getuid() != 0 && geteuid() != 0, "CONTAINER_UID_NOT_UNPRIVILEGED");
-  check_limit("/sys/fs/cgroup/memory.max", 128ULL * 1024 * 1024, "MEMORY_CAP_NOT_ENFORCED");
-  check_limit("/sys/fs/cgroup/pids.max", 64, "PID_CAP_NOT_ENFORCED");
+  check_limit("/sys/fs/cgroup/memory.max", (worker ? 1024ULL : 128ULL) * 1024 * 1024, "MEMORY_CAP_NOT_ENFORCED");
+  check_limit("/sys/fs/cgroup/pids.max", worker ? 128 : 64, "PID_CAP_NOT_ENFORCED");
   FILE* cpu = fopen("/sys/fs/cgroup/cpu.max", "r");
   unsigned long long quota = 0, period = 0;
   check(cpu && fscanf(cpu, "%llu %llu", &quota, &period) == 2 &&
@@ -41,11 +49,16 @@ int main(int argc, char** argv) {
   check(root == -1 && errno == EROFS, "ROOT_FILESYSTEM_NOT_READ_ONLY");
   const char* mode = argc == 2 ? argv[1] : "";
   int disk = !strcmp(mode, "disk-write") || !strcmp(mode, "disk-read") || !strcmp(mode, "disk-empty");
-  const unsigned long long bytes = (disk ? 32ULL : 16ULL) * 1024 * 1024;
+  const unsigned long long bytes = (worker ? 512ULL : disk ? 32ULL : 16ULL) * 1024 * 1024;
   struct statvfs volume;
   check(statvfs("/workspace", &volume) == 0 && volume.f_frsize > 0 &&
         volume.f_blocks > 0 && volume.f_blocks <= bytes / volume.f_frsize,
         "WORKSPACE_LIMIT_NOT_ENFORCED");
+  if (worker) {
+    check(!(volume.f_flag & ST_RDONLY) && access("/workspace", W_OK) == 0, "WORKSPACE_NOT_WRITABLE");
+    puts("DOT_COMPUTER_WORKER_LIMITS_OK");
+    return 0;
+  }
   if (!strcmp(mode, "disk-write")) {
     int fd = open("/workspace/sentinel", O_CREAT | O_WRONLY | O_EXCL | O_NOFOLLOW, 0600);
     check(fd >= 0 && write(fd, "ok", 2) == 2 && fsync(fd) == 0 && close(fd) == 0, "DISK_WRITE_FAILED");

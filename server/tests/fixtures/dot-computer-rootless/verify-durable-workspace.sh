@@ -5,17 +5,21 @@ set -euo pipefail
 image="$1"
 [[ "$image" =~ ^[a-f0-9]{64}$ ]]
 root="$(mktemp -d "$RUNNER_TEMP/dot-quota.XXXXXX")"
-a="$root/workspace-a"
+a="$root/e9f5edf0-90dc-4afb-b357-6a405d007ec8"
 b="$root/workspace-b"
 name="vf-dot-disk-ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+worker_name="vf-dot-$(basename "$a")"
 cleanup() {
   local problem=0 status=0
-  timeout 10 podman container exists "$name" || status=$?
-  case "$status" in
-    0) timeout 15 podman rm --force "$name" >/dev/null || problem=1 ;;
-    1) ;;
-    *) problem=1 ;;
-  esac
+  for name_to_clean in "$name" "$worker_name"; do
+    status=0
+    timeout 10 podman container exists "$name_to_clean" || status=$?
+    case "$status" in
+      0) timeout 15 podman rm --force "$name_to_clean" >/dev/null || problem=1 ;;
+      1) ;;
+      *) problem=1 ;;
+    esac
+  done
   for mount in "$a" "$b"; do
     if mountpoint -q "$mount"; then
       sudo timeout 10 umount -- "$mount" || problem=1
@@ -32,6 +36,7 @@ for workspace in "$a" "$b"; do
   mkfs.ext4 -q -F "$disk"
   sudo timeout 10 mount -o loop,nodev,nosuid,noexec -- "$disk" "$workspace"
   sudo chown "$(id -u):$(id -g)" "$workspace"
+  chmod 700 -- "$workspace"
 done
 
 run_fixture() {
@@ -45,6 +50,7 @@ run_fixture() {
 run_fixture "$a" disk-write
 run_fixture "$b" disk-empty
 run_fixture "$a" disk-read
+node server/tests/fixtures/dot-computer-rootless/run-worker-lifecycle.mjs "$root" "$(basename "$a")" "$image"
 cleanup
 trap - EXIT
 printf '%s\n' 'CI_WORKSPACE_MOUNTS_CLEANED_UP'

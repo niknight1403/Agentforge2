@@ -1,4 +1,4 @@
 FROM scratch
-COPY probe /probe
+COPY probe /usr/local/bin/vf-dot-init
 USER 65532:65532
-ENTRYPOINT ["/probe"]
+ENTRYPOINT ["/usr/local/bin/vf-dot-init"]
