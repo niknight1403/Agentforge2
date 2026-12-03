@@ -42,9 +42,21 @@ jobs:
             echo "run=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          changed="$(git diff --name-only HEAD^ HEAD --             scripts/verify-live-prompt-product.mjs .github/workflows/product-factory-e2e.yml)"
-          latest="$(git ls-remote origin refs/heads/main | cut -f1)"
-          if [ -n "$changed" ] && [ "$latest" = "$(git rev-parse HEAD)" ]; then
+          changed="$(git diff --name-only HEAD^ HEAD -- scripts/verify-live-prompt-product.mjs .github/workflows/product-factory-e2e.yml)"
+          matches_deployed_revision() {
+            local head latest following
+            head="$(git rev-parse HEAD)" || return 1
+            latest="$(git ls-remote origin refs/heads/main | cut -f1)" || return 1
+            [ "$latest" = "$head" ] && return 0
+            git fetch --no-tags --depth=32 origin refs/heads/main || return 1
+            [ "$(git rev-parse FETCH_HEAD)" = "$latest" ] || return 1
+            git merge-base --is-ancestor "$head" "$latest" || return 1
+            # The healer only records a heartbeat. Any other changed path,
+            # even if reverted by a later commit, requires a new deployment.
+            following="$(git log --first-parent --diff-merges=first-parent --format= --name-only "$head..$latest" | sed '/^$/d' | sort -u)" || return 1
+            [ "$following" = "HEALER.json" ]
+          }
+          if [ -n "$changed" ] && matches_deployed_revision; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
