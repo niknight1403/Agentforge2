@@ -4,6 +4,7 @@ import re
 import subprocess
 import time
 import xml.etree.ElementTree as ET
+from contextlib import suppress
 from pathlib import Path
 
 ARTIFACTS = Path(os.environ.get("E2E_ARTIFACTS", "emulator-evidence"))
@@ -11,14 +12,21 @@ ARTIFACTS.mkdir(parents=True, exist_ok=True)
 
 
 def adb(*args):
-    return subprocess.run(["adb", *args], check=True, capture_output=True).stdout
+    return subprocess.run(["adb", *args], check=True, capture_output=True, timeout=12).stdout
 
 
 def hierarchy():
-    adb("shell", "uiautomator", "dump", "/sdcard/window.xml")
-    xml = adb("exec-out", "cat", "/sdcard/window.xml")
+    path = "/sdcard/deepagent-smoke-window.xml"
+    # UIAutomator can return without a fresh dump during a window transition.
+    # Neither a partial XML document nor a previous frame proves the UI state.
+    adb("shell", "rm", "-f", path)
+    adb("shell", "uiautomator", "dump", path)
+    xml = adb("exec-out", "cat", path)
+    root = ET.fromstring(xml)
+    if root.tag != "hierarchy":
+        raise ET.ParseError("UIAutomator returned no hierarchy root")
     (ARTIFACTS / "last-window.xml").write_bytes(xml)
-    return ET.fromstring(xml)
+    return root
 
 
 def matches(root, label):
@@ -27,15 +35,21 @@ def matches(root, label):
 
 def wait(label, timeout=35, scroll=False):
     deadline = time.monotonic() + timeout
+    invalid_dumps = 0
     while time.monotonic() < deadline:
-        root = hierarchy()
+        try:
+            root = hierarchy()
+        except (ET.ParseError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            invalid_dumps += 1
+            time.sleep(0.5)
+            continue
         nodes = matches(root, label)
         if nodes:
             return nodes[0]
         if scroll:
             adb("shell", "input", "swipe", "250", "780", "250", "300", "350")
         time.sleep(1)
-    raise AssertionError(f"Android UI missing {label!r}; hierarchy saved in {ARTIFACTS}")
+    raise AssertionError(f"Android UI missing {label!r}; invalid dumps: {invalid_dumps}; last valid hierarchy in {ARTIFACTS}")
 
 
 def tap(label, **kwargs):
@@ -123,8 +137,11 @@ try:
     tap("Alternativen ausblenden", scroll=True)
     print("ANDROID_DEEPAGENT_E2E_PASSED", flush=True)
 except Exception:
-    print("FAILURE_UI", [(n.attrib.get("text"), n.attrib.get("content-desc"), n.attrib.get("bounds")) for n in hierarchy().iter() if n.attrib.get("text") or n.attrib.get("content-desc")], flush=True)
-    capture("failure")
+    with suppress(ET.ParseError, subprocess.SubprocessError):
+        print("FAILURE_UI", [(n.attrib.get("text"), n.attrib.get("content-desc"), n.attrib.get("bounds")) for n in hierarchy().iter() if n.attrib.get("text") or n.attrib.get("content-desc")], flush=True)
+    with suppress(subprocess.SubprocessError):
+        capture("failure")
     raise
 finally:
-    adb("shell", "wm", "size", "reset")
+    with suppress(subprocess.SubprocessError):
+        adb("shell", "wm", "size", "reset")

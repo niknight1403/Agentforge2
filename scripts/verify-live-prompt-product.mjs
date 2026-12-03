@@ -15,8 +15,25 @@ export function validateEvidence(evidence,id){
  if(!a||a.url!=='/api/villas/'+id+'/build/download'||!/^[a-f0-9]{64}$/i.test(a.sha256||'')||!Number.isSafeInteger(a.sizeBytes)||a.sizeBytes<22||a.sizeBytes>64*1024*1024)throw Error('INVALID_ARTIFACT_EVIDENCE');
  return a;
 }
+const checkStates=new Set(['passed','failed','missing','environment','blocked','stale','running','pending','skipped','unknown']);
+const deliveryCodes=new Set(['NO_VERIFIED_BUILD','PRODUCT_VERIFICATION_INCOMPLETE','PRODUCT_VERIFICATION_MISSING','ARTIFACT_MISSING','ARTIFACT_INVALID_SIZE','ARTIFACT_CHANGED_DURING_READ','ARTIFACT_READ_OR_INTEGRITY_FAILED']);
+function summarizeFailure(evidence,product){
+ const summary={deliveryBlockers:Array.isArray(evidence?.blockers)?evidence.blockers.filter(c=>deliveryCodes.has(c)).slice(0,8):[]};
+ if(!product)return summary;
+ summary.productVerified=product.verified===true;
+ if(Number.isSafeInteger(product.unfinishedTasks)&&product.unfinishedTasks>=0)summary.unfinishedTasks=product.unfinishedTasks;
+ if(Array.isArray(product.blockers))summary.productBlockerCount=product.blockers.length;
+ const checks=product.readiness?.checks;
+ summary.checks={};
+ for(const name of ['build','tests','smoke','quality']){
+  const status=checks?.[name]?.status;
+  if(checkStates.has(status))summary.checks[name]=status;
+ }
+ return summary;
+}
 export async function liveProof({baseUrl='https://hub.cybersarah-ki.com',email,password,fetchImpl=fetch,sleep=ms=>new Promise(r=>setTimeout(r,ms)),polls=48}={}){
  const report={result:'INCOMPLETE',phase:'PREFLIGHT',projectId:0,villaId:0,blockers:[]};
+ let diagnostics=null;
  try{
   if(!email||!password)throw Error('ADMIN_CREDENTIALS_MISSING');
   const origin=new URL(baseUrl);
@@ -54,6 +71,11 @@ export async function liveProof({baseUrl='https://hub.cybersarah-ki.com',email,p
   if(!Number.isSafeInteger(report.villaId)||report.villaId<1||development?.ok!==true)throw Error('VILLA_NOT_STARTED_'+String(development?.code||'UNKNOWN').replace(/[^A-Za-z0-9_-]/g,''));
   report.phase='WAIT_FOR_PRODUCT';
   let evidence;
+  diagnostics=async()=>{
+   let product;
+   try{product=await api('/api/villas/'+report.villaId+'/product',null,5000);}catch{}
+   return summarizeFailure(evidence,product);
+  };
   for(let i=0;i<polls;i++){
    evidence=await api('/api/villas/'+report.villaId+'/delivery-evidence',null,60000);
    if(evidence?.verified===true&&evidence.downloadAvailable===true)break;
@@ -73,7 +95,10 @@ export async function liveProof({baseUrl='https://hub.cybersarah-ki.com',email,p
   if(bytes.length!==a.sizeBytes||createHash('sha256').update(bytes).digest('hex')!==a.sha256.toLowerCase())throw Error('DOWNLOAD_HASH_MISMATCH');
   report.result='COMPLETE';report.phase='DELIVERED_VERIFIED';
   report.artifact={name:a.name,sizeBytes:bytes.length,sha256:a.sha256,url:a.url};
- }catch(error){report.blockers=[String(error?.message||error).slice(0,200)];}
+ }catch(error){
+  report.blockers=[String(error?.message||error).slice(0,200)];
+  if(diagnostics&&report.phase==='WAIT_FOR_PRODUCT')report.diagnostics=await diagnostics();
+ }
  return report;
 }
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
