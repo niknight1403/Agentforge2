@@ -19,6 +19,7 @@
 import { db, now } from './db.mjs';
 import { randomUUID } from 'node:crypto';
 import { deepMissionBrief } from './deep-mission.mjs';
+import {projectDirectory} from './project-verification.mjs';
 import { villaLessonsContext } from './villa-knowledge.mjs';
 import { chat as realChat } from './llm.mjs';
 import { mkdirSync, writeFileSync, statSync, readFileSync, rmSync, realpathSync, openSync, closeSync, fstatSync, constants as fsConstants } from 'node:fs';
@@ -188,7 +189,7 @@ export function runDeepProjectDevelopmentOnce(projectId, start) {
       const result = await start({ missionId: mission.id });
       const current = getDeepMission(mission.id);
       if (current?.status === 'RUNNING') {
-        if (result?.blocked) transitionDeepMission(mission.id, 'BLOCKED', { villaId: result.villaId });
+        if (result?.blocked) transitionDeepMission(mission.id, 'BLOCKED', { villaId: result.villaId, errorCode: result.reason || 'VILLA_START_BLOCKED' });
         else if (result?.ok === false) transitionDeepMission(mission.id, 'FAILED', { villaId: result.villaId, errorCode: result.code || 'DEVELOPMENT_START_FAILED' });
         else if (result?.queued) transitionDeepMission(mission.id, 'QUEUED', { villaId: result.villaId });
         else if (result?.villaId) transitionDeepMission(mission.id, 'RUNNING', { villaId: result.villaId });
@@ -234,8 +235,8 @@ function projectDir(id) {
 /** The linked Villa writes to its own source tree; uploads stay in the Deep folder. */
 export function deepProjectDir(id) {
   const projectId = Number(id);
-  const source = db.prepare('SELECT v.source_path FROM deep_project_villas link JOIN villas v ON v.id = link.villa_id WHERE link.project_id = ?').get(projectId)?.source_path;
-  return source ? resolve(source) : projectDir(projectId);
+  const villaId = db.prepare('SELECT v.id FROM deep_project_villas link JOIN villas v ON v.id = link.villa_id WHERE link.project_id = ?').get(projectId)?.id;
+  return villaId ? projectDirectory(Number(villaId)) : projectDir(projectId);
 }
 
 /** Projekt-Kontext fuer den Deep Agent: Idee, Anhaenge, Verlauf, Gedaechtnis. */
@@ -312,8 +313,8 @@ export async function deepChat(projectId, userMessage, attachments = [], { chatF
     String(userMessage || '').slice(0, 6000)
   ].join('\n');
 
-  db.prepare('INSERT INTO deep_messages (project_id, role, content, attachments, created_at) VALUES (?, ?, ?, ?, ?)')
-    .run(project.id, 'user', userContent, JSON.stringify(attachments || []), now());
+  const userMessageId = Number(db.prepare('INSERT INTO deep_messages (project_id, role, content, attachments, created_at) VALUES (?, ?, ?, ?, ?)')
+    .run(project.id, 'user', userContent, JSON.stringify(attachments || []), now()).lastInsertRowid);
 
   let reply = '';
   let offline = false;
@@ -356,7 +357,30 @@ export async function deepChat(projectId, userMessage, attachments = [], { chatF
     .run(project.id, 'assistant', reply, null, now());
   db.prepare('UPDATE deep_projects SET updated_at = ? WHERE id = ?').run(now(), project.id);
   if (!offline && initialPlanResults.get(project.id)?.offline) initialPlanResults.delete(project.id);
-  return { reply, offline };
+  return { reply, offline, userMessageId };
+}
+
+/** A linked project gets a real queued task instead of simply rerunning its original plan. */
+export function enqueueDeepFollowUp(projectId, messageId) {
+  const pid = Number(projectId), mid = Number(messageId);
+  if (!Number.isSafeInteger(pid) || !Number.isSafeInteger(mid) || pid < 1 || mid < 1) return false;
+  const row = db.prepare(`
+    SELECT m.content, v.id AS villaId
+    FROM deep_projects p JOIN deep_project_villas link ON link.project_id=p.id
+    JOIN villas v ON v.id=link.villa_id
+    JOIN deep_messages m ON m.project_id=p.id
+    WHERE p.id=? AND m.id=? AND m.role='user'
+  `).get(pid, mid);
+  if (!row?.content?.trim()) return false;
+  const title = `[DEEP-FOLLOW-UP ${pid}:${mid}] Projektanforderung umsetzen`;
+  const ts = now();
+  const inserted = db.prepare(`
+    INSERT INTO tasks(villa_id,title,description,status,priority,created_at,updated_at)
+    SELECT ?,?,?,'PENDING',2,?,?
+    WHERE NOT EXISTS (SELECT 1 FROM tasks WHERE villa_id=? AND title=?)
+  `).run(row.villaId, title, 'Setze die neue Nutzeranforderung im bestehenden Projekt um. Erhalte bestehende Funktionen und prüfe Build, Tests und Nutzerfluss.' + '\n\n' + row.content, ts, ts, row.villaId, title);
+  if (inserted.changes) db.prepare("UPDATE villas SET status='PAUSED', updated_at=? WHERE id=? AND status='COMPLETED'").run(ts, row.villaId);
+  return Boolean(inserted.changes);
 }
 
 /** Neues Projekt anlegen: Idee -> Titel, erster Deep-Agent-Bauplan. */

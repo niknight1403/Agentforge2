@@ -125,6 +125,12 @@ test('DeepAgent endpoints require login and isolate projects, chat and files by 
   const initialDetail = await fetch(`${base}/api/deep/projects/${projectId}`, {headers: auth(tokenA)});
   assert.equal(initialDetail.status, 200);
   assert.equal(typeof (await initialDetail.json()).development?.pending, 'boolean');
+  const workflowResponse = await fetch(`${base}/api/deep/projects/${projectId}/completion`, {headers: auth(tokenA)});
+  assert.equal(workflowResponse.status, 200);
+  const {workflow} = await workflowResponse.json();
+  assert.equal(typeof workflow.pending, 'boolean');
+  assert.ok(['CREATED','RUNNING','QUEUED','BLOCKED','FAILED','COMPLETED'].includes(workflow.handoffStatus));
+
 
   let privateAgentId = 0;
   let privatePersonaId = 0;

@@ -39,12 +39,12 @@ import { runScout, listProposals, approveProposal, rejectProposal, explainVilla,
 import { maturity, developCycle, PHASES, proposalsToTasks } from './product.mjs';
 import { evolutionState, proposeForVilla, evolveAll, listVillaProposals, listAllPending, approveVillaProposal, rejectVillaProposal, KINDS as EVOLVE_KINDS } from './evolve.mjs';
 import { systemAudit, healTick, healActions } from './heal.mjs';
-import { startBuild, buildStatus, buildArtifact, previewInfo, previewFile, maybeAutoBuild } from './builds.mjs';
+import { startBuild, buildStatus, buildArtifact, previewInfo, previewFile, maybeAutoBuildVerifiedWeb } from './builds.mjs';
 import {deliveryEvidence} from './delivery-evidence.mjs';
 import { productGateForProjectDir } from './deep-product-gate.mjs';
 import { classifyDeepDevelopmentIntent } from './deep-intent.mjs';
 import { scanHandoverArtifacts } from './handover-artifacts.mjs';
-import { createDeepProject, listDeepProjects, deepProjectDetail, deepProjectDevelopmentStatus, deepChat, addDeepFile, deepFileById, deepPreviewFile, deleteDeepProject, deepProjectDir, linkDeepProjectVilla, isDeepProjectDeveloping, isInitialPlanPending, prepareDeepProjectHandover, runDeepProjectDevelopmentOnce, transitionDeepMission, getDeepMission, latestDeepMission } from './deepagent.mjs';
+import { createDeepProject, listDeepProjects, deepProjectDetail, deepProjectDevelopmentStatus, deepChat, enqueueDeepFollowUp, addDeepFile, deepFileById, deepPreviewFile, deleteDeepProject, deepProjectDir, linkDeepProjectVilla, isDeepProjectDeveloping, isInitialPlanPending, prepareDeepProjectHandover, runDeepProjectDevelopmentOnce, transitionDeepMission, getDeepMission, latestDeepMission } from './deepagent.mjs';
 import { projectReadiness } from './deep-completion.mjs';
 import { keyforgeTick, keyforgeStatus } from './keyforge.mjs';
 import { routeforgeTick, routeforgeStatus } from './routeforge.mjs';
@@ -1562,10 +1562,16 @@ async function api(req, res, url) {
   }
   /* ---- Deep-Projekt: Fertigstellungs-Bericht inkl. Live-Ansicht ---- */
   if (parts[0] === 'api' && parts[1] === 'deep' && parts[2] === 'projects' && parts[3] && parts[4] === 'completion' && m === 'GET') {
-    if (!canAccessDeepProject(Number(parts[3]))) return json(res, 404, { error: 'Projekt nicht gefunden' });
-    const report = projectReadiness(Number(parts[3]));
+    const projectId = Number(parts[3]);
+    if (!canAccessDeepProject(projectId)) return json(res, 404, { error: 'Projekt nicht gefunden' });
+    const report = projectReadiness(projectId);
     if (!report) return json(res, 404, { error: 'Projekt nicht gefunden' });
-    return json(res, 200, report);
+    const mission = latestDeepMission(projectId);
+    return json(res, 200, { ...report, workflow: {
+      pending: isDeepProjectDeveloping(projectId),
+      handoffStatus: mission?.status ?? null,
+      errorCode: mission?.error_code ?? null
+    } });
   }
   if (p === '/api/free-routes/hunter/tick' && m === 'POST') {
     if (!openMode && !isAdmin) return json(res, 403, { error: 'Routen-Jagd ist Admins vorbehalten.' });
@@ -1658,10 +1664,10 @@ async function api(req, res, url) {
         const scheduled = isRunning(villaId)
           ? { active: [villaId], queue: [] }
           : scheduleVilla(villaId, { concurrency: 2, maxRounds: 12 });
-        const blocked = Number(scheduled.blockedVillaId || 0) === villaId;
+        const blocked = Number(scheduled.refused || 0) === villaId;
         const started = !blocked && (scheduled.active || []).includes(villaId);
         const queued = !blocked && (scheduled.queue || []).includes(villaId);
-        transitionDeepMission(missionId, blocked ? 'BLOCKED' : queued ? 'QUEUED' : 'RUNNING', { villaId, errorCode: blocked ? (scheduled.reason || 'VILLA_START_BLOCKED') : null });
+        transitionDeepMission(missionId, blocked ? 'BLOCKED' : queued ? 'QUEUED' : 'RUNNING', { villaId, errorCode: blocked ? (scheduled.refusedCode || 'VILLA_START_BLOCKED') : null });
         return json(res, 202, {
           ok: !blocked,
           projectId,
@@ -1670,7 +1676,7 @@ async function api(req, res, url) {
           started,
           queued,
           blocked,
-          reason: blocked ? scheduled.reason : undefined,
+          reason: blocked ? scheduled.refusedCode : undefined,
           message: blocked
             ? 'Projektplan und Villa wurden angelegt. Der konfigurierte Villen-Fokus blockiert derzeit den Start.'
             : bootstrap ? 'Projekt-Villa zur Entwicklung gestartet oder eingeplant. Fertigmeldung erfordert weiterhin Build-, Test- und Produktnachweise.'
@@ -1691,7 +1697,7 @@ async function api(req, res, url) {
       let villaId=Number(detail.project.villa_id||0);
       if(!villaId||!db.prepare('SELECT id FROM villas WHERE id=?').get(villaId)){
         const handover=await prepareDeepProjectHandover(projectId);
-        if(!handover.ok)return {...handover,villaId:0,started:false,queued:false};
+        if(!handover.ok)return {...handover,missionId,villaId:0,started:false,queued:false};
         detail=deepProjectDetail(projectId);
         if(!detail)return {ok:false,code:'PROJECT_NOT_FOUND'};
         villaId=Number(detail.project.villa_id||0);
@@ -1701,8 +1707,8 @@ async function api(req, res, url) {
         }
       }
       const scheduled=isRunning(villaId)?{active:[villaId],queue:[]}:scheduleVilla(villaId,{concurrency:2,maxRounds:12});
-      const blocked=Number(scheduled.blockedVillaId||0)===villaId;
-      return {ok:!blocked,missionId,villaId,started:!blocked&&(scheduled.active||[]).includes(villaId),queued:!blocked&&(scheduled.queue||[]).includes(villaId),blocked,reason:scheduled.reason||null};
+      const blocked=Number(scheduled.refused||0)===villaId;
+      return {ok:!blocked,missionId,villaId,started:!blocked&&(scheduled.active||[]).includes(villaId),queued:!blocked&&(scheduled.queue||[]).includes(villaId),blocked,reason:scheduled.refusedCode||null};
     }catch(error){return {ok:false,missionId,code:error.code||'AUTO_START_FAILED',error:String(error.message||error).slice(0,250)};}
   });
   const scheduleAutoStartDeepProject = (projectId) => {
@@ -1738,7 +1744,8 @@ async function api(req, res, url) {
       const b = await readBody(req);
       const r = await deepChat(projectId, b?.message || '', Array.isArray(b?.attachments) ? b.attachments : [], { chatFn: deepProjectChatFn });
       const intent=classifyDeepDevelopmentIntent(b?.message);
-      const development=intent.action==='AUTO_BUILD'?scheduleAutoStartDeepProject(Number(parts[3])):null;
+      if (intent.action === 'AUTO_BUILD' && !r.cancelled) enqueueDeepFollowUp(projectId, r.userMessageId);
+      const development=intent.action==='AUTO_BUILD'&&!r.cancelled?scheduleAutoStartDeepProject(projectId):null;
       return json(res,200,{...r,intent:intent.action,development});
     } catch (e) {
       return json(res, 400, { error: String(e.message || e).slice(0, 300) });
@@ -2119,6 +2126,11 @@ server.listen(PORT, HOST, () => {
   }, 30 * 60 * 1000);
   hunterLoop.unref();
   // Superintelligenz-Loop: alle 30 Min wird jede Villa mit faelliger Rat-Runde (>2 h) einberufen.
+  const verifiedDeliveryTick = () => {
+    try { maybeAutoBuildVerifiedWeb({ isRunning }); } catch (e) { logError('Villa-Auslieferung:', e.message || e); }
+  };
+  setTimeout(verifiedDeliveryTick, 60_000).unref?.();
+  setInterval(verifiedDeliveryTick, 3 * 60_000).unref?.();
   const councilLoop = setInterval(() => {
     try { autoCouncil({ isRunning }); } catch { /* Rat stoert den Hub-Takt nie */ }
   }, 30 * 60 * 1000);

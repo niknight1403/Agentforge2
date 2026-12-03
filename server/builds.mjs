@@ -1,11 +1,13 @@
 import {createHash} from 'node:crypto';
 import {artifactContract} from './artifact-contract.mjs';
+import {deepMissionProfile} from './deep-mission.mjs';
+import {validStageArtifacts} from './project-stage.mjs';
 import {classifyDeliverable, deliverableExtensions, deliveryReadiness} from './delivery-quality.mjs';
 import {isMediaExtension,isPlayableArtifact} from './media-artifact.mjs';
 import {isValidDeliverableArtifact} from '../scripts/lib/product-release-gate.mjs';
 import {renderVillaVideo, renderManifestPath} from './video-render.mjs';
 import { recordBuildResult } from './telemetry.mjs';
-import { projectDirectory,verifyProjectRuntime } from './project-verification.mjs';
+import { projectDirectory,projectReadiness,verifyProjectRuntime } from './project-verification.mjs';
 /*
  * Produkt-Build-Pipeline (v1): Jede Villa liefert ein herunterladbares
  * Artefakt, sobald ihr Projekt bauereif ist.
@@ -26,7 +28,8 @@ import { db, now } from './db.mjs';
 import { maturity } from './product.mjs';
 
 const run = promisify(execFile);
-const DATA = resolve(process.cwd(), 'server/data');
+const DATA = process.env.VF_TEST === '1' && process.env.VF_TEST_BUILD_ROOT
+  ? resolve(process.env.VF_TEST_BUILD_ROOT) : resolve(process.cwd(), 'server/data');
 const OUT = join(DATA, 'builds');
 mkdirSync(OUT, { recursive: true });
 const STATE = join(OUT, 'state.json');
@@ -420,13 +423,15 @@ export function isStaleBuild(record, at = Date.now()) {
   return at - started > BUILD_STALE_MS;
 }
 
-export async function startBuild(villaId, { auto = false } = {}) {
+export async function startBuild(villaId, { auto = false, verifiedOnly = false } = {}) {
   const villa = db.prepare('SELECT id, name, idea FROM villas WHERE id = ?').get(Number(villaId));
   if (!villa) throw new Error('Villa nicht gefunden');
   const old = state[String(villaId)];
   // Ein haengender Lauf darf die Villa nicht dauerhaft sperren: nach 20 Minuten
   // gilt der alte Stand als abgebrochen und ein neuer Lauf uebernimmt.
   if (old && old.status === 'running' && !isStaleBuild(old)) throw new Error('BUILD_LAEUFT');
+  const verifiedInput = verifiedOnly ? projectReadiness(Number(villaId)) : null;
+  if (verifiedOnly && (verifiedInput?.verified !== true || maturity(Number(villaId))?.verified !== true)) throw new Error('PRODUCT_VERIFICATION_MISSING');
   const dir = villaDir(villaId);
   const kind = detectProject(dir);
   const record = { status: 'running', kind, auto: !!auto, startedAt: now(), log: [`Villa "${villa.name}" - Bauprojekt erkannt: ${kind}`] };
@@ -437,7 +442,7 @@ export async function startBuild(villaId, { auto = false } = {}) {
     const L = (s) => { record.log.push(String(s).slice(0, 400)); if (record.log.length > 60) record.log.shift(); save(); };
     try {
       // Ohne Einstiegspunkt ist das Paket kein Produkt: Geruest aus der Vorlage.
-      if (shouldScaffoldAppShell(kind) && !hasAppEntryPoint(dir)) {
+      if (!verifiedOnly && shouldScaffoldAppShell(kind) && !hasAppEntryPoint(dir)) {
         record.scaffold = scaffoldAppShell(villa, dir, L);
       }
       // Build-Modus entscheiden: Cloud-APK braucht ein Git-Remote im
@@ -465,7 +470,7 @@ export async function startBuild(villaId, { auto = false } = {}) {
         L('APK gebaut.');
       }
       if (mode === 'package') {
-        if (kind === 'node' || kind === 'expo') {
+        if (!verifiedOnly && (kind === 'node' || kind === 'expo')) {
           let installed = await sh('npm', ['ci', '--no-audit', '--fund=false'], { cwd: dir }, L).catch(() => false);
           if (installed === false) installed = await sh('npm', ['install', '--no-audit', '--fund=false', '--legacy-peer-deps'], { cwd: dir }, L).catch(() => false);
           if (installed === false) throw new Error('Abhängigkeiten konnten nicht installiert werden; kein fertiges Produkt.');
@@ -477,22 +482,40 @@ export async function startBuild(villaId, { auto = false } = {}) {
           }
         }
         // Echtes ZIP mit sichtbarem Projektordner (Android-Entpacker zeigen './'-Pfade sonst nicht an)
+        const staged = verifiedInput?.checks?.build?.artifacts;
+        const stagedWeb = staged && validStageArtifacts(dir, staged)
+          ? staged.outputs.find(folder => existsSync(join(staged.directory, folder, 'index.html')))
+          : null;
+        if (verifiedOnly && !stagedWeb && !existsSync(join(dir, 'index.html'))) {
+          throw new Error('VERIFIED_WEB_ENTRY_MISSING');
+        }
         const pyZip = [
           'import os, sys, zipfile',
-          'out, root = sys.argv[1], sys.argv[2]',
-          "skip = {'node_modules', '.git', '.gradle', 'build'}",
+          'out, root, staged = sys.argv[1:]',
+          "skip_outputs = bool(staged)",
+          "skip = {'node_modules', '.git', '.gradle', 'build', '.vf-builds'}",
+          "if skip_outputs: skip.add('dist')",
           'base = os.path.basename(os.path.abspath(root))',
           'with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:',
           '    for dp, dns, fns in os.walk(root):',
-          '        dns[:] = [d for d in dns if d not in skip]',
+          "        dns[:] = [d for d in dns if d not in skip and not d.startswith('.env') and not os.path.islink(os.path.join(dp, d))]",
           '        for f in fns:',
           '            p = os.path.join(dp, f)',
-          '            z.write(p, os.path.join(base, os.path.relpath(p, root)))'
+          "            if f.startswith('.env') or os.path.islink(p) or not os.path.isfile(p): continue",
+          '            z.write(p, os.path.join(base, os.path.relpath(p, root)))',
+          '    if staged:',
+          '        for dp, dns, fns in os.walk(staged):',
+          "            dns[:] = [d for d in dns if not d.startswith('.env') and not os.path.islink(os.path.join(dp, d))]",
+          '            for f in fns:',
+          '                p = os.path.join(dp, f)',
+          "                if f.startswith('.env') or os.path.islink(p) or not os.path.isfile(p): continue",
+          "                z.write(p, os.path.join(base, 'dist', os.path.relpath(p, staged)))"
         ].join('\n');
         let artifactType = 'zip';
         try {
-          await sh('python3', ['-c', pyZip, join(OUT, `villa-${villaId}.zip`), dir], { cwd: dir }, L);
+          await sh('python3', ['-c', pyZip, join(OUT, `villa-${villaId}.zip`), dir, stagedWeb ? join(staged.directory, stagedWeb) : ''], { cwd: dir }, L);
         } catch {
+          if (verifiedOnly) throw new Error('VERIFIED_ZIP_FAILED');
           await sh('tar', ['czf', join(OUT, `villa-${villaId}.tar.gz`), '--exclude=node_modules', '--exclude=.git', '.'], { cwd: dir }, L);
           artifactType = 'tar.gz';
         }
@@ -554,6 +577,9 @@ export async function startBuild(villaId, { auto = false } = {}) {
         const readiness = deliveryReadiness(Number(villaId), deliverable, outputArtifact);
         verification = {...readiness, ok: readiness.verified};
       }
+      if (verifiedOnly && projectReadiness(Number(villaId)).fingerprint !== verifiedInput.fingerprint) {
+        throw new Error('VERIFIED_SOURCE_CHANGED_DURING_PACKAGING');
+      }
       record.verification = verification;
       if (!verification.ok && deliverable === 'software') for (const kind of ['build', 'tests', 'smoke']) {
         const check = verification.checks?.[kind];
@@ -604,6 +630,34 @@ export function maybeAutoBuild(villaId, { threshold = 65 } = {}) {
     save();
     return true;
   } catch { return false; }
+}
+
+/**
+ * Publish one already-verified web Villa per tick, independent of council
+ * invitations and maturity/phase scores. Never rerun host npm scripts for this
+ * path. A published artifact still passes the normal build/output gate.
+ */
+export function maybeAutoBuildVerifiedWeb({ isRunning, snapshot = now() } = {}) {
+  if (Object.values(state).some(record => record.status === 'running' && !isStaleBuild(record, snapshot))) return null;
+  const candidates = db.prepare(`
+    SELECT v.id, v.idea FROM villas v JOIN project_verifications p ON p.villa_id=v.id
+    WHERE (v.autonomy=1 OR v.status='COMPLETED') AND p.status='passed' AND p.verified_at>=?
+    ORDER BY p.verified_at DESC, v.id`).all(snapshot - 24 * 60 * 60 * 1000);
+  for (const { id, idea } of candidates) {
+    if (isRunning?.(id) || classifyDeliverable(idea) !== 'software' || deepMissionProfile(idea).formats.includes('installable-apk')) continue;
+    const record = state[String(id)];
+    if (record?.status === 'ready' && buildArtifact(id)) continue;
+    if (record?.finishedAt && snapshot - record.finishedAt < 5 * 60 * 1000) continue;
+    const kind = detectProject(villaDir(id));
+    if (!['node', 'generic'].includes(kind) || maturity(id)?.verified !== true) continue;
+    const dir = villaDir(id);
+    const staged = projectReadiness(id).checks?.build?.artifacts;
+    if (!existsSync(join(dir, 'index.html')) &&
+        !(staged && validStageArtifacts(dir, staged) && staged.outputs.some(folder => existsSync(join(staged.directory, folder, 'index.html'))))) continue;
+    void startBuild(id, { auto: true, verifiedOnly: true }).catch(() => {});
+    return id;
+  }
+  return null;
 }
 
 /** Live-Vorschau-Info: Web-Build der Villa, falls vorhanden. */
