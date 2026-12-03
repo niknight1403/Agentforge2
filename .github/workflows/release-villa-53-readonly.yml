@@ -147,6 +147,25 @@ jobs:
               ]) if(re.test(x))return label;
               return x ? 'OTHER' : null;
             }
+            const knownReasons=new Set(['rate_limit','quota','auth','server_error','timeout','cooldown']);
+            function tally(values) {
+              return Object.fromEntries([...new Set(values)].map(v=>[v,values.filter(x=>x===v).length]));
+            }
+            const freeRouteDetail=Object.fromEntries([['local',true],['cloud',false]].map(([label,local])=>{
+              const rows=freeRoutes.filter(r=>Boolean(r.local)===local);
+              return [label, {
+                cooldownReasons:tally(rows.filter(r=>Number(r.cooldownUntil)>Date.now()).map(r=>knownReasons.has(r.quota?.cooldownReason)?r.quota.cooldownReason:'UNCLASSIFIED')),
+                routeState:tally(rows.map(r=>['OK','ERROR','UNKNOWN','UNREACHABLE','DISABLED'].includes(r.status)?r.status:'UNCLASSIFIED')),
+                circuitOpen:rows.filter(r=>r.circuit?.state==='OPEN').length
+              }];
+            }));
+            const coder=(Array.isArray(detail.tasks)?detail.tasks:[]).find(t=>t.id===181067);
+            console.log('RELEASE_MODEL_DIAG',JSON.stringify({
+              coder:coder?{id:181067,status:code(coder.status),result:resultClass(coder.result),dependency:dependencyClass(coder.result),
+                retryCount:count(coder.retry_count),assignments:count(coder.assignments),ageMs:age(coder.updated_at)}:null,
+              routes:freeRouteDetail,retry:{attempt:count(retry?.attempt),nextMs:Number.isSafeInteger(retry?.nextRetryAt)?Math.max(0,retry.nextRetryAt-Date.now()):null},
+              healthState:['recently_verified','unverified','unavailable'].includes(health.llm?.state)?health.llm.state:null
+            }));
             const knownFailures=(Array.isArray(detail.tasks)?detail.tasks:[]).filter(t=>[181056,181075].includes(t.id)).map(t=>[t.id,dependencyClass(t.result)]);
             const recentChecks=(Array.isArray(detail.audit)?detail.audit:[]).filter(x=>x.tool==='project_run').slice(0,8).map(x=>[age(x.ts),dependencyClass(x.result)]);
             console.log('RELEASE_FAILURE_CLASS',JSON.stringify({knownFailures,recentChecks}));
