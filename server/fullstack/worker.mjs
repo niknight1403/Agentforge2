@@ -119,9 +119,9 @@ export async function runWorkerOnce(options = {}) {
   const created = await redisTryCreateConsumerGroup(stream, group);
   if (created === null) return { ok: false, reason: 'redis_unavailable', handled: 0 };
 
-  const rows = (await redisTryClaimStale(stream, group, consumer, { minIdleMs: options.claimAfterMs || 60_000 }))
-    || (await redisTryReadConsumerGroup(stream, group, consumer, { count: options.count || 5 }))
-    || [];
+  const pending = await redisTryClaimStale(stream, group, consumer, { minIdleMs: options.claimAfterMs || 60_000 });
+  const fresh = await redisTryReadConsumerGroup(stream, group, consumer, { count: options.count || 5 });
+  const rows = [...(pending || []), ...(fresh || [])];
 
   let handled = 0;
   let failed = 0;

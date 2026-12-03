@@ -110,11 +110,9 @@ function makeWaiter(state) {
         clearTimeout(waiter.timer);
         if (value instanceof Error) reject(value); else resolve(value);
       },
-      timer: setTimeout(() => {
-        const idx = state.queue.indexOf(waiter);
-        if (idx >= 0) state.queue.splice(idx, 1);
-        reject(new Error('Redis-Timeout (5s)'));
-      }, 5_000)
+      // A late response cannot be removed from RESP's FIFO. Disconnect and
+      // fail the whole ambiguous batch; do not replay writes automatically.
+      timer: setTimeout(() => state.fail(new Error('Redis-Timeout (5s)')), 5_000)
     };
     state.queue.push(waiter);
   });
@@ -141,15 +139,17 @@ function buildConnection() {
       retryNotBefore = Date.now() + 1_000;           // Abkuehlphase gegen Retry-Sturmböen
       socket.destroy();
       for (const waiter of state.queue.splice(0)) waiter.settle(err);
-      conn = null;
+      if (conn === state) conn = null;
       reject(err);                                    // no-op, falls bereits abgeschlossen
     };
 
+    state.fail = failOnce;
     socket.on('error', failOnce);
     socket.on('close', () => {
       if (!state.closed) failOnce(new Error('Redis-Verbindung vom Server geschlossen'));
     });
     socket.on('data', (chunk) => {
+      if (state.closed) return;
       state.buffer = Buffer.concat([state.buffer, chunk]);
       let frame;
       while ((frame = readFrame(state.buffer)) !== null) {
@@ -200,6 +200,7 @@ function getConnection() {
 /** Fuehrt einen Redis-Befehl aus (5s Timeout, FIFO je Verbindung). */
 export async function redisCommand(...args) {
   const state = await getConnection();
+  if (state.closed) throw new Error('Redis-Verbindung geschlossen');
   const waiter = makeWaiter(state);
   state.socket.write(encodeCommand(args));
   return waiter;
@@ -287,11 +288,15 @@ export async function redisTryReadConsumerGroup(stream, group, consumer, { count
 }
 
 /** Reclaim stale pending work after a consumer crash (Redis 6.2+). */
-export async function redisTryClaimStale(stream, group, consumer, { minIdleMs = 30_000, count = 10 } = {}) {
+export async function redisTryClaimStalePage(stream, group, consumer, { minIdleMs = 30_000, count = 10, cursor = '0-0' } = {}) {
   try {
-    const result = await redisCommand('XAUTOCLAIM', stream, group, consumer, String(Math.max(1_000, minIdleMs)), '0-0', 'COUNT', String(Math.max(1, Math.min(100, count))));
-    return Array.isArray(result) ? decodeStreamEntries(result[1]) : [];
+    const start = /^\d+-\d+$/.test(String(cursor)) ? String(cursor) : '0-0';
+    const result = await redisCommand('XAUTOCLAIM', stream, group, consumer, String(Math.max(1_000, minIdleMs)), start, 'COUNT', String(Math.max(1, Math.min(100, count))));
+    return Array.isArray(result) ? { cursor: String(result[0] || '0-0'), rows: decodeStreamEntries(result[1]) } : {cursor:'0-0',rows:[]};
   } catch (err) { lastError = err; return null; }
+}
+export async function redisTryClaimStale(stream, group, consumer, options) {
+  return (await redisTryClaimStalePage(stream, group, consumer, options))?.rows ?? null;
 }
 
 export async function redisTryAck(stream, group, ...ids) {
