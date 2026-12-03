@@ -23,6 +23,10 @@ export function createDotComputerLedger(db,{now=Date.now}={}) {
     catch(error){db.exec('ROLLBACK');throw error;}
   };
   const existing=(p,o)=>scope(p,o)?select.get(p,o):undefined;
+  const workerLease=id=>{
+    if(!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='dot_computer_worker_leases'").get())return null;
+    return db.prepare('SELECT status FROM dot_computer_worker_leases WHERE session_id=?').get(id)?.status ?? null;
+  };
   const save=(current,next,p,o)=>{
     const updatedAt=now();
     if(!statement.run(next.state,next.generation,updatedAt,current.id,p,o,current.state,current.generation).changes)
@@ -45,6 +49,7 @@ export function createDotComputerLedger(db,{now=Date.now}={}) {
       return tx(()=>{
         const row=existing(p,o);
         if(!row)return notFound();
+        if(workerLease(row.id)==='QUARANTINED')return {ok:false,code:'DOT_COMPUTER_RECOVERY_REQUIRED'};
         if(operation==='start'&&!isDotComputerAdmission(admission))return {ok:false,code:'DOT_COMPUTER_ADMISSION_REQUIRED'};
         if((operation==='reset'||operation==='destroy')&&confirmDestructive!==true)return {ok:false,code:'DOT_COMPUTER_CONFIRMATION_REQUIRED'};
         const next=requestDotComputerTransition(row,operation);
@@ -60,6 +65,7 @@ export function createDotComputerLedger(db,{now=Date.now}={}) {
       return tx(()=>{
         const row=existing(p,o);
         if(!row||row.id!==sessionId)return notFound();
+        if(workerLease(row.id))return {ok:false,code:'DOT_COMPUTER_WORKER_LEASE_REQUIRED'};
         const next=applyDotComputerOutcome(row,generation,result);
         return next.ok?save(row,next.session,p,o):next;
       });

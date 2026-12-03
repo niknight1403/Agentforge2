@@ -43,9 +43,9 @@ export async function verifyDotWorkspace(root,id,uid=process.getuid?.()){
  * and have reserved the matching owner/session/generation in the ledger.
  * Never bind this module directly to HTTP nor run it on the Hub identity.
  */
-export function createDotComputerPodmanWorker({ledger,workspaceRoot,env=process.env,podmanPath='/usr/bin/podman'}={}){
+export function createDotComputerPodmanWorker({ledger,leases,workerId,workspaceRoot,env=process.env,podmanPath='/usr/bin/podman'}={}){
   const configuration=configuredDotComputerProfile(env);
-  if(!ledger?.get||!ledger?.workerOutcome)throw new TypeError('An owner-scoped ledger is required');
+  if(!ledger?.get||!leases?.claim||!leases?.complete||!leases?.renew||typeof workerId!=='string')throw new TypeError('An owner-scoped ledger and worker lease coordinator are required');
   if(typeof podmanPath!=='string'||!safePath.test(podmanPath)||resolve(podmanPath)!==podmanPath)
     throw new TypeError('An absolute Podman executable is required');
 
@@ -73,8 +73,19 @@ export function createDotComputerPodmanWorker({ledger,workspaceRoot,env=process.
       return {ok:false,code:'DOT_COMPUTER_SERVICE_MUST_BE_UNPRIVILEGED'};
     const name=containerName(id);
     if(locked.has(id))return {ok:false,code:'DOT_COMPUTER_OPERATION_BUSY'};
+    const claim=leases.claim({projectId,ownerId,sessionId:id,generation,workerId,state:desired});
+    if(!claim.ok)return claim;
+    const permit=claim.permit;
     locked.add(id);
     let created=false;
+    let lost=false;
+    const heartbeat=setInterval(()=>{
+      try{if(!leases.renew(permit).ok)lost=true;}catch{lost=true;}
+    },10_000);
+    heartbeat.unref?.();
+    const requireLease=()=>{
+      if(lost||!leases.renew(permit).ok)throw error('DOT_COMPUTER_LEASE_LOST');
+    };
     try{
       const info=JSON.parse(await run(['info','--format','json']));
       if(info.host?.security?.rootless!==true||info.host?.cgroupVersion!=='v2')
@@ -84,6 +95,7 @@ export function createDotComputerPodmanWorker({ledger,workspaceRoot,env=process.
         if(!await isAbsent(name))throw error('DOT_COMPUTER_CONTAINER_ALREADY_PRESENT');
         // If a run's result is ambiguous do not remove an unknown container;
         // the ERROR ledger entry blocks further allocation pending recovery.
+        requireLease();
         await run(['run','--detach','--name',name,'--label',managedLabel+'='+id,
           '--label',generationLabel+'='+generation,'--pull=never','--network=none',
           '--cgroupns=private','--read-only','--read-only-tmpfs=false','--userns=keep-id',
@@ -97,16 +109,18 @@ export function createDotComputerPodmanWorker({ledger,workspaceRoot,env=process.
         const marked=await labels(name);
         if(marked?.[managedLabel]!==id||marked?.[generationLabel]!==String(generation))
           throw error('DOT_COMPUTER_LABEL_MISMATCH');
+        requireLease();
         const diagnostic=await run(['exec',name,init,'worker-check']);
         if(diagnostic!=='DOT_COMPUTER_WORKER_LIMITS_OK')throw error('DOT_COMPUTER_WORKER_PROBE_FAILED');
       }else if(!await isAbsent(name)){
         const marked=await labels(name), launched=Number(marked?.[generationLabel]);
         if(marked?.[managedLabel]!==id||!Number.isSafeInteger(launched)||launched<1||launched>=generation)
           throw error('DOT_COMPUTER_LABEL_MISMATCH');
+        requireLease();
         await run(['rm','--force','--time','2',name]);
         if(!await isAbsent(name))throw error('DOT_COMPUTER_CLEANUP_UNVERIFIED');
       }
-      const result=ledger.workerOutcome(projectId,ownerId,id,generation,'success');
+      const result=leases.complete(permit,'success');
       if(result?.ok!==true&&created){
         await run(['rm','--force','--time','2',name]);
         if(!await isAbsent(name))throw error('DOT_COMPUTER_CLEANUP_UNVERIFIED');
@@ -123,9 +137,9 @@ export function createDotComputerPodmanWorker({ledger,workspaceRoot,env=process.
           if(!await isAbsent(name))code='DOT_COMPUTER_CLEANUP_UNVERIFIED';
         }catch{code='DOT_COMPUTER_CLEANUP_UNVERIFIED';}
       }
-      ledger.workerOutcome(projectId,ownerId,id,generation,'failure');
+      leases.complete(permit,'failure');
       return {ok:false,code};
-    }finally{locked.delete(id);}
+    }finally{clearInterval(heartbeat);locked.delete(id);}
   }
   return Object.freeze({start:request=>handle(request,'start'),stop:request=>handle(request,'stop')});
 }

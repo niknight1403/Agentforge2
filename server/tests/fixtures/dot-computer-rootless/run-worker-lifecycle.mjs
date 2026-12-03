@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {createDotComputerLedger} from '../../../dot-computer-ledger.mjs';
+import {createDotComputerLeases} from '../../../dot-computer-leases.mjs';
 import {createDotComputerPodmanWorker} from '../../../dot-computer-podman-worker.mjs';
 import {configuredDotComputerProfile, admitDotComputer, DOT_COMPUTER_LIMITS} from '../../../dot-computer-policy.mjs';
 
@@ -22,7 +23,8 @@ try{
   const own=ledger.ensure(1,10).session;
   // Provisioner uses a known test UUID for the actual dedicated mount.
   db.prepare('UPDATE dot_computer_sessions SET session_id=? WHERE session_id=?').run(id,own.id);
-  const worker=createDotComputerPodmanWorker({ledger,workspaceRoot,env});
+  const leases=createDotComputerLeases(db);
+  const worker=createDotComputerPodmanWorker({ledger,leases,workerId:'ci-dot-worker',workspaceRoot,env});
   assert.equal(ledger.request(1,10,'start',{admission}).ok,true);
   const request={projectId:1,ownerId:10,sessionId:id,generation:1};
   assert.equal((await worker.start({...request,ownerId:20})).code,'DOT_COMPUTER_STALE_OPERATION');

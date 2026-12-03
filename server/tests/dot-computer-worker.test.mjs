@@ -26,7 +26,9 @@ test('wrong owner or generation cannot reach the runtime; disabled mode cannot l
     get(p,o){return p===1&&o===10?{session:{id,state:'STARTING',generation:2}}:undefined;},
     workerOutcome(){completions++;}
   };
-  const worker=createDotComputerPodmanWorker({ledger,env:{},podmanPath:'/system/not-a-container-runtime'});
+  const unexpected=()=>{completions++;throw new Error('test should not reach lease storage');};
+  const leases={claim:unexpected,renew:unexpected,complete:unexpected};
+  const worker=createDotComputerPodmanWorker({ledger,leases,workerId:'ci-worker',env:{},podmanPath:'/system/not-a-container-runtime'});
   const request={projectId:1,ownerId:10,sessionId:id,generation:2};
   for(const candidate of [{...request,ownerId:20},{...request,generation:1}]){
     assert.equal((await worker.start(candidate)).code,'DOT_COMPUTER_STALE_OPERATION');
