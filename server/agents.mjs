@@ -2022,17 +2022,28 @@ export function recordLesson(villaId, agentId, title, content) {
     .run(villaId, agentId, 'villa', 'LESSON', String(title).slice(0, 200), String(content).slice(0, 1500), 7, now());
 }
 
-export async function executeTask(villaId, task, executionOptions = {}) {
-  const role = guessRole(task);
-  // Bevorzugt einen freien Agenten der passenden Rolle, damit parallele
-  // Aufgaben nicht denselben Agenten doppelt belegen.
-  const agent =
-    (task.agent_id ? db.prepare('SELECT * FROM agents WHERE id = ? AND villa_id = ?').get(task.agent_id,villaId) : null) ||
+function softwareDeepFollowUp(task) {
+  return /^\[DEEP-FOLLOW-UP [1-9]\d*:[1-9]\d*\] Projektanforderung umsetzen(?: \[Q-GATE\])?$/.test(String(task.title || ''))
+    && Number.isSafeInteger(task.villa_id) && deliveryProfile(task.villa_id).id === 'software';
+}
+
+export function selectTaskAgent(villaId, task, role = guessRole(task)) {
+  const assigned = task.agent_id
+    ? db.prepare('SELECT * FROM agents WHERE id = ? AND villa_id = ?').get(task.agent_id,villaId)
+    : null;
+  // A resumed follow-up must not retain an earlier PLANNER assignment.
+  const reuseAssigned = assigned && (!softwareDeepFollowUp(task) || assigned.role === role);
+  return (reuseAssigned ? assigned : null) ||
     db.prepare("SELECT * FROM agents WHERE villa_id = ? AND role = ? AND is_root = 0 AND status = 'IDLE' LIMIT 1").get(villaId, role) ||
     db.prepare("SELECT * FROM agents WHERE villa_id = ? AND role = ? AND is_root = 0 LIMIT 1").get(villaId, role) ||
     db.prepare("SELECT * FROM agents WHERE villa_id = ? AND is_root = 0 AND status = 'IDLE' LIMIT 1").get(villaId) ||
     db.prepare("SELECT * FROM agents WHERE villa_id = ? AND is_root = 0 LIMIT 1").get(villaId) ||
     db.prepare('SELECT * FROM agents WHERE villa_id = ? AND is_root = 1').get(villaId);
+}
+
+export async function executeTask(villaId, task, executionOptions = {}) {
+  const role = guessRole(task);
+  const agent = selectTaskAgent(villaId, task, role);
   if (!agent) return;
 
   db.prepare('UPDATE agents SET status = ?, last_active_at = ? WHERE id = ?').run('THINKING', now(), agent.id);
@@ -2168,6 +2179,7 @@ export function executeTaskOnce(villaId, task, executionOptions = {}) {
 }
 
 export function guessRole(task) {
+  if (softwareDeepFollowUp(task)) return 'CODER';
   const assigned=String(task.role||String(task.description||'').match(/\bRolle:\s*([A-Z_]+)/i)?.[1]||'').toUpperCase();
   if(ROLES.includes(assigned))return assigned;
   const rawTitle=String(task.title||'');

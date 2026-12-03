@@ -8,7 +8,7 @@ const {db,now}=await import('../db.mjs');
 const {ownProjectDir}=await import('../project-verification.mjs');
 const {studioStatus,validateDesigns,proposeDesigns,selectDesign,createPreviewSession,serveStudioPreview}=await import('../studio.mjs');
 const {previewFile}=await import('../builds.mjs');
-const {guessRole}=await import('../agents.mjs');
+const {guessRole,selectTaskAgent}=await import('../agents.mjs');
 const id=Number(db.prepare('INSERT INTO villas(name,idea,status,created_at,updated_at) VALUES (?,?,?, ?,?)').run('Audio Bühne','Live-Musik mit großen Pads','PAUSED',now(),now()).lastInsertRowid);
 const variants=['Fokus','Bühne'].map(name=>({name,reason:'Große Pads für die konkrete Live-Musik-Idee',palette:{background:'#101010',surface:'#202020',text:'#ffffff',accent:'#22cccc'},layout:['Master-Transport','Vier große Sample-Pads'],flow:['Sample wählen','Pad spielen'],acceptance:['Pad-Ziel mindestens 48 Pixel','Fehlerzustand bei fehlendem Audio']}));
 test('Nächste Schritte kommen aus echten Blockern und fehlgeschlagenen Aufgaben',()=>{
@@ -39,3 +39,17 @@ test('Preview gibt nur gebaute Dateien frei; Traversal und Symlink-Flucht sind g
 });
 test('Explizite Rollen verhindern, dass Integrations- und Codearbeit als Standard-Planung läuft',()=>{assert.equal(guessRole({title:'Umsatz-Plan umsetzen',description:'Rolle: CODER.'}),'CODER');assert.equal(guessRole({title:'Lauffähiges Produkt prüfen',description:'Keine weiteren Planungsberichte. Rolle: INTEGRATOR.'}),'INTEGRATOR');});
 test('Release-Reparatur und Verification laufen deterministisch als Integrator',()=>{assert.equal(guessRole({title:'[REPARATUR] Produktabnahme bestehen',description:'Build reparieren'}),'INTEGRATOR');assert.equal(guessRole({title:'[VERIFICATION] Lauffähiges Produkt nachweisen',description:'Build, Tests und Smoke'}),'INTEGRATOR');assert.equal(guessRole({title:'[VERIFIKATION] Nutzerfluss nachweisen',description:'Smoke prüfen'}),'INTEGRATOR');assert.equal(guessRole({title:'Produktabnahme bestehen',description:'Release vorbereiten'}),'INTEGRATOR');assert.equal(guessRole({title:'Code implementieren',description:'Feature bauen'}),'CODER');});
+
+test('Software follow-ups go to a Coder even when resuming an old Planner assignment', () => {
+ const softwareId=Number(db.prepare('INSERT INTO villas(name,idea,status,created_at,updated_at) VALUES (?,?,?,?,?)')
+   .run('Todo','Eine mobile To-do-Web-App mit JavaScript','PAUSED',now(),now()).lastInsertRowid);
+ const insert=db.prepare("INSERT INTO agents(villa_id,name,role,system_prompt,status,is_root,created_at,last_active_at) VALUES (?,?,?,'Prompt','IDLE',0,?,?)");
+ const planner=Number(insert.run(softwareId,'Planner','PLANNER',now(),now()).lastInsertRowid);
+ const coder=Number(insert.run(softwareId,'Coder','CODER',now(),now()).lastInsertRowid);
+ const task={villa_id:softwareId,title:'[DEEP-FOLLOW-UP 14:42] Projektanforderung umsetzen',description:'Rolle: PLANNER. Die Web-App reparieren.',agent_id:planner};
+ assert.equal(guessRole(task),'CODER');
+ assert.equal(guessRole({...task,title:task.title+' [Q-GATE]'}),'CODER');
+ assert.equal(selectTaskAgent(softwareId,task).id,coder);
+ assert.equal(guessRole({...task,villa_id:id}),'PLANNER','media workflows are not routed as code');
+ assert.equal(selectTaskAgent(softwareId,{...task,title:'Projektanforderung planen'}).id,planner);
+});
