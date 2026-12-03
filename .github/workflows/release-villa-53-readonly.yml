@@ -159,9 +159,20 @@ jobs:
                 circuitOpen:rows.filter(r=>r.circuit?.state==='OPEN').length
               }];
             }));
+            function syntaxOrigin(value) {
+              const x=String(value||'');
+              for(const [label,re] of [
+                ['JSON_UNEXPECTED_EOF',/Unexpected end of JSON input|Unterminated string in JSON/i],
+                ['JSON_DECODING',/is not valid JSON|Unexpected non-whitespace character after JSON|in JSON at position|JSON\.parse|not valid JSON|Bad control character in string literal in JSON/i],
+                ['JAVASCRIPT_PARSE',/Cannot use import statement outside a module|Unexpected identifier|missing \) after argument list|Invalid or unexpected token|Invalid regular expression/i],
+                ['SQL_PARSE',/SQLITE_ERROR|near .{1,35}: syntax error|unrecognized token/i],
+                ['SHELL_PARSE',/syntax error near unexpected token|sh:\s*\d+:\s*Syntax error/i]
+              ]) if(re.test(x))return label;
+              return resultClass(x)==='SYNTAX_ERROR'?'UNCLASSIFIED_SYNTAX':null;
+            }
             const coder=(Array.isArray(detail.tasks)?detail.tasks:[]).find(t=>t.id===181067);
             console.log('RELEASE_MODEL_DIAG',JSON.stringify({
-              coder:coder?{id:181067,status:code(coder.status),result:resultClass(coder.result),dependency:dependencyClass(coder.result),
+              coder:coder?{id:181067,status:code(coder.status),result:resultClass(coder.result),dependency:dependencyClass(coder.result),origin:syntaxOrigin(coder.result),internal:/^Interner Fehler:/.test(String(coder.result||'')),qualityGate:/^Qualitaetstor/.test(String(coder.result||'')),
                 retryCount:count(coder.retry_count),assignments:count(coder.assignments),ageMs:age(coder.updated_at)}:null,
               routes:freeRouteDetail,retry:{attempt:count(retry?.attempt),nextMs:Number.isSafeInteger(retry?.nextRetryAt)?Math.max(0,retry.nextRetryAt-Date.now()):null},
               healthState:['recently_verified','unverified','unavailable'].includes(health.llm?.state)?health.llm.state:null
