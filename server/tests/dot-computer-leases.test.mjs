@@ -51,3 +51,19 @@ test('expired lease quarantines the workspace and holds capacity instead of acce
     assert.equal(ledger.request(2,10,'start',{admission}).code,'DOT_COMPUTER_OWNER_AT_CAPACITY');
   }finally{db.close();}
 });
+
+test('recovery cannot access another owner, accept another token or release capacity before confirmation',()=>{
+  const {db,ledger,leases,claim,move,admission}=setup();
+  try{
+    leases.claim(claim);move(1000);leases.expireBatch();
+    assert.equal(leases.reserveRecovery({...claim,ownerId:20}).code,'DOT_COMPUTER_RECOVERY_NOT_ALLOWED');
+    const {permit}=leases.reserveRecovery(claim);
+    assert.ok(permit);
+    assert.equal(leases.reserveRecovery(claim).code,'DOT_COMPUTER_RECOVERY_BUSY');
+    assert.equal(leases.finishRecovery({...permit,token:'a'.repeat(48)}).code,'DOT_COMPUTER_RECOVERY_NOT_ALLOWED');
+    assert.equal(ledger.request(2,10,'start',{admission}).code,'DOT_COMPUTER_OWNER_AT_CAPACITY');
+    assert.equal(leases.finishRecovery(permit).session.state,'STOPPED');
+    assert.equal(leases.finishRecovery(permit).ok,false);
+    assert.equal(ledger.request(2,10,'start',{admission}).ok,true);
+  }finally{db.close();}
+});

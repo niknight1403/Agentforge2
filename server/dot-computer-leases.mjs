@@ -13,7 +13,8 @@ export function createDotComputerLeases(db,{now=Date.now,ttlMs=45_000}={}){
   db.exec("CREATE TABLE IF NOT EXISTS dot_computer_worker_leases ("+
     "session_id TEXT PRIMARY KEY, generation INTEGER NOT NULL, owner_user_id INTEGER NOT NULL,"+
     "project_id INTEGER NOT NULL, worker_id TEXT NOT NULL, token_hash TEXT NOT NULL,"+
-    "expires_at INTEGER NOT NULL, status TEXT NOT NULL CHECK(status IN ('ACTIVE','QUARANTINED')))");
+    "expires_at INTEGER NOT NULL, status TEXT NOT NULL CHECK(status IN ('ACTIVE','QUARANTINED')));"+
+    "CREATE TABLE IF NOT EXISTS dot_computer_recovery_claims (session_id TEXT PRIMARY KEY, generation INTEGER NOT NULL, token_hash TEXT NOT NULL)");
   const session=db.prepare("SELECT s.session_id AS id,s.state,s.generation,s.project_id AS projectId,s.owner_user_id AS ownerId FROM dot_computer_sessions s JOIN deep_projects p ON p.id=s.project_id AND p.owner_user_id=s.owner_user_id WHERE s.session_id=? AND s.project_id=? AND s.owner_user_id=?");
   const read=db.prepare('SELECT * FROM dot_computer_worker_leases WHERE session_id=?');
   const quarantine=db.prepare("UPDATE dot_computer_worker_leases SET status='QUARANTINED' WHERE session_id=? AND generation=?");
@@ -77,6 +78,39 @@ export function createDotComputerLeases(db,{now=Date.now,ttlMs=45_000}={}){
         if(result==='failure')quarantine.run(row.id,row.generation);
         else db.prepare('DELETE FROM dot_computer_worker_leases WHERE session_id=?').run(row.id);
         return {ok:true,session:{...out.session,id:row.id,projectId:row.projectId,updatedAt:t}};
+      });
+    },
+    reserveRecovery({sessionId,projectId,ownerId,generation}={}){
+      return tx(()=>{
+        if(!key(sessionId)||!id(projectId)||!id(ownerId)||!id(generation))return fail('DOT_COMPUTER_STALE_OPERATION');
+        const row=session.get(sessionId,projectId,ownerId),lease=read.get(sessionId);
+        if(row?.state!=='ERROR'||row.generation!==generation||lease?.status!=='QUARANTINED'||lease.generation!==generation)
+          return fail('DOT_COMPUTER_RECOVERY_NOT_ALLOWED');
+        const token=randomBytes(24).toString('hex');
+        const result=db.prepare('INSERT OR IGNORE INTO dot_computer_recovery_claims VALUES (?,?,?)')
+          .run(sessionId,generation,hash(token));
+        if(!result.changes)return fail('DOT_COMPUTER_RECOVERY_BUSY');
+        return {ok:true,permit:{sessionId,projectId,ownerId,generation,workerId:lease.worker_id,token}};
+      });
+    },
+    // Private only. Called by the recovery worker after fencing and Podman absence proof.
+    finishRecovery(permit){
+      return tx(()=>{
+        if(!permit||!key(permit.sessionId)||!id(permit.projectId)||!id(permit.ownerId)||
+          !id(permit.generation)||typeof permit.token!=='string'||!/^[0-9a-f]{48}$/.test(permit.token))
+          return fail('DOT_COMPUTER_RECOVERY_NOT_ALLOWED');
+        const row=session.get(permit.sessionId,permit.projectId,permit.ownerId);
+        const lease=read.get(permit.sessionId);
+        const claim=db.prepare('SELECT generation,token_hash FROM dot_computer_recovery_claims WHERE session_id=?').get(permit.sessionId);
+        if(row?.state!=='ERROR'||row.generation!==permit.generation||lease?.status!=='QUARANTINED'||
+          lease.generation!==permit.generation||lease.worker_id!==permit.workerId||claim?.generation!==permit.generation||
+          claim.token_hash!==hash(permit.token))return fail('DOT_COMPUTER_RECOVERY_NOT_ALLOWED');
+        const t=now();
+        if(!transition.run('STOPPED',t,row.id,row.generation,'ERROR').changes)
+          return fail('DOT_COMPUTER_RECOVERY_NOT_ALLOWED');
+        db.prepare('DELETE FROM dot_computer_worker_leases WHERE session_id=?').run(row.id);
+        db.prepare('DELETE FROM dot_computer_recovery_claims WHERE session_id=?').run(row.id);
+        return {ok:true,session:{id:row.id,projectId:row.projectId,state:'STOPPED',generation:row.generation,updatedAt:t}};
       });
     },
     expireBatch(){

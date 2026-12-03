@@ -87,6 +87,7 @@ jobs:
           grep -qx WORKSPACE_SURVIVED_CONTAINER_REPLACEMENT dot-computer-evidence/rootless-fixture.log
           grep -qx INDEPENDENT_WORKSPACE_CONFIRMED dot-computer-evidence/rootless-fixture.log
           grep -qx OWNER_BOUND_WORKER_START_STOP_CONFIRMED dot-computer-evidence/rootless-fixture.log
+          grep -qx FENCED_WORKER_AND_ORPHAN_REMOVAL_CONFIRMED dot-computer-evidence/rootless-fixture.log
           grep -qx CI_WORKSPACE_MOUNTS_CLEANED_UP dot-computer-evidence/rootless-fixture.log
       - uses: actions/upload-artifact@v7
         if: always()

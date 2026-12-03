@@ -43,7 +43,7 @@ export async function verifyDotWorkspace(root,id,uid=process.getuid?.()){
  * and have reserved the matching owner/session/generation in the ledger.
  * Never bind this module directly to HTTP nor run it on the Hub identity.
  */
-export function createDotComputerPodmanWorker({ledger,leases,workerId,workspaceRoot,env=process.env,podmanPath='/usr/bin/podman'}={}){
+export function createDotComputerPodmanWorker({ledger,leases,workerId,workspaceRoot,fenceWorker,env=process.env,podmanPath='/usr/bin/podman'}={}){
   const configuration=configuredDotComputerProfile(env);
   if(!ledger?.get||!leases?.claim||!leases?.complete||!leases?.renew||typeof workerId!=='string')throw new TypeError('An owner-scoped ledger and worker lease coordinator are required');
   if(typeof podmanPath!=='string'||!safePath.test(podmanPath)||resolve(podmanPath)!==podmanPath)
@@ -141,5 +141,37 @@ export function createDotComputerPodmanWorker({ledger,leases,workerId,workspaceR
       return {ok:false,code};
     }finally{clearInterval(heartbeat);locked.delete(id);}
   }
-  return Object.freeze({start:request=>handle(request,'start'),stop:request=>handle(request,'stop')});
+  async function recover(request){
+    if(typeof fenceWorker!=='function'||!leases.reserveRecovery||!leases.finishRecovery)
+      return {ok:false,code:'DOT_COMPUTER_RECOVERY_FENCER_UNAVAILABLE'};
+    if(configuration.ok!==true)return {ok:false,code:configuration.code};
+    const uid=process.getuid?.();
+    if(!Number.isSafeInteger(uid)||uid<1)return {ok:false,code:'DOT_COMPUTER_SERVICE_MUST_BE_UNPRIVILEGED'};
+    const claim=leases.reserveRecovery(request);
+    if(!claim.ok)return claim;
+    const permit=claim.permit;
+    try{
+      // The configured deployment supervisor must stop and prevent restarted
+      // instances of the exact old worker. Never take this from an API request.
+      const fenced=await fenceWorker({workerId:permit.workerId,generation:permit.generation,sessionId:permit.sessionId});
+      if(fenced?.workerId!==permit.workerId||fenced?.sessionId!==permit.sessionId||fenced?.generation!==permit.generation||fenced?.terminated!==true)
+        return {ok:false,code:'DOT_COMPUTER_WORKER_NOT_FENCED'};
+      const info=JSON.parse(await run(['info','--format','json']));
+      if(info.host?.security?.rootless!==true||info.host?.cgroupVersion!=='v2')
+        return {ok:false,code:'DOT_COMPUTER_ISOLATION_UNVERIFIED'};
+      const name=containerName(permit.sessionId);
+      if(!await isAbsent(name)){
+        const marked=await labels(name),launched=Number(marked?.[generationLabel]);
+        if(marked?.[managedLabel]!==permit.sessionId||!Number.isSafeInteger(launched)||launched<1||launched>permit.generation)
+          return {ok:false,code:'DOT_COMPUTER_LABEL_MISMATCH'};
+        await run(['rm','--force','--time','2',name]);
+      }
+      if(!await isAbsent(name))return {ok:false,code:'DOT_COMPUTER_CLEANUP_UNVERIFIED'};
+      return leases.finishRecovery(permit);
+    }catch{
+      // Retain the recovery claim and quarantine after an ambiguous failure.
+      return {ok:false,code:'DOT_COMPUTER_CLEANUP_UNVERIFIED'};
+    }
+  }
+  return Object.freeze({start:request=>handle(request,'start'),stop:request=>handle(request,'stop'),recover});
 }
