@@ -1,10 +1,11 @@
-import './_env.mjs';
+import {TMP} from './_env.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtempSync,mkdirSync,writeFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {detectProject,isStaleBuild,maybeAutoBuild} from '../builds.mjs';
+process.env.VF_TEST_BUILD_ROOT = join(TMP, 'build-output');
+const {detectProject,isStaleBuild,maybeAutoBuild}=await import('../builds.mjs');
 
 function fixture(fn){
   const root=mkdtempSync(join(tmpdir(),'vf-lifecycle-'));
@@ -75,4 +76,28 @@ test('maybeAutoBuild returns false below the maturity threshold and for a missin
   const id=Number(db.prepare('INSERT INTO villas (name,idea,status,autonomy,created_at,updated_at) VALUES (?,?,?,?,?,?)').run('LifecycleLowScore','i','RUNNING',1,t,t).lastInsertRowid);
   // Frische Villa ohne erledigte Aufgaben: maturity-Score 0 < 65, daher kein Buildstart.
   assert.equal(maybeAutoBuild(id),false);
+});
+
+test('verified idle web villa is packaged without another council proposal or maturity score', async () => {
+  const {db,now}=await import('../db.mjs');
+  const {ownProjectDir,verifyProjectRuntime}=await import('../project-verification.mjs');
+  const {maybeAutoBuildVerifiedWeb,buildStatus}=await import('../builds.mjs');
+  const {deliveryEvidence}=await import('../delivery-evidence.mjs');
+  const id=Number(db.prepare("INSERT INTO villas (name,idea,status,autonomy,created_at,updated_at) VALUES (?,?,?,1,?,?)").run('Test-App','Eine statische Web-App','PAUSED',now(),now()).lastInsertRowid);
+  const root=ownProjectDir(id);
+  mkdirSync(root,{recursive:true});
+  writeFileSync(join(root,'index.html'),'<html lang="de"><title>Aufgaben</title><main>Meine Liste</main></html>');
+  writeFileSync(join(root,'package.json'),JSON.stringify({scripts:{build:'node check.mjs',test:'node check.mjs',smoke:'node check.mjs'}}));
+  writeFileSync(join(root,'check.mjs'),"import assert from 'node:assert/strict'; import {readFileSync} from 'node:fs'; assert.match(readFileSync('index.html','utf8'), /Meine Liste/);");
+  assert.equal(maybeAutoBuildVerifiedWeb(),null);
+  const verification=await verifyProjectRuntime(id);
+  assert.equal(verification.ok,true,JSON.stringify(verification));
+  assert.equal(maybeAutoBuildVerifiedWeb({isRunning:candidate=>candidate===id}),null);
+  assert.equal(maybeAutoBuildVerifiedWeb(),id);
+  assert.equal(maybeAutoBuildVerifiedWeb(),null);
+  for(let i=0;i<100 && buildStatus(id).status==='running';i++) await new Promise(resolve=>setTimeout(resolve,50));
+  const evidence=await deliveryEvidence(id);
+  assert.equal(evidence.verified,true,JSON.stringify(buildStatus(id)));
+  assert.match(evidence.artifact.sha256,/^[a-f0-9]{64}$/);
+  assert.equal(maybeAutoBuildVerifiedWeb(),null);
 });
