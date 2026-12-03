@@ -7,8 +7,8 @@ const dir=mkdtempSync(join(tmpdir(),'verified-'));
 process.env.VF_DB=join(dir,'db');process.env.VF_WORKSPACE=join(dir,'workspace');
 const {db,now}=await import('../db.mjs');
 const {PHASES,maturity,developCycle}=await import('../product.mjs');
-const {ownProjectDir,projectDirectory,verifyProjectRuntime,projectReadiness}=await import('../project-verification.mjs');
-const {runQualityGate,createVilla,executeTask,insertAgent}=await import('../agents.mjs');
+const {ownProjectDir,projectDirectory,verifyProjectRuntime,projectReadiness,ensureVerificationTasks}=await import('../project-verification.mjs');
+const {runQualityGate,createVilla,executeTask,insertAgent,orchestrate}=await import('../agents.mjs');
 function villa(){const id=Number(db.prepare('INSERT INTO villas(name,idea,status,autonomy,created_at,updated_at) VALUES (?,?,?,1,?,?)').run('Demo','Echte App','RUNNING',now(),now()).lastInsertRowid);for(const ph of PHASES)for(const m of ph.musts)db.prepare("INSERT INTO tasks(villa_id,title,status,created_at,updated_at) VALUES (?,?,'DONE',?,?)").run(id,m.title,now(),now());return id;}
 function project(id,scripts={build:'node build.mjs',test:'node test.mjs',smoke:'node smoke.mjs'}){const p=ownProjectDir(id);mkdirSync(p,{recursive:true});writeFileSync(join(p,'index.mjs'),'export const value=1;');writeFileSync(join(p,'package.json'),JSON.stringify({scripts}));return p;}
 test('Erledigte Aufgabentitel ergeben ohne Implementierung niemals 100/100',()=>{const id=villa(),m=maturity(id);assert.equal(m.planScore,100);assert.ok(m.score<=25);assert.equal(m.verified,false);assert.ok(m.blockers.length);});
@@ -96,4 +96,29 @@ test('Reparaturbefunde enthalten konkrete Stufenfehler vor generischen Gate-Meld
  assert.match(findings[2],/smoke: \[workspace\].*next: not found/);
  assert.ok(findings.indexOf('build: fehlgeschlagen')>findings.findIndex(x=>x.startsWith('build: sh:')));
  assert.ok(!findings.join('\n').includes('super-secret-value'));
+});
+
+test('verification repairs keep one identity and honor the existing retry budget',()=>{
+ const id=villa();
+ assert.equal(ensureVerificationTasks(id),1);
+ const task=db.prepare("SELECT id,title FROM tasks WHERE villa_id=? AND title LIKE '[VERIFICATION]%'").get(id);
+ db.prepare("UPDATE tasks SET status='FAILED',title=?,retry_count=2 WHERE id=?").run(task.title+' [Q-GATE]',task.id);
+ assert.equal(ensureVerificationTasks(id),1);
+ assert.deepEqual({...db.prepare('SELECT status,retry_count FROM tasks WHERE id=?').get(task.id)},{status:'PENDING',retry_count:3});
+ db.prepare("UPDATE tasks SET status='FAILED' WHERE id=?").run(task.id);
+ assert.equal(ensureVerificationTasks(id),0);
+ assert.equal(db.prepare('SELECT status FROM tasks WHERE id=?').get(task.id).status,'FAILED');
+ assert.equal(db.prepare("SELECT COUNT(*) c FROM tasks WHERE villa_id=? AND title LIKE '[VERIFICATION]%'").get(id).c,1);
+ assert.equal(projectReadiness(id).verified,false);
+});
+
+test('an exhausted verifier parks an unverified completion run instead of spinning', {timeout:5000}, async()=>{
+ const id=villa();
+ project(id,{build:'node build.mjs'}); // No accepted build/test/smoke combination.
+ assert.equal(ensureVerificationTasks(id),1);
+ const task=db.prepare("SELECT id FROM tasks WHERE villa_id=? AND title LIKE '[VERIFICATION]%'").get(id);
+ db.prepare("UPDATE tasks SET status='FAILED',retry_count=3 WHERE id=?").run(task.id);
+ assert.deepEqual(await orchestrate(id,{runToCompletion:true}),{status:'PAUSED'});
+ assert.equal(db.prepare('SELECT status FROM tasks WHERE id=?').get(task.id).status,'FAILED');
+ assert.equal(projectReadiness(id).verified,false);
 });

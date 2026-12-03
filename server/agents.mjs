@@ -1651,7 +1651,10 @@ export async function orchestrate(villaId, { concurrency = 0, maxTasks = 500, ad
           if (sourceRoot(villaId)) {
             const verification = await verifyProject(villaId);
             emit('progress', { villaId, processed: job.processed, finalVerification: verification?.skipped ? 'skipped' : (verification?.ok ? 'passed' : 'failed') });
-            if (verification && verification.ok === false) continue;
+            if (verification && verification.ok === false) {
+              if (openTasks(villaId).length) continue;
+              break; // Nothing safe to retry; preserve the real pending acceptance.
+            }
           }
           const { maturity } = await import('./product.mjs');
           const finalProduct = maturity(villaId);
@@ -1670,7 +1673,10 @@ export async function orchestrate(villaId, { concurrency = 0, maxTasks = 500, ad
           if (sourceRoot(villaId)) {
             const v = await verifyProject(villaId);
             emit('progress', { villaId, processed: job.processed, verification: v?.skipped ? 'skipped' : (v?.ok ? 'passed' : 'failed'), round: rounds + 1, maxRounds });
-            if (v && v.ok === false) continue; // Fix-Aufgabe wurde angelegt, Pool erneut pruefen
+            if (v && v.ok === false) {
+              if (openTasks(villaId).length) continue;
+              break;
+            }
           }
           const added = await reviewAndExpand(villaId);
           emit('progress', { villaId, processed: job.processed, open: 0, added, round: rounds + 1, maxRounds });
@@ -1912,43 +1918,17 @@ export async function runQualityGate(villaId, task, answer) {
     hasPkg = false; hasTest = false;
   }
   if (hasPkg && hasTest) {
-    const npmTest = () => runTool({ villaId, agentId: 0 }, 'project_run', { binary: 'npm', args: ['test', '--silent'], timeoutMs: 180000 });
-    const npmInstall = () => runTool({ villaId, agentId: 0 }, 'project_run', { binary: 'npm', args: ['install', '--include=dev', '--no-audit', '--no-fund'], timeoutMs: 300000 });
-    // v1.41.0: Fehlt node_modules (oder wurde ohne devDependencies installiert),
-    // findet `npm test` das Testwerkzeug nicht ("Exit 127: jest: not found").
-    // Fruehere Fassung wiederholte dann endlos Reparaturaufgaben, ohne dass sich
-    // etwas aendern konnte. Deshalb vor dem Urteil die Abhaengigkeiten sichern.
-    let gate = String(await npmTest());
-    if (!/^Exit 0/.test(gate)) {
-      const missingTool = /Exit 127|command not found|: not found|ENOENT/i.test(gate) || !existsSync(join(root, 'node_modules'));
-      if (missingTool) {
-        await npmInstall();
-        gate = String(await npmTest());
-        // v1.41.1: Fehlt das Testwerkzeug auch nach npm install, ist es keine
-        // Abhaengigkeit des Projekts (Script 'jest', aber kein jest in
-        // devDependencies). Dann genau dieses Werkzeug nachziehen, statt die
-        // Aufgabe immer wieder scheitern zu lassen.
-        const fehlt = /sh: \d+: ([a-zA-Z0-9._-]+): not found/i.exec(gate) || /([a-zA-Z0-9._-]+): command not found/i.exec(gate);
-        if (fehlt && !/^Exit 0/.test(gate)) {
-          const werkzeug = fehlt[1];
-          if (/^[a-z0-9._-]{2,40}$/i.test(werkzeug)) {
-            await runTool({ villaId, agentId: 0 }, 'project_run', { binary: 'npm', args: ['install', '--save-dev', '--no-audit', '--no-fund', werkzeug], timeoutMs: 300000 });
-            gate = String(await npmTest());
-            if (/^Exit 0/.test(gate)) {
-              return { passed: true, output: gate, installed: true, annotated: `${answer}\n\n[Qualitaetstor: npm test gruen nach Installation von ${werkzeug} als devDependency.]` };
-            }
-          }
-        }
-        if (/^Exit 0/.test(gate)) {
-          return { passed: true, output: gate, installed: true, annotated: `${answer}\n\n[Qualitaetstor: npm test gruen nach Installation der Testabhaengigkeiten.]` };
-        }
-        // Weiterhin nicht ausfuehrbar: das ist ein Umgebungsproblem, kein
-        // Codefehler. Die Aufgabe muss mit Grund scheitern statt zu pendeln.
-        return { passed: false, environment: true, output: gate, annotated: answer };
-      }
-    }
-    const passed = /^Exit 0/.test(gate);
-    return { passed, output: gate, annotated: passed ? `${answer}\n\n[Qualitaetstor: npm test gruen.]` : answer };
+    // The project command gate intentionally forbids fetching packages.
+    // Running an install here can only add denied tool calls and invalid retries.
+    const gate = String(await runTool({ villaId, agentId: 0 }, 'project_run', {
+      binary: 'npm', args: ['test', '--silent'], timeoutMs: 180000
+    }));
+    if (/^Exit 0:/.test(gate)) return { passed: true, output: gate, annotated: `${answer}\n\n[Qualitaetstor: npm test gruen.]` };
+    const missingTool = /Exit 127:|command not found|: not found|MODULE_NOT_FOUND|Cannot find module|ENOENT/i.test(gate);
+    const guidance = missingTool
+      ? 'Testwerkzeug fehlt. Keine Pakete automatisch nachladen. Für JS ohne vorinstallierte Abhängigkeiten: echte Tests mit node:test und npm test darauf verweisen.'
+      : 'Behebe den konkreten Testfehler; npm install ist in dieser Ausführungsumgebung nicht erlaubt.';
+    return { passed: false, ...(missingTool ? {environment:true} : {}), output: `${guidance}\n${gate}`, annotated: answer };
   }
   if (hasPkg && !hasTest) return { passed:false,annotated:answer,output:'Tests fehlen: npm test muss echte Fehlerfälle prüfen.' };
   // Python-Projekte: Syntax-Tor (py_compile) ueber alle .py-Dateien
@@ -2080,7 +2060,7 @@ export async function executeTask(villaId, task, executionOptions = {}) {
     recoveryHint,
     '',
     codeRole
-      ? 'Liefere ECHTEN CODE: Schreibe die Umsetzung als echte Dateien mit code_write in den Projektordner (z.B. src/main.py, tests/, package.json, requirements.txt). Reine Berichte ohne neue Dateien reissen das Qualitaetstor. Nutze project_read/project_search/project_run zum Pruefen und sichere Ergebnisnotizen zusaetzlich mit artifact_write/artifact_patch.'
+      ? 'Liefere ECHTEN CODE: Schreibe die Umsetzung als echte Dateien mit code_write in den Projektordner (z.B. src/main.py, tests/, package.json, requirements.txt). Reine Berichte ohne neue Dateien reissen das Qualitaetstor. Verwende vorhandene Werkzeuge; Paketdownloads sind gesperrt. Fuer einfache JavaScript-Webprojekte nutze echte Build-, Test- und Smoke-Skripte mit Standardmodulen, wenn keine zusaetzlichen Abhaengigkeiten vorgesehen sind. Nutze project_read/project_search/project_run zum Pruefen und sichere Ergebnisnotizen zusaetzlich mit artifact_write/artifact_patch.'
       : 'Pruefe zuerst mit memory_search verwertbare Vorarbeiten, dann erledige die Aufgabe vollstaendig.',
     'Speichere das Ergebnis mit memory_write (Titel = Aufgabe, Inhalt = Kernresultat).',
     'Schliesse mit {"final":"..."} ab. Das Ergebnis muss ohne Nachfragen verwendbar sein.'
@@ -2122,10 +2102,10 @@ export async function executeTask(villaId, task, executionOptions = {}) {
       // Kein Codefehler: Testumgebung laesst sich nicht ausfuehren. Sofort mit
       // Grund scheitern, statt die Aufgabe wieder und wieder ein zu reihen.
       db.prepare('UPDATE tasks SET status = ?, result = ?, updated_at = ? WHERE id = ?')
-        .run('FAILED', `Qualitaetstor blockiert (Umgebung): Tests nicht ausfuehrbar, auch nach Installation der Abhaengigkeiten.\n${String(gate.output||'').slice(0, 1200)}\n\n${answer}`.slice(0, 4000), now(), task.id);
+        .run('FAILED', `Qualitaetstor blockiert (Umgebung): Tests in der vorhandenen Umgebung nicht ausfuehrbar; keine Abhaengigkeiten nachgeladen.\n${String(gate.output||'').slice(0, 1200)}\n\n${answer}`.slice(0, 4000), now(), task.id);
       db.prepare("UPDATE agents SET status='IDLE', last_active_at=? WHERE id=?").run(now(), agent.id);
       emit('agent', { villaId, taskId: task.id, agentId: agent.id, status: 'IDLE', code: 'QUALITY_GATE_ENVIRONMENT' });
-      recordLesson(villaId, agent.id, `Blockade: ${task.title}`, `Tests waren nicht ausfuehrbar (Testwerkzeug fehlt nach npm install --include=dev). Erst Umgebung reparieren, dann Aufgabe neu bewerten.`);
+      recordLesson(villaId, agent.id, `Blockade: ${task.title}`, `Testwerkzeug fehlt. Nutze falls passend vorhandene Standardwerkzeuge oder melde den konkreten Abhaengigkeitsblocker; automatischer Paketdownload ist gesperrt.`);
       emit('task', { villaId, taskId: task.id, agentId: agent.id, status: 'GATE_BLOCKED', title: task.title, reason: 'environment' });
       return;
     }
