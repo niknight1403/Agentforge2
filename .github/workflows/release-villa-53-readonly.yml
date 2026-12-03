@@ -9,7 +9,7 @@ jobs:
   inspect:
     if: github.ref == 'refs/heads/diag/live-villa-53-release'
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 4
     steps:
       - name: Read current state of the existing proof project
         env:
@@ -222,6 +222,48 @@ jobs:
               buildStatus:['none','running','ready','failed','unverified'].includes(delivery.buildStatus)?delivery.buildStatus:null,
               downloadAvailable:delivery.downloadAvailable===true,downloadIntegrity
             }));
+            const project=await get('/api/deep/projects/'+projectId);
+            const marker='[RELEASE-PROOF-53-PYTHON-SYNTAX]';
+            const messages=project.messages;
+            let recovery='PRECONDITION_NOT_MET';
+            if(project.project?.id===projectId&&project.project?.villa_id===villaId&&detail.villa?.id===villaId&&
+              /to[\s-]?do|aufgabenliste/i.test(String(project.project?.idea||''))&&Array.isArray(messages)){
+              if(messages.some(m=>m.role==='user'&&String(m.content).includes(marker))) recovery='ALREADY_SUBMITTED';
+              else if(messages.some(m=>m.role==='user'&&String(m.content).includes('[RELEASE-PROOF-53-DEPENDENCIES]'))&&
+                routing.freeOnly===true&&detail.running!==true&&detail.villa?.status==='WAITING_FOR_MODEL'&&
+                !ids(scheduler.active).includes(villaId)&&!ids(scheduler.queue).includes(villaId)&&!ids(scheduler.retrying).includes(villaId)&&
+                product.readiness?.sourceFiles===1&&delivery.downloadAvailable!==true&&coder?.status==='FAILED'&&
+                sourceSyntax?.pythonTrace===true&&sourceSyntax.type==='INVALID_SYNTAX'&&sourceSyntax.line===1&&
+                health.llm?.state==='recently_verified'){
+                async function idleFreeWindow() {
+                  const wait=ms=>new Promise(r=>setTimeout(r,ms));
+                  for(let i=0;i<5;i++){
+                    const current=await get('/api/health');
+                    const llm=current.llm;
+                    const replyAge=age(llm?.lastSuccessfulReplyAt);
+                    if(llm?.freeOnly===true&&llm.state==='recently_verified'&&replyAge!==null&&replyAge<120000&&
+                      llm.queue?.active===0&&llm.queue?.waiting===0){
+                      const state=await get('/api/scheduler');
+                      return !state.http&&!ids(state.active).includes(villaId)&&!ids(state.queue).includes(villaId)&&!ids(state.retrying).includes(villaId);
+                    }
+                    if(i<4)await wait(2500);
+                  }
+                  return false;
+                }
+                if(Date.now()<Date.parse('2026-12-03T23:59:30Z')&&await idleFreeWindow()){
+                const message=marker+' Repariere im bestehenden Projekt die bereits beauftragte mobile To-do-Web-App. Der echte Qualitätslauf meldet Python SyntaxError: invalid syntax in Zeile 1 der einzigen vorhandenen Quelldatei. Lies die vorhandene Projektstruktur und die betroffene Datei zuerst. Prüfe, ob die Python-Datei tatsächlich benötigt wird. Korrigiere ihre Syntax, falls sie zum Projekt gehört; falls fälschlich Webcode als .py gespeichert wurde, bewahre den nutzbaren Inhalt in einer passenden HTML-, CSS- oder JS-Datei und korrigiere den fehlerhaften Dateityp ausschließlich innerhalb dieses Projekts. Setze danach alle bisherigen Anforderungen vollständig um. Bewahre echte bestehende Tests, ergänze aussagekräftige Tests mit vorhandenen Standardwerkzeugen, prüfe Build, Tests und den zentralen Browserfluss samt Fehlerfall. Keine Paketdownloads, keine externen Dienste, keine Platzhalter, keine abgeschwächten Prüfungen. Arbeite nur an diesem bestehenden Projekt und liefere den echten geprüften Stand.';
+                try{
+                  const res=await fetch(base+'/api/deep/projects/'+projectId+'/chat',{
+                    method:'POST',headers:{authorization:'Bearer '+token,'content-type':'application/json'},
+                    body:JSON.stringify({message}),redirect:'error',signal:AbortSignal.timeout(150000)});
+                  const ack=await res.json().catch(()=>({}));
+                  console.log('RELEASE_SYNTAX_ACK',JSON.stringify({http:res.status,intent:ack.intent==='AUTO_BUILD'?'AUTO_BUILD':null,offline:ack.offline===true,hasUserMessageId:Number.isSafeInteger(ack.userMessageId)}));
+                  recovery=res.ok&&ack.intent==='AUTO_BUILD'&&Number.isSafeInteger(ack.userMessageId)?'ACKNOWLEDGED':'CHECK_EXISTING_NO_RETRY';
+                } catch {recovery='UNCERTAIN_CHECK_EXISTING_NO_RETRY';}
+                } else recovery='NO_IDLE_MODEL_WINDOW';
+              }
+            }
+            console.log('RELEASE_SYNTAX_RECOVERY',recovery);
           } catch {
             console.error('Read-only production diagnosis failed.');
             process.exitCode = 1;
