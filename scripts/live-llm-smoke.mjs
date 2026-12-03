@@ -35,14 +35,25 @@ export async function verifyLiveLlm({baseUrl,email,password,expectedVersion=VERS
   }
   const login=await request('/api/auth/login',{email,password});
   if(typeof login.token!=='string'||!login.token)throw Error('Live LLM smoke: login returned no session.');
+  function checkHealth(health) {
+    if(health?.ok!==true)throw Error('Live LLM smoke: production health is not OK.');
+    if(health.version!==expectedVersion)throw Error('Live LLM smoke: production version mismatch.');
+    if(health.llm?.freeOnly!==true)throw Error('Live LLM smoke: free-only policy is not confirmed.');
+  }
   const before=await request('/api/health',null,login.token);
-  if(before.ok!==true||before.version!==expectedVersion||before.llm?.freeOnly!==true)throw Error('Live LLM smoke: production version or free-only policy mismatch.');
+  checkHealth(before);
   const started=clock();
   const out=await requestWithRetry('/api/master/chat',{message:'Antworte ausschließlich mit einem kurzen Satz, dass die Modellverbindung geprüft ist. Ändere keine Einstellungen und führe keine Aktionen aus.',requestId:randomUUID()},login.token);
-  if(out.ok!==true||out.offline===true||typeof out.answer!=='string'||out.answer.trim().length<12||!Array.isArray(out.steps)||out.steps.length)throw Error('Live LLM smoke: no verified answer without side effects.');
+  if(out?.pending===true)throw Error('Live LLM smoke: master turn is still pending.');
+  if(out?.ok!==true)throw Error('Live LLM smoke: master turn did not succeed.');
+  if(out.offline===true)throw Error('Live LLM smoke: offline reply.');
+  if(typeof out.answer!=='string'||out.answer.trim().length<12)throw Error('Live LLM smoke: missing or short answer.');
+  if(!Array.isArray(out.steps))throw Error('Live LLM smoke: missing action list.');
+  if(out.steps.length)throw Error('Live LLM smoke: master returned action steps.');
   const after=await request('/api/health',null,login.token);
+  checkHealth(after);
   const replyAt=Number(after.llm?.lastSuccessfulReplyAt)||0;
-  if(after.ok!==true||after.version!==expectedVersion||after.llm?.freeOnly!==true||replyAt<started-5000||replyAt<=Number(before.llm?.lastSuccessfulReplyAt||0)||!after.llm?.lastSuccessfulRoute)throw Error('Live LLM smoke: no fresh model-reply evidence.');
+  if(replyAt<started-5000||replyAt<=Number(before.llm?.lastSuccessfulReplyAt||0)||!after.llm?.lastSuccessfulRoute)throw Error('Live LLM smoke: no fresh model-reply evidence.');
   let product;
   if(requireProductAcceptance)product=await verifyProductAcceptance({preferredVillaId,requestJson:path=>request(path,null,login.token),download:async path=>{
     const response=await fetchImpl(url.origin+path,{headers:{authorization:'Bearer '+login.token},signal,redirect:'error'});
