@@ -5,6 +5,13 @@ let villaId=null,state=null,session=null,revision=null,timer=null,loading=false,
 const msg=(text,error=false)=>{el('#studioMessage').textContent=text;el('#studioMessage').style.color=error?'#ff9bab':'var(--muted)';};
 function render(){
  el('#studioProjectName').textContent=state.villa.name;
+ const computer=state.computer;
+ el('#studioComputer').hidden=!computer;
+ el('#studioComputerStatus').textContent=({
+  DISABLED:'Der isolierte Computer ist noch nicht freigeschaltet.',
+  NOT_CONFIGURED:'Der isolierte Computer ist noch nicht eingerichtet.',
+  WORKER_NOT_CONNECTED:'Der geprüfte Runner ist noch nicht mit diesem Hub verbunden.'
+ })[computer?.reason]||'';
  const projectRunning=['RUNNING','WAITING_FOR_MODEL'].includes(state.villa.status);
  el('#studioProjectStatus').textContent=projectRunning?'● DeepAgent aktiv':`● ${state.villa.status||'Status unbekannt'}`;
  el('#studioContinue').disabled=projectRunning;el('#studioContinue').textContent=projectRunning?'Entwicklung läuft':'▶ Autonome Entwicklung fortsetzen';
@@ -109,6 +116,7 @@ function refreshVisible(){if(!document.hidden&&el('#studioLive').checked)void re
 async function open(){
  if(!currentVilla?.villa?.id||villaId)return;
  ++viewEpoch;villaId=currentVilla.villa.id;session=null;revision=null;lastDeliveryCheck=0;downloadEvidence=null;
+ el('#studioComputer').hidden=true;el('#studioComputerStatus').textContent='';
  el('#studioDownload').hidden=true;el('#studioDownloadHint').textContent='Prüfe Download …';el('#studioWorkflowSummary').textContent='Workflow wird geladen …';el('#studioWorkflowTasks').textContent='';
  el('#studioDialog').showModal();timer=setInterval(refreshVisible,3000);await refresh(true);
 }
