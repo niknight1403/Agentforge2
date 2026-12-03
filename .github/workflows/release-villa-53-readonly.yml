@@ -42,18 +42,28 @@ jobs:
             const login = await call('/api/auth/login', { email:process.env.VF_ADMIN_EMAIL, password:process.env.VF_ADMIN_PASSWORD });
             if (!login.token || typeof login.token !== 'string') throw Error('LOGIN_FAILED');
             token=login.token;
-            const [detail,completion,product,scheduler,delivery] = await Promise.all([
+            const [detail,completion,product,scheduler,delivery,health] = await Promise.all([
               call('/api/villas/'+villaId), call('/api/deep/projects/'+projectId+'/completion'),
-              call('/api/villas/'+villaId+'/product'),call('/api/scheduler'),call('/api/villas/'+villaId+'/delivery-evidence')
+              call('/api/villas/'+villaId+'/product'),call('/api/scheduler'),call('/api/villas/'+villaId+'/delivery-evidence'),call('/api/health')
             ]);
             const retry=scheduler.retryDetails?.[villaId], last=scheduler.lastStart?.[villaId];
             const ids = x => Array.isArray(x) ? x.map(Number) : [];
             const allowedChecks=['build','tests','smoke','quality'];
             const allowedCheckStates=['passed','failed','missing','environment','blocked','stale','running','pending','skipped','unknown'];
             const checks=Object.fromEntries(allowedChecks.map(k=>[k,product.readiness?.checks?.[k]?.status]).filter(([,v])=>allowedCheckStates.includes(v)));
+            const age = x => Number.isSafeInteger(x)&&x>0 ? Math.max(0,Date.now()-x) : null;
+            const pointer = (Array.isArray(detail.tasks) ? detail.tasks : []).filter(t=>t.status==='RUNNING').slice(0,3).map(t=>{
+              const a=(Array.isArray(detail.agents)?detail.agents:[]).find(x=>x.id===t.agent_id);
+              return {id:count(t.id),assignments:count(t.assignments),startAgeMs:age(t.started_at),updateAgeMs:age(t.updated_at),
+                hasAssignedAgent:Boolean(a),agentStatus:code(a?.status),agentAgeMs:age(a?.last_active_at)};
+            });
+            const allowedTools=['code_write','project_read','project_run','memory_search','memory_write','artifact_write','artifact_patch'];
+            const latestTools=(Array.isArray(detail.audit)?detail.audit:[]).slice(0,12).filter(x=>allowedTools.includes(x.tool))
+              .map(x=>({kind:x.tool,allowed:x.allowed===1,ageMs:age(x.ts)}));
             console.log('RELEASE_VILLA_STATE',JSON.stringify({
               projectId,villaId,http:[detail.http,completion.http,product.http,scheduler.http,delivery.http].map(x=>x??200),
-              villaStatus:code(detail.villa?.status),running:detail.running===true,
+              villaStatus:code(detail.villa?.status),running:detail.running===true,pointer,latestTools,
+              modelQueue:{active:count(health.llm?.queue?.active),waiting:count(health.llm?.queue?.waiting),lastReplyAgeMs:age(health.llm?.lastSuccessfulReplyAt)},
               tasks:statusCounts(detail.tasks),missionStatus:code(completion.workflow?.status),missionError:code(completion.workflow?.errorCode),
               scheduler:{
                 slots:count(scheduler.slots),spent:ids(scheduler.active).length,queued:count(scheduler.queued),
