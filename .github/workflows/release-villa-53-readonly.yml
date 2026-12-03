@@ -1,4 +1,4 @@
-name: Retry one misassigned release proof task
+name: Read-only release Villa diagnosis
 on:
   push:
     branches: ['diag/live-villa-53-release']
@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
-      - name: Verify current state then reopen task 181075 once
+      - name: Read current state of the existing proof project
         env:
           VF_ADMIN_EMAIL: ${{ secrets.VF_ADMIN_EMAIL }}
           VF_ADMIN_PASSWORD: ${{ secrets.VF_ADMIN_PASSWORD }}
@@ -156,24 +156,8 @@ jobs:
               buildStatus:['none','running','ready','failed','unverified'].includes(delivery.buildStatus)?delivery.buildStatus:null,
               downloadAvailable:delivery.downloadAvailable===true,downloadIntegrity
             }));
-            const project=await get('/api/deep/projects/'+projectId);
-            const task=(Array.isArray(detail.tasks)?detail.tasks:[]).find(t=>t.id===181075);
-            const assignee=(Array.isArray(detail.agents)?detail.agents:[]).find(a=>a.id===task?.agent_id);
-            const linked=/^\[DEEP-FOLLOW-UP 14:([1-9]\d*)\] Projektanforderung umsetzen$/.exec(String(task?.title||''));
-            const initial=linked&&Array.isArray(project.messages)&&project.messages.some(m=>m.id===Number(linked[1])&&m.role==='user'&&String(m.content||'').includes('[RELEASE-PROOF-53-DEPENDENCIES]'));
-            let result='PRECONDITION_NOT_MET';
-            if (initial&&project.project?.id===projectId&&project.project?.villa_id===villaId&&
-                detail.villa?.id===villaId&&detail.villa?.status==='RUNNING'&&detail.running===true&&
-                routing.freeOnly===true&&product.verified!==true&&product.readiness?.sourceFiles===0&&
-                task.villa_id===villaId&&task.status==='DONE'&&task.assignments===1&&task.retry_count===0&&assignee?.role==='PLANNER') {
-              try {
-                const b=await call('/api/villas/'+villaId+'/tasks/181075/retry',{});
-                result=b?.ok===true?'REOPENED':'NOT_ACKNOWLEDGED_CHECK_BEFORE_RETRY';
-              } catch { result='UNCERTAIN_CHECK_BEFORE_RETRY'; }
-            }
-            console.log('RELEASE_REOPEN',JSON.stringify({result}));
           } catch {
-            console.error('Proof task reopen preflight failed.');
+            console.error('Read-only production diagnosis failed.');
             process.exitCode = 1;
           }
           JS
