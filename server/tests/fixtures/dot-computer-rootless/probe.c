@@ -39,11 +39,34 @@ int main(int argc, char** argv) {
   errno = 0;
   int root = open("/root-write-check", O_WRONLY | O_CREAT | O_EXCL, 0600);
   check(root == -1 && errno == EROFS, "ROOT_FILESYSTEM_NOT_READ_ONLY");
+  const char* mode = argc == 2 ? argv[1] : "";
+  int disk = !strcmp(mode, "disk-write") || !strcmp(mode, "disk-read") || !strcmp(mode, "disk-empty");
+  const unsigned long long bytes = (disk ? 32ULL : 16ULL) * 1024 * 1024;
   struct statvfs volume;
   check(statvfs("/workspace", &volume) == 0 && volume.f_frsize > 0 &&
-        volume.f_blocks > 0 &&
-        volume.f_blocks <= (16ULL * 1024 * 1024) / volume.f_frsize,
-        "TEMP_WORKSPACE_LIMIT_NOT_ENFORCED");
+        volume.f_blocks > 0 && volume.f_blocks <= bytes / volume.f_frsize,
+        "WORKSPACE_LIMIT_NOT_ENFORCED");
+  if (!strcmp(mode, "disk-write")) {
+    int fd = open("/workspace/sentinel", O_CREAT | O_WRONLY | O_EXCL | O_NOFOLLOW, 0600);
+    check(fd >= 0 && write(fd, "ok", 2) == 2 && fsync(fd) == 0 && close(fd) == 0, "DISK_WRITE_FAILED");
+    puts("PERSISTENT_WORKSPACE_WRITTEN");
+    return 0;
+  }
+  if (!strcmp(mode, "disk-read")) {
+    char payload[2];
+    int fd = open("/workspace/sentinel", O_RDONLY | O_NOFOLLOW);
+    check(fd >= 0 && read(fd, payload, sizeof payload) == sizeof payload &&
+          !memcmp(payload, "ok", 2) && close(fd) == 0, "DISK_READ_FAILED");
+    puts("WORKSPACE_SURVIVED_CONTAINER_REPLACEMENT");
+    return 0;
+  }
+  if (!strcmp(mode, "disk-empty")) {
+    errno = 0;
+    int fd = open("/workspace/sentinel", O_RDONLY | O_NOFOLLOW);
+    check(fd == -1 && errno == ENOENT, "WORKSPACES_NOT_ISOLATED");
+    puts("INDEPENDENT_WORKSPACE_CONFIRMED");
+    return 0;
+  }
   int fd = open("/workspace/sentinel", O_CREAT | O_WRONLY | O_EXCL, 0600);
   check(fd >= 0, "WORKSPACE_NOT_WRITABLE");
   check(write(fd, "ok", 2) == 2 && close(fd) == 0 && unlink("/workspace/sentinel") == 0,
