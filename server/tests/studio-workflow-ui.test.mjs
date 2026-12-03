@@ -36,3 +36,51 @@ test('Studio workflow shows real task states, escapes task content and retries f
   await retry.onclick();
   assert.ok(calls.some(c => c.path === '/api/villas/12/tasks/7/retry' && c.options.method === 'POST'));
 });
+
+test('manual preview works with auto off and hidden documents do not poll', async () => {
+  const handlers = new Map(), nodes = new Map(), calls = [], writes = [];
+  let tick;
+  const node = selector => {
+    if (!nodes.has(selector)) nodes.set(selector, {
+      dataset: {}, style: {}, checked: false, hidden: true, showModal() {}, querySelectorAll: () => [],
+      addEventListener(name, handler) { handlers.set(selector + ':' + name, handler); },
+      removeAttribute(name) { if (name === 'src') this.previewSrc = null; },
+      set src(value) { this.previewSrc = value; writes.push(value); },
+    });
+    return nodes.get(selector);
+  };
+  const doc = { hidden: false, querySelector: node, addEventListener(name, callback) { handlers.set(name, callback); } };
+  let version = 'v1';
+  const api = async path => {
+    calls.push(path);
+    if (path === '/api/studio/villas/12') return {
+      villa: { name: 'Test' }, maturity: { blockers: [] }, nextSteps: [], preview: { type: 'web' }, revision: version,
+    };
+    if (path === '/api/studio/villas/12/preview-session') return { available: true, path: '/isolated/session', expiresAt: Date.now() + 600000 };
+    if (path === '/api/villas/12' || path === '/api/villas/12/delivery-evidence') return {};
+    throw Error(`unexpected ${path}`);
+  };
+  const ctx = { document: doc, currentVilla: { villa: { id: 12 } }, api,
+    setInterval(callback) { tick = callback; return 1; }, clearInterval() {},
+    fetch: async () => ({ ok: true }), Date, Number, String, Array, Error };
+  runInNewContext(readFileSync(new URL('../public/studio.js', import.meta.url), 'utf8'), ctx);
+  await node('#studioOpenBtn').onclick();
+  const frame = node('#studioPreview');
+  assert.equal(frame.previewSrc, '/isolated/session?revision=v1');
+  version = 'v2';
+  const before = calls.length;
+  tick();
+  assert.equal(calls.length, before, 'off mode does not poll');
+  await node('#studioRefresh').onclick();
+  assert.equal(frame.previewSrc, '/isolated/session?revision=v2');
+  await node('#studioRefresh').onclick();
+  assert.equal(writes.length, 3, 'manual refresh reloads an unchanged revision');
+  doc.hidden = true;
+  node('#studioLive').checked = true;
+  const beforeHidden = calls.length;
+  tick();
+  assert.equal(calls.length, beforeHidden, 'background tab does not poll');
+  handlers.get('#studioDialog:close')();
+  assert.equal(frame.hidden, true);
+  assert.equal(frame.previewSrc, null);
+});
