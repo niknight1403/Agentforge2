@@ -70,7 +70,10 @@ async function sendMaster(e) {
   if (masterSending) return;
   const message = $('#masterInput').value.trim();
   if (!masterPending && !message) return;
-  if (!masterPending) masterPending = {message,requestId:crypto.randomUUID()};
+  if (!masterPending) {
+    const preferredModel = sessionStorage.getItem('vf-router-master-model') || '';
+    masterPending = {message,requestId:crypto.randomUUID(),...(preferredModel ? {preferredModel} : {})};
+  }
   masterSending = true; $('#masterSendBtn').disabled = true;
   setMsg('#masterMsg','Master-Agent prüft die Nachricht und führt passende Aktionen aus …');
   try {

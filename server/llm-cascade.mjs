@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { freeOnlyEnabled,isLocalRoute,isTrustedSelfHostedRoute,isVercelAiGatewayEnabled,routeAllowedByCostPolicy,routeTier } from './llm-config.mjs';
 import { withOtelSpan } from './otel.mjs';
+import { isManagedHunterRoute } from './unified-route-hunter.mjs';
 const finiteLimit=(value,fallback,min,max)=>{const n=Number(value);return Number.isFinite(n)&&n>0?Math.max(min,Math.min(max,Math.floor(n))):fallback;};
 export const normalizeEndpoint=value=>String(value||'').replace(/\/+$/,'');
 export class LlmUnavailableError extends Error {
@@ -12,7 +13,7 @@ export function orderCascadeRoutes(routes,{role='',strategy='',freeOnlyMode=free
  const checkedAt=Date.now();
  const verifiedCloud=r=>!isLocalRoute(r)&&r.status==='OK'&&Number(r.last_used)>0&&checkedAt-Number(r.last_used)>=0&&checkedAt-Number(r.last_used)<300000;
  return routes.filter(r=>r.provider!=='offline'&&routeAllowedByCostPolicy(r,{freeOnlyMode}))
-  .sort((a,b)=>(preferredModel?Number(String(b.model||'')===preferredModel)-Number(String(a.model||'')===preferredModel):0)||(localFirst?Number(!isLocalRoute(a))-Number(!isLocalRoute(b)):0)||Number(verifiedCloud(b))-Number(verifiedCloud(a))||routeTier(a)-routeTier(b)||Number(a.priority)-Number(b.priority)||Number(b.weight||1)-Number(a.weight||1)||Number(a.last_used||0)-Number(b.last_used||0)||a.id-b.id);
+  .sort((a,b)=>Number(isManagedHunterRoute(b))-Number(isManagedHunterRoute(a))||(preferredModel?Number(String(b.model||'')===preferredModel)-Number(String(a.model||'')===preferredModel):0)||(localFirst?Number(!isLocalRoute(a))-Number(!isLocalRoute(b)):0)||Number(verifiedCloud(b))-Number(verifiedCloud(a))||routeTier(a)-routeTier(b)||Number(a.priority)-Number(b.priority)||Number(b.weight||1)-Number(a.weight||1)||Number(a.last_used||0)-Number(b.last_used||0)||a.id-b.id);
 }
 /** Single pass, no cooldown sleeps and no duplicate endpoint/model attempts. */
 export function createCascade({routes,key,call,success=()=>{},failure=()=>{},clock=Date.now,freeOnly=freeOnlyEnabled}) {
@@ -76,6 +77,8 @@ export function createCascade({routes,key,call,success=()=>{},failure=()=>{},clo
    }catch{return false;}
   };
   const scopedRoutes=configuredRoutes.filter(r=>{
+   if(isManagedHunterRoute(r)) return !opts.routeScope || opts.routeScope==='any';
+   if(String(opts.preferredModel||'').startsWith('hunter:') && !['hunter:auto','hunter:free','hunter:local'].includes(opts.preferredModel)) return false;
    if(opts.routeScope==='selfHostedOnly')return (isLocalRoute(r)||isTrustedSelfHostedRoute(r))&&isApprovedHost(r);
    if(opts.routeScope==='offlineOnly'){
     if(!isLocalRoute(r))return false;
@@ -91,8 +94,10 @@ export function createCascade({routes,key,call,success=()=>{},failure=()=>{},clo
   let cloudRemaining=finiteLimit(process.env.VF_LLM_CLOUD_BUDGET_MS,24000,1000,60000);
   const busyEndpoints=new Set();
   for(const r of ordered) {
+   const proxy = isManagedHunterRoute(r);
+   const cloudEdge = !proxy && !isLocalRoute(r);
    opts.signal?.throwIfAborted();
-   if(!isLocalRoute(r) && cloudRemaining<=0)continue;
+   if(cloudEdge && cloudRemaining<=0)continue;
    const cloudDeadline=Math.min(deadline,clock()+cloudRemaining);
    const routeStarted=clock();
    const credential=r.key_env ? normalizeEndpoint(r.base_url)+'|'+createHash('sha256').update(String(key(r.key_env))).digest('hex') : '';
@@ -110,20 +115,20 @@ export function createCascade({routes,key,call,success=()=>{},failure=()=>{},clo
    // cancellation keep concurrent villa starts bounded and stoppable.
    const localQueueWaitMs=opts.priority==='interactive'?finiteLimit(process.env.VF_LLM_INTERACTIVE_LOCAL_QUEUE_WAIT_MS,1500,25,3000):Math.max(25,Math.min(Number(process.env.VF_LLM_LOCAL_QUEUE_WAIT_MS)||90000,120000));
    const cloudQueueWaitMs=opts.priority==='interactive'?finiteLimit(process.env.VF_LLM_INTERACTIVE_QUEUE_WAIT_MS,1500,25,3000):finiteLimit(process.env.VF_LLM_CLOUD_QUEUE_WAIT_MS,250,25,1000);
-   const slotDeadline=isLocalRoute(r)?Math.min(deadline,clock()+localQueueWaitMs):Math.min(cloudDeadline,clock()+cloudQueueWaitMs);
+   const slotDeadline=proxy?Math.min(deadline,clock()+cloudQueueWaitMs):isLocalRoute(r)?Math.min(deadline,clock()+localQueueWaitMs):Math.min(cloudDeadline,clock()+cloudQueueWaitMs);
   // Hintergrundarbeit (Villen) laesst auf jedem Endpunkt eine Spur frei, egal ob
  // lokal oder entfernt. Sonst belegt sie bei Ollama-Knoten alle Plaetze und die
  // interaktive Anfrage bekommt nur BUSY, obwohl das Modell warm ist.
  const admissionLimit=opts.priority!=='interactive'&&limit>1?limit-1:limit;
-   if(!await acquire(endpoint,admissionLimit,slotDeadline,opts.signal,opts.priority)){if(!isLocalRoute(r))cloudRemaining=Math.max(0,cloudRemaining-(clock()-routeStarted));attempted.push({route:r.name,code:'BUSY'});busyEndpoints.add(endpoint);earliestRetryAt=Math.min(earliestRetryAt,clock()+15000);continue;}
+   if(!await acquire(endpoint,admissionLimit,slotDeadline,opts.signal,opts.priority)){if(cloudEdge)cloudRemaining=Math.max(0,cloudRemaining-(clock()-routeStarted));attempted.push({route:r.name,code:'BUSY'});busyEndpoints.add(endpoint);earliestRetryAt=Math.min(earliestRetryAt,clock()+15000);continue;}
    if(opts.signal?.aborted){release(endpoint);opts.signal.throwIfAborted();}
    // Recheck after queue admission: another request may have hit a rate limit.
    const credentialBlockedUntil=credential?credentialBlocks.get(credential)||0:0;
    const routeBlockedUntil=routeBlocks.get(identity)||0;
    const blockedUntil=Math.max(credentialBlockedUntil,routeBlockedUntil);
-   if(blockedUntil>clock()){release(endpoint);earliestRetryAt=Math.min(earliestRetryAt,blockedUntil);if(!isLocalRoute(r))cloudRemaining=Math.max(0,cloudRemaining-(clock()-routeStarted));continue;}
+   if(blockedUntil>clock()){release(endpoint);earliestRetryAt=Math.min(earliestRetryAt,blockedUntil);if(cloudEdge)cloudRemaining=Math.max(0,cloudRemaining-(clock()-routeStarted));continue;}
    if(clock()>=deadline){release(endpoint);break;}
-   if(!isLocalRoute(r)&&clock()>=cloudDeadline){release(endpoint);cloudRemaining=Math.max(0,cloudRemaining-(clock()-routeStarted));continue;}
+   if(cloudEdge&&clock()>=cloudDeadline){release(endpoint);cloudRemaining=Math.max(0,cloudRemaining-(clock()-routeStarted));continue;}
     const started=clock();
    try {
     opts.signal?.throwIfAborted();
@@ -137,17 +142,17 @@ export function createCascade({routes,key,call,success=()=>{},failure=()=>{},clo
        8 s (Cloud) liess JEDEN Versuch scheitern - die Kaskade meldete dann
        LLM_UNAVAILABLE, obwohl Modelle erreichbar waren. */
     const localTimeoutMs=Math.max(1000,Math.min(Number(process.env.VF_LLM_LOCAL_TIMEOUT_MS)||60000,180000));
-    const defaultMs=isLocalRoute(r)?localTimeoutMs:Math.max(500,Math.min(Number(process.env.VF_LLM_CLOUD_TIMEOUT_MS)||25000,60000));
+    const defaultMs=proxy?finiteLimit(process.env.VF_FREE_ROUTE_HUNTER_TIMEOUT_MS,60000,1000,180000):isLocalRoute(r)?localTimeoutMs:Math.max(500,Math.min(Number(process.env.VF_LLM_CLOUD_TIMEOUT_MS)||25000,60000));
     // Preserve time for a different local endpoint during interactive requests.
     // Background generation and the final available endpoint keep their budget.
-    const hasLocalAlternative=opts.priority==='interactive'&&isLocalRoute(r)&&ordered.slice(ordered.indexOf(r)+1).some(next=>{
+    const hasLocalAlternative=(proxy||(opts.priority==='interactive'&&isLocalRoute(r)))&&ordered.slice(ordered.indexOf(r)+1).some(next=>{
      const nextEndpoint=normalizeEndpoint(next.base_url);
      const nextCredential=next.key_env?nextEndpoint+'|'+createHash('sha256').update(String(key(next.key_env))).digest('hex'):'';
      const nextIdentity=`${nextEndpoint}|${next.model}|${nextCredential||'public'}`;
      return isLocalRoute(next)&&nextEndpoint!==endpoint&&!busyEndpoints.has(nextEndpoint)&&!seen.has(nextIdentity)&&(!nextCredential||(credentialBlocks.get(nextCredential)||0)<=clock());
     });
-    const attemptBudget=hasLocalAlternative?Math.max(1,Math.floor((deadline-clock())/2)):Infinity;
-    const timeoutMs=Math.max(1,Math.min(Number(opts.timeoutMs)||defaultMs,defaultMs,attemptBudget,(isLocalRoute(r)?deadline:cloudDeadline)-clock()));
+    const attemptBudget=hasLocalAlternative?Math.max(1,proxy ? (deadline-clock())-Math.min(15000,Math.floor((deadline-clock())/3)) : Math.floor((deadline-clock())/2)):Infinity;
+    const timeoutMs=Math.max(1,Math.min(Number(opts.timeoutMs)||defaultMs,defaultMs,attemptBudget,(cloudEdge?cloudDeadline:deadline)-clock()));
     const out=await withOtelSpan('llm.provider.request',{
      'llm.provider':String(r.provider||'unknown'),
      'llm.route':String(r.name||'unknown'),
@@ -172,7 +177,7 @@ export function createCascade({routes,key,call,success=()=>{},failure=()=>{},clo
     const code=e.busy?'BUSY':e.status ? `HTTP_${e.status}` : /timeout|abort/i.test(e.name||'')?'TIMEOUT':(e.code||'CONNECTION_ERROR');
     attempted.push({route:r.name,code});failure(r,e);
     opts.onFailover?.(r.name,code);
-   }finally {release(endpoint);if(!isLocalRoute(r))cloudRemaining=Math.max(0,cloudRemaining-(clock()-routeStarted));}
+   }finally {release(endpoint);if(cloudEdge)cloudRemaining=Math.max(0,cloudRemaining-(clock()-routeStarted));}
   }
   throw new LlmUnavailableError(attempted,Number.isFinite(earliestRetryAt)?(earliestRetryAt-clock())/1000:15);
  };

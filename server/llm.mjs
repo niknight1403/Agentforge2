@@ -11,6 +11,8 @@ import { userStore, quotaLeft, chargeTokens } from './auth.mjs';
 import { emit } from './events.mjs';
 import { tokenBudgetStatus, recordLlmUsage } from './observability.mjs';
 import { createHash } from 'node:crypto';
+import { HUNTER_PROVIDER, hunterConfig, hunterRoute, hunterRequestPolicy, isManagedHunterRoute } from './unified-route-hunter.mjs';
+let hunterLastReplyAt = 0;
 
 /** Liefert einen Key aus Secrets-Store oder Umgebung. */
 export function resolveKey(keyEnv) {
@@ -28,7 +30,13 @@ export function keyStatus() {
 }
 
 export function enabledRoutes() {
-  return db.prepare('SELECT * FROM routes WHERE enabled = 1 ORDER BY priority ASC, COALESCE(lat_ms, 5000) ASC, id ASC').all();
+  const routes = db.prepare('SELECT * FROM routes WHERE enabled = 1 ORDER BY priority ASC, COALESCE(lat_ms, 5000) ASC, id ASC').all();
+  const primary = hunterRoute();
+  if (!primary) return routes;
+  // In unified mode the proxy owns cloud routing. Direct Ollama/LM Studio still
+  // work when the proxy is unavailable and on explicitly private/offline work.
+  return [{ ...primary, status: hunterLastReplyAt ? 'OK' : 'NEW', last_used: hunterLastReplyAt }, ...routes.filter(
+    route => ['ollama', 'lmstudio'].includes(routeProvider(route)) && isFreeRoute(route))];
 }
 
 /** Waehlt die naechste Route: Prioritaet, dann gewichtete Rotation. */
@@ -167,7 +175,7 @@ export function routeLimitScope(route) {
 }
 export function providerCircuitKey(route) {
  let host;try{host=new URL(route.base_url).host;}catch{host=String(route.provider||'unknown');}
- const credential=resolveKey(route.key_env);
+ const credential=isManagedHunterRoute(route)?hunterConfig()?.key:resolveKey(route.key_env);
  // Keep each configured credential's quota isolated; aliases with the same
  // value still share a circuit. No credential or fingerprint is exposed.
  const scope=routeLimitScope(route);
@@ -280,7 +288,8 @@ async function callOpenAiCompatibleRaw(route, messages, opts) {
   // provider allowlist; every other route must pass strict endpoint policy.
   // The offline route never reaches this function (filtered upstream).
   const validation = validateLlmRouteInput({ provider: route.provider, baseUrl: route.base_url, keyEnv: route.key_env });
-  if (!validation.ok && !isLocalEndpoint(route.base_url)) {
+  const hunter = isManagedHunterRoute(route) ? hunterConfig() : null;
+  if ((!validation.ok && !hunter && !isLocalEndpoint(route.base_url)) || (route.provider===HUNTER_PROVIDER && !hunter)) {
     throw Object.assign(new Error('LLM route rejected by endpoint policy'), { code: validation.error });
   }
   const timeoutMs = llmRequestTimeoutMs(route, opts);
@@ -290,8 +299,11 @@ async function callOpenAiCompatibleRaw(route, messages, opts) {
   const headers = { 'Content-Type': 'application/json' };
   // Fal.ai authentifiziert mit "Key" statt "Bearer": provider-abhaengig setzen.
   if (key) headers['Authorization'] = route.provider === 'fal' ? `Key ${key}` : `Bearer ${key}`;
-  let selectedModel=route.model;
-  if(selectedModel==='auto') {
+  const hunterPolicy = hunter && hunterRequestPolicy(hunter, { allowPaidFallback: opts.allowPaidFallback,
+    preferredModel: opts.preferredModel, freeOnly: freeOnlyEnabled(), budgetAllowsPaid: tokenBudgetStatus().paidRoutesAllowed });
+  if (hunterPolicy) Object.assign(headers, hunterPolicy.headers);
+  let selectedModel=hunterPolicy?.model || route.model;
+  if(selectedModel==='auto' && !hunterPolicy) {
     const found=localModels.get(route.base_url);
     if(found && found.until>Date.now()) selectedModel=found.id;
     else {
@@ -331,6 +343,11 @@ async function callOpenAiCompatibleRaw(route, messages, opts) {
     const retryAfterMs=retry ? (/^\d+$/.test(retry)?Number(retry)*1000:Math.max(0,Date.parse(retry)-Date.now())) : 0;
     throw Object.assign(new Error(`Provider HTTP ${res.status}`),{status:res.status,retryAfterMs});
   }
+  const hunterCost = hunterPolicy ? res.headers.get('x-route-hunter-cost-tier') : null;
+  if (hunterPolicy?.headers['X-Route-Hunter-Free-Only'] && hunterCost !== 'free') {
+    await res.body?.cancel().catch(()=>{});
+    throw Object.assign(new Error('Unverified zero-cost Router response'), { code: 'ROUTER_COST_POLICY' });
+  }
   const data = await res.json();
   const choice = data.choices?.[0] ?? {};
   const content = String(choice.message?.content ?? '').trim();
@@ -341,7 +358,8 @@ async function callOpenAiCompatibleRaw(route, messages, opts) {
     content,
     model: data.model ?? route.model,
     route: route.name,
-    usage: data.usage ?? null
+    usage: data.usage ?? null,
+    ...(hunterPolicy ? { hunterCost: ['free','prepaid_payg'].includes(hunterCost) ? hunterCost : null } : {})
   };
 }
 
@@ -408,8 +426,8 @@ function logRouteSwitch(failedName, successName, reason) {
 const routesWithinBudget=()=>{const all=enabledRoutes(),budget=tokenBudgetStatus();return budget.paidRoutesAllowed?all:all.filter(isFreeRoute);};
 const cascade=createCascade({
  routes:routesWithinBudget,key:resolveKey,call:callOpenAiCompatible,
- success(route,out,latency){recordRoute(route.id,true,latency,usageTokens([],out));},
- failure(route,error){if(!error.busy){recordRoute(route.id,false);coolDown(route,error);}}
+ success(route,out,latency){if(isManagedHunterRoute(route)) hunterLastReplyAt=Date.now(); else recordRoute(route.id,true,latency,usageTokens([],out));},
+ failure(route,error){if(!error.busy&&!isManagedHunterRoute(route)){recordRoute(route.id,false);coolDown(route,error);}}
 });
 export async function chat(messages,opts={}) {
  const user=userStore.getStore();
@@ -424,7 +442,7 @@ export async function chat(messages,opts={}) {
   const out=await cascade(messages,opts);
   const route=enabledRoutes().find(item=>item.name===out.route);
   const tokens=usageTokens(messages,out), durationMs=Date.now()-started;
-  const budget=recordLlmUsage({tokens,provider:route?.provider||'unknown',model:String(out.model||route?.model||'unknown'),latencyMs:durationMs,isFree:!!route&&isFreeRoute(route)});
+  const budget=recordLlmUsage({tokens,provider:route?.provider||'unknown',model:String(out.model||route?.model||'unknown'),latencyMs:durationMs,isFree:!!route&&(isManagedHunterRoute(route)?out.hunterCost==='free':isFreeRoute(route))});
   emit('llm',{durationMs,tokensUsed:tokens,provider:route?.provider||'unknown',model:String(out.model||route?.model||'unknown').slice(0,120),route:String(out.route||'unknown').slice(0,120),budget});
   if(user)chargeTokens(user.id,tokens);
   return out;
@@ -455,11 +473,11 @@ export function routingStatus() {
     const lokalerPfad=isLocalEndpoint(r.base_url)||String(r.provider||'')==='ollama';
     const ledgerSperrt=routeAdmission.enabled&&(zulassung?zulassung.usable===false:(routeAdmission.localOnly&&!lokalerPfad));
     const eligible=routeAllowedByCostPolicy(r,{freeOnlyMode:freeOnly})&&configured&&Number(r.cooldown_until||0)<=Date.now()&&(circuit.state!=='OPEN'||circuit.retryAt<=Date.now())&&!ledgerSperrt;
-    return {id:r.id,name:r.name,model:r.model,provider:r.provider,priority:r.priority,isFree:isFreeRoute(r),local:isLocalRoute(r),configured,eligible,cooldownUntil:r.cooldown_until||0,status:r.status,circuit:{state:circuit.state,retryAt:circuit.retryAt},quota:zulassung?{account:zulassung.account,usedDay:zulassung.usedDay,usedMinute:zulassung.usedMinute,headroom:zulassung.headroom,cooldownMs:zulassung.cooldownMs,cooldownReason:zulassung.cooldownReason}:null};
+    return {id:r.id,name:r.name,model:r.model,provider:r.provider,priority:r.priority,isFree:isFreeRoute(r),local:!isManagedHunterRoute(r)&&isLocalRoute(r),configured,eligible,cooldownUntil:r.cooldown_until||0,status:r.status,circuit:{state:circuit.state,retryAt:circuit.retryAt},quota:zulassung?{account:zulassung.account,usedDay:zulassung.usedDay,usedMinute:zulassung.usedMinute,headroom:zulassung.headroom,cooldownMs:zulassung.cooldownMs,cooldownReason:zulassung.cooldownReason}:null};
   });
   const eligibleIds=new Set(routes.filter(r=>r.eligible).map(r=>r.id));
   const candidates=enabled.filter(r=>eligibleIds.has(r.id));
-  const names=(ordered)=>ordered.map((r,index)=>({position:index+1,id:r.id,name:r.name,model:r.model,provider:r.provider,local:isLocalRoute(r),free:isFreeRoute(r)}));
+  const names=(ordered)=>ordered.map((r,index)=>({position:index+1,id:r.id,name:r.name,model:r.model,provider:r.provider,local:!isManagedHunterRoute(r)&&isLocalRoute(r),free:isFreeRoute(r),...(isManagedHunterRoute(r)?{central:true}:{})}));
   return {mode:'cascade',ruleBasedFallback:false,freeOnly,policy:{routine:'LOCAL_FIRST',complex:'QUALITY_FALLBACK',offlinePlan:'disabled'},routes,routineChain:names(orderCascadeRoutes(candidates,{strategy:'LOCAL_FIRST',freeOnlyMode:freeOnly})),qualityChain:names(orderCascadeRoutes(candidates,{role:'CODER',freeOnlyMode:freeOnly}))};
 }
 
@@ -467,7 +485,8 @@ export function routingSummary(){
  const status=routingStatus();
  const routes=status.routes;
  const eligible=routes.filter(r=>r.eligible).length;
- const latestRoute=db.prepare("SELECT last_used,name,provider,model,base_url FROM routes WHERE provider!='offline' AND status='OK' ORDER BY last_used DESC").all().find(r=>!status.freeOnly||isFreeRoute(r));
+ const latestRoute=enabledRoutes().filter(r=>r.provider!=='offline'&&r.status==='OK'&&(!status.freeOnly||isFreeRoute(r)))
+  .sort((a,b)=>Number(b.last_used||0)-Number(a.last_used||0))[0];
  const latest=latestRoute?.last_used||0;
  return {mode:'cascade',ruleBasedFallback:false,queue:cascade.stats(),freeOnly:status.freeOnly,configuredRoutes:routes.filter(r=>r.configured).length,eligibleRoutes:eligible,lastSuccessfulReplyAt:latest||null,lastSuccessfulRoute:latestRoute?.name||null,state:latest&&Date.now()-latest<300000?'recently_verified':eligible?'unverified':'unavailable'};
 }

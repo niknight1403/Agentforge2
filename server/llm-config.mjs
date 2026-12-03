@@ -3,8 +3,9 @@ import { resolve } from 'node:path';
 import { parseEnv } from 'node:util';
 import { db } from './db.mjs';
 import { FREE_ROUTE_CATALOG } from './routes.mjs';
+import { HUNTER_PROVIDER, isManagedHunterRoute } from './unified-route-hunter.mjs';
 // Only provider configuration is loaded. Never print values or override the service environment.
-const allowed=/^(GEMINI_API_KEY|GOOGLE_API_KEY|OPENROUTER_API_KEY|GROQ_API_KEY|CEREBRAS_API_KEY|MISTRAL_API_KEY|XAI_API_KEY|HF_TOKEN|HUGGINGFACE_API_KEY|OLLAMA_API_KEY|FAL_KEY|SAMBANOVA_API_KEY|NVIDIA_API_KEY|ZHIPU_API_KEY|CHUTES_API_KEY|HYPERBOLIC_API_KEY|TOGETHER_API_KEY|MODAL_API_KEY|MODAL_BASE_URL|MODAL_MODEL|VF_(?:LLM_.*|LOCAL_LLM_.*|RPM_.*|SELF_HOSTED_ALLOWED_HOSTS|GEMINI_MODEL|GROQ_MODEL|CEREBRAS_MODEL|MISTRAL_MODEL|XAI_MODEL|XAI_TIMEOUT_MS|HF_MODEL|FAL_.*|VERCEL_AI_GATEWAY(?:_MODEL)?|MEDIA_MAX_BYTES))$/;
+const allowed=/^(FREE_ROUTE_HUNTER_BASE_URL|MASTER_ROUTER_KEY|VF_FREE_ROUTE_HUNTER_PREPAID|VF_FREE_ROUTE_HUNTER_TIMEOUT_MS|GEMINI_API_KEY|GOOGLE_API_KEY|OPENROUTER_API_KEY|GROQ_API_KEY|CEREBRAS_API_KEY|MISTRAL_API_KEY|XAI_API_KEY|HF_TOKEN|HUGGINGFACE_API_KEY|OLLAMA_API_KEY|FAL_KEY|SAMBANOVA_API_KEY|NVIDIA_API_KEY|ZHIPU_API_KEY|CHUTES_API_KEY|HYPERBOLIC_API_KEY|TOGETHER_API_KEY|MODAL_API_KEY|MODAL_BASE_URL|MODAL_MODEL|VF_(?:LLM_.*|LOCAL_LLM_.*|RPM_.*|SELF_HOSTED_ALLOWED_HOSTS|GEMINI_MODEL|GROQ_MODEL|CEREBRAS_MODEL|MISTRAL_MODEL|XAI_MODEL|XAI_TIMEOUT_MS|HF_MODEL|FAL_.*|VERCEL_AI_GATEWAY(?:_MODEL)?|MEDIA_MAX_BYTES))$/;
 for(const path of (process.env.VF_TEST==='1'?[]:[resolve('.env'),resolve('server/.env')])) {
   if(!existsSync(path)) continue;
   try { for(const [key,value] of Object.entries(parseEnv(readFileSync(path,'utf8')))) if(allowed.test(key)&&process.env[key]==null) process.env[key]=value; } catch { /* invalid optional file; service configuration still applies */ }
@@ -119,6 +120,7 @@ export function routeProvider(r) {
 }
 /** Cost-safe default: unknown and credit-based cloud providers are opt-in. */
 export function isFreeRoute(r) {
+ if(r?.provider===HUNTER_PROVIDER)return isManagedHunterRoute(r);
  if(isLocalRoute(r)) return true;
  const provider=routeProvider(r);
  if(provider==='ollama'||provider==='lmstudio') return isTrustedSelfHostedRoute(r);
@@ -133,6 +135,7 @@ export function isFreeRoute(r) {
  return false;
 }
 export function routeAllowedByCostPolicy(r,{freeOnlyMode=freeOnlyEnabled()}={}) {
+ if(r?.provider===HUNTER_PROVIDER)return isManagedHunterRoute(r);
  if(routeProvider(r)==='vercel-ai-gateway') return isVercelAiGatewayEnabled();
  return !freeOnlyMode||isFreeRoute(r);
 }
