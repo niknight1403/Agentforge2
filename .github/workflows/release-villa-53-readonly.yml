@@ -17,6 +17,7 @@ jobs:
           VF_ADMIN_PASSWORD: ${{ secrets.VF_ADMIN_PASSWORD }}
         run: |
           node --input-type=module <<'JS'
+          import {createHash} from 'node:crypto';
           const base = 'https://hub.cybersarah-ki.com';
           const projectId = 14, villaId = 53;
           let token = '';
@@ -33,6 +34,28 @@ jobs:
           async function get(path) {
             try { return await call(path); }
             catch (e) { return { http: e?.name === 'TimeoutError' ? 'TIMEOUT' : 'READ_FAILED' }; }
+          }
+          async function verifyDownload(delivery) {
+            if (delivery?.verified!==true || delivery.downloadAvailable!==true) return 'NOT_READY';
+            const a=delivery.artifact, expectedPath='/api/villas/'+villaId+'/build/download';
+            const limit=64*1024*1024;
+            if (a?.url!==expectedPath || !Number.isSafeInteger(a.sizeBytes) || a.sizeBytes<22 ||
+              a.sizeBytes>limit || !/^[a-f0-9]{64}$/i.test(a.sha256||'')) return 'INVALID_EVIDENCE';
+            try {
+              const res=await fetch(base+expectedPath,{headers:{authorization:'Bearer '+token},redirect:'error',signal:AbortSignal.timeout(60000)});
+              if(!res.ok || !res.body) return 'DOWNLOAD_HTTP_ERROR';
+              const reader=res.body.getReader(), hash=createHash('sha256');let bytes=0;
+              try {
+                for(;;) {
+                  const {done,value}=await reader.read();
+                  if(done)break;
+                  bytes+=value.byteLength;
+                  if(bytes>a.sizeBytes)return 'DOWNLOAD_SIZE_MISMATCH';
+                  hash.update(value);
+                }
+                return bytes===a.sizeBytes && hash.digest('hex')===a.sha256.toLowerCase()?'MATCHED':'MISMATCH';
+              } finally { await reader.cancel().catch(()=>{}); }
+            } catch { return 'DOWNLOAD_FAILED'; }
           }
           function code(x) {
             return typeof x === 'string' && /^[A-Z][A-Z0-9_]{0,62}$/.test(x) ? x : null;
@@ -98,6 +121,7 @@ jobs:
                 cooldown:rows.filter(r=>Number(r.cooldownUntil)>Date.now()).length,
                 circuitOpen:rows.filter(r=>r.circuit?.state==='OPEN').length};
             }
+            const downloadIntegrity=await verifyDownload(delivery);
             console.log('RELEASE_VILLA_STATE',JSON.stringify({
               projectId,villaId,http:[detail.http,completion.http,product.http,scheduler.http,delivery.http,health.http].map(x=>x??200),
               villaStatus:code(detail.villa?.status),running:detail.running===true,pointer,latestTools,
@@ -114,7 +138,7 @@ jobs:
               verified:product.verified===true,domain:['software','document','research','video','image','audio','pitch','data','business','education','event','invention'].includes(product.domain)?product.domain:null,sourceFiles:count(product.readiness?.sourceFiles),
               unfinished:count(product.unfinishedTasks),checks,
               buildStatus:['none','running','ready','failed','unverified'].includes(delivery.buildStatus)?delivery.buildStatus:null,
-              downloadAvailable:delivery.downloadAvailable===true
+              downloadAvailable:delivery.downloadAvailable===true,downloadIntegrity
             }));
           } catch {
             console.error('Read-only production diagnosis failed.');
