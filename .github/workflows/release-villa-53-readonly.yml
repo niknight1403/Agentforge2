@@ -30,6 +30,10 @@ jobs:
             if (!r.ok) return { http: r.status };
             return r.json();
           }
+          async function get(path) {
+            try { return await call(path); }
+            catch (e) { return { http: e?.name === 'TimeoutError' ? 'TIMEOUT' : 'READ_FAILED' }; }
+          }
           function code(x) {
             return typeof x === 'string' && /^[A-Z][A-Z0-9_]{0,62}$/.test(x) ? x : null;
           }
@@ -43,8 +47,8 @@ jobs:
             if (!login.token || typeof login.token !== 'string') throw Error('LOGIN_FAILED');
             token=login.token;
             const [detail,completion,product,scheduler,delivery,health,routing] = await Promise.all([
-              call('/api/villas/'+villaId), call('/api/deep/projects/'+projectId+'/completion'),
-              call('/api/villas/'+villaId+'/product'),call('/api/scheduler'),call('/api/villas/'+villaId+'/delivery-evidence'),call('/api/health'),call('/api/llm/status')
+              get('/api/villas/'+villaId), get('/api/deep/projects/'+projectId+'/completion'),
+              get('/api/villas/'+villaId+'/product'),get('/api/scheduler'),get('/api/villas/'+villaId+'/delivery-evidence'),get('/api/health'),get('/api/llm/status')
             ]);
             const retry=scheduler.retryDetails?.[villaId], last=scheduler.lastStart?.[villaId];
             const ids = x => Array.isArray(x) ? x.map(Number) : [];
@@ -82,7 +86,7 @@ jobs:
                 circuitOpen:rows.filter(r=>r.circuit?.state==='OPEN').length};
             }
             console.log('RELEASE_VILLA_STATE',JSON.stringify({
-              projectId,villaId,http:[detail.http,completion.http,product.http,scheduler.http,delivery.http].map(x=>x??200),
+              projectId,villaId,http:[detail.http,completion.http,product.http,scheduler.http,delivery.http,health.http].map(x=>x??200),
               villaStatus:code(detail.villa?.status),running:detail.running===true,pointer,latestTools,
               modelQueue:{active:count(health.llm?.queue?.active),waiting:count(health.llm?.queue?.waiting),lastReplyAgeMs:age(health.llm?.lastSuccessfulReplyAt)},
               tasks:statusCounts(detail.tasks),missionStatus:code(completion.workflow?.status),missionError:code(completion.workflow?.errorCode),
