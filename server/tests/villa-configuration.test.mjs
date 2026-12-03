@@ -6,7 +6,7 @@ import {join} from 'node:path';
 process.env.VF_DB=join(mkdtempSync(join(tmpdir(),'villa-config-')),'db');
 const {db,now}=await import('../db.mjs');
 const {assessVillaConfiguration,missionContext,PROMPT_CONTRACT}=await import('../villa-configuration.mjs');
-const {insertAgent,refreshAgentPrompts,buildSystemPrompt,legacySystemPrompt,projectMissionContext,runTool,compactToolSpecs,availableToolPrompt}=await import('../agents.mjs');
+const {insertAgent,refreshAgentPrompts,buildSystemPrompt,legacySystemPrompt,projectMissionContext,projectProfile,runTool,compactToolSpecs,availableToolPrompt}=await import('../agents.mjs');
 await import('../evolve.mjs');
 const {setPackEnabled}=await import('../packs.mjs');
 function villa(){return Number(db.prepare('INSERT INTO villas(name,idea,created_at,updated_at) VALUES (?,?,?,?)').run('Konfiguration','Eine App mit echtem Export und nachvollziehbarer Abnahme.',now(),now()).lastInsertRowid);}
@@ -98,4 +98,19 @@ test('Uebergebene Artefakte mit Belegen passieren, unbelegte blockieren',async()
  const bad=assessVillaConfiguration({...base,artifacts:{taste,spion:{competitors:[]}}});
  assert.equal(bad.checks.find(c=>c.code==='spion_observation').status,'blocked');
  assert.equal(bad.status,'blocked');
+});
+
+test('task mission keeps the full brief once while the delivery profile omits the duplicate',()=>{
+ const v=villa(),goal='Einmaliger Titel zur Projektanforderung',tail='Letzte notwendige Abnahmebedingung';
+ const idea=goal+' '+('Anforderungsdetail '.repeat(280))+tail;
+ db.prepare('UPDATE villas SET idea=? WHERE id=?').run(idea,v);
+ assert.match(projectMissionContext(v),/"ideaTruncated":true/);
+ assert.doesNotMatch(projectMissionContext(v),new RegExp(tail));
+ const taskMission=projectMissionContext(v,{includeFullIdea:true});
+ const delivery=projectProfile(v,1600,{includeGoal:false});
+ assert.match(taskMission,new RegExp(tail));
+ assert.match(taskMission,/"ideaTruncated":false/);
+ assert.equal((taskMission+delivery).split(goal).length-1,1);
+ assert.match(delivery,/Lieferklasse/);
+ assert.match(projectProfile(v),new RegExp(goal),'other callers retain the default goal summary');
 });

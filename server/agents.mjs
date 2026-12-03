@@ -1082,10 +1082,10 @@ export function refreshAgentPrompts() {
   db.exec('DELETE FROM agent_prompt_templates WHERE agent_id NOT IN (SELECT id FROM agents)');
   return count;
 }
-export function projectMissionContext(villaId){
+export function projectMissionContext(villaId,options){
   const villa=db.prepare('SELECT id,idea,vision FROM villas WHERE id=?').get(villaId);
   const proposal=db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='villa_proposals'").get()?db.prepare("SELECT items FROM villa_proposals WHERE villa_id=? AND kind='prompt_agent' AND status='ready' ORDER BY id DESC LIMIT 1").get(villaId):null;
-  return missionContext(villa,proposal);
+  return missionContext(villa,proposal,options);
 }
 
 export function insertAgent(villaId, name, role, parentId = null, isRoot = 0) {
@@ -1146,13 +1146,13 @@ function compactHistory(history) {
   return [head, ...compacted, ...note, ...tail];
 }
 
-export async function runAgent(agent, userPrompt, { maxSteps = 5, maxTokens = 1500, temperature, villaId = agent.villa_id, mode = 'agent', reflect, gate = false, taskId, promptHint, preferredModel, signal, priority } = {}) {
+export async function runAgent(agent, userPrompt, { maxSteps = 5, maxTokens = 1500, temperature, villaId = agent.villa_id, mode = 'agent', reflect, gate = false, taskId, promptHint, preferredModel, signal, priority, includeFullIdea = false } = {}) {
   signal ??= running.get(villaId)?.controller?.signal;
   signal?.throwIfAborted();
   const ctx = { villaId, agentId: agent.id, taskId };
   const context = statusContext(villaId);
   const history = [
-    { role: 'system', content: `${agent.system_prompt}${String(agent.system_prompt).includes(PROMPT_CONTRACT)?'':'\n\n'+PROMPT_CONTRACT}${projectMissionContext(villaId)}${promptHint ? `\n\nSupervisor-Korrektur (beachte diese Strategie bei diesem Lauf):\n${String(promptHint).slice(0, 2000)}` : ''}\nEigene Skills:\n${skillInstructions()}${memoryContext(villaId, agent.id)}\n\nWerkzeuge (Format je Eintrag: n=Name, d=Zweck, a=Argumente; Sternchen (*) = Pflichtfeld): ${availableToolPrompt()}\n\nAntworte IMMER mit genau einem JSON-Objekt: entweder {"tool":"name","args":{...}} um ein Werkzeug zu nutzen, oder {"final":"..."} um abzuschliessen.\n\nVerfasse "final" als gut lesbaren Text mit kurzen Absaetzen und Aufzaehlungen. Kein Markdown-Sternchen, keine rohen JSON-Daten.` },
+    { role: 'system', content: `${agent.system_prompt}${String(agent.system_prompt).includes(PROMPT_CONTRACT)?'':'\n\n'+PROMPT_CONTRACT}${projectMissionContext(villaId,{includeFullIdea})}${promptHint ? `\n\nSupervisor-Korrektur (beachte diese Strategie bei diesem Lauf):\n${String(promptHint).slice(0, 2000)}` : ''}\nEigene Skills:\n${skillInstructions()}${memoryContext(villaId, agent.id)}\n\nWerkzeuge (Format je Eintrag: n=Name, d=Zweck, a=Argumente; Sternchen (*) = Pflichtfeld): ${availableToolPrompt()}\n\nAntworte IMMER mit genau einem JSON-Objekt: entweder {"tool":"name","args":{...}} um ein Werkzeug zu nutzen, oder {"final":"..."} um abzuschliessen.\n\nVerfasse "final" als gut lesbaren Text mit kurzen Absaetzen und Aufzaehlungen. Kein Markdown-Sternchen, keine rohen JSON-Daten.` },
     { role: 'user', content: userPrompt }
   ];
 
@@ -1257,13 +1257,13 @@ export async function runAgent(agent, userPrompt, { maxSteps = 5, maxTokens = 15
  * Erkenntnisse und Technik-Stack. Wird in jeden Aufgaben-Prompt eingebaut,
  * damit jeder Agent das Beste aus DEM Projekt herausholt, nicht generisch arbeitet.
  */
-export function projectProfile(villaId, maxChars = 1600) {
+export function projectProfile(villaId, maxChars = 1600, { includeGoal=true } = {}) {
   const villa = db.prepare('SELECT * FROM villas WHERE id = ?').get(villaId);
   if (!villa) return '';
   const delivery = deliveryProfile(villaId);
   const phases = deliveryPhases(villaId);
   const lines = [
-    `Ziel: ${String(villa.idea || '').slice(0, 300)}`,
+    ...(includeGoal?[`Ziel: ${String(villa.idea || '').slice(0, 300)}`]:[]),
     `Lieferklasse: ${delivery.label} (${delivery.id}).`,
     ...(phases?.length ? [
       `Lieferfolge: ${phases.map((phase) => `${phase.title} (${phase.role})`).join(' → ')}.`,
@@ -2060,8 +2060,8 @@ export async function executeTask(villaId, task, executionOptions = {}) {
   emit('agent', { villaId, taskId: task.id, agentId: agent.id, status: 'THINKING' });
   emit('task', { villaId, taskId: task.id, agentId: agent.id, status: 'RUNNING', title: task.title });
 
-  const idea = db.prepare('SELECT idea FROM villas WHERE id = ?').get(villaId)?.idea;
-  const profile = projectProfile(villaId);
+  // runAgent already supplies the full project brief in the scoped mission context.
+  const profile = projectProfile(villaId,1600,{includeGoal:false});
   const recovery = recoverCheckpoint(task.id,agent.id);
   const recoveryHint = recovery && recovery.state?.status !== 'completed'
     ? `\nWIEDERAUFNAHME: Checkpoint ${recovery.checkpointId}, Schritt ${recovery.state.step || recovery.sequence}. Prüfe zuerst den vorhandenen Projektzustand und setze bei den noch fehlenden Abnahmekriterien fort; wiederhole bereits ausgeführte Änderungen nicht blind.`
@@ -2071,8 +2071,6 @@ export async function executeTask(villaId, task, executionOptions = {}) {
   ).all(villaId).map((t) => `- ${t.title}: ${String(t.result || '').replace(/\s+/g, ' ').slice(0, 160)}`).join('\n');
   const codeRole = ['CODER', 'REVIEWER', 'TESTER', 'ARCHITECT', 'INTEGRATOR', 'AGENT_BUILDER', 'AUTOPILOT_BUILDER', 'TOOL_BUILDER', 'ROUTE_BUILDER', 'MULTI_OPTIMIZER'].includes(role);
   const prompt = [
-    `Villa-Idee: ${idea}`,
-    '',
     'Projekt-Kontext (richtet deine Arbeit an diesem Projekt aus):',
     profile,
     '',
@@ -2095,7 +2093,7 @@ export async function executeTask(villaId, task, executionOptions = {}) {
   const maxTokens = ['CODER', 'ARCHITECT', 'DOCUMENTER', 'INTEGRATOR', 'AGENT_BUILDER', 'AUTOPILOT_BUILDER', 'TOOL_BUILDER', 'ROUTE_BUILDER', 'MULTI_OPTIMIZER'].includes(role) ? 3500 : 1400;
   let res;
   const taskGate = /\[(REPARATUR|DELIVERY|VERIFIKATION|VERIFICATION|QUALITAET)\]/i.test(String(task.title || ''));
-  try { res = await runAgent(agent,prompt,{maxSteps,villaId,maxTokens,taskId:task.id,gate:taskGate,
+  try { res = await runAgent(agent,prompt,{maxSteps,villaId,maxTokens,taskId:task.id,gate:taskGate,includeFullIdea:true,
     ...((executionOptions.promptHint || (agent.role !== role && ['AGENT_BUILDER', 'AUTOPILOT_BUILDER', 'TOOL_BUILDER', 'ROUTE_BUILDER', 'MULTI_OPTIMIZER'].includes(role))) ? {promptHint: [agent.role !== role && ['AGENT_BUILDER', 'AUTOPILOT_BUILDER', 'TOOL_BUILDER', 'ROUTE_BUILDER', 'MULTI_OPTIMIZER'].includes(role) ? buildSystemPrompt(role) : '', executionOptions.promptHint || ''].filter(Boolean).join('\n')} : {}),
     ...(executionOptions.fallbackModel ? {preferredModel:executionOptions.fallbackModel} : {})}); }
   catch(error){
