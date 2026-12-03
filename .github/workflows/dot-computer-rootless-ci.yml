@@ -89,6 +89,12 @@ jobs:
           grep -qx OWNER_BOUND_WORKER_START_STOP_CONFIRMED dot-computer-evidence/rootless-fixture.log
           grep -qx FENCED_WORKER_AND_ORPHAN_REMOVAL_CONFIRMED dot-computer-evidence/rootless-fixture.log
           grep -qx CI_WORKSPACE_MOUNTS_CLEANED_UP dot-computer-evidence/rootless-fixture.log
+      - name: Fence one real systemd user unit and preserve its sibling
+        run: |
+          set -euo pipefail
+          bash server/tests/fixtures/dot-computer-rootless/verify-systemd-fence.sh 2>&1 | tee -a dot-computer-evidence/rootless-fixture.log
+          grep -qx DEDICATED_SYSTEMD_FENCE_CONFIRMED dot-computer-evidence/rootless-fixture.log
+          grep -qx SYSTEMD_SIBLING_REMAINED_ACTIVE dot-computer-evidence/rootless-fixture.log
       - uses: actions/upload-artifact@v7
         if: always()
         with:
