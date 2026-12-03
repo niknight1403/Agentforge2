@@ -58,3 +58,17 @@ test('mit Tabellen aber ohne Lessons: [] bzw. ""', () => {
   assert.deepEqual(sharedVillaLessons(), []);
   assert.equal(villaLessonsContext(), '');
 });
+
+test('experience sharing requires a matching recorded owner', () => {
+  ensureUltraTables();
+  db.exec('CREATE TABLE IF NOT EXISTS deep_villa_owners (villa_id INTEGER PRIMARY KEY, owner_user_id INTEGER, created_at INTEGER NOT NULL)');
+  const target=villa('Target'), sameVilla=villa('Same Owner'), other=villa('Other Owner'), unowned=villa('Unowned');
+  const owner=db.prepare('INSERT INTO deep_villa_owners(villa_id,owner_user_id,created_at) VALUES (?,?,?)');
+  owner.run(target,11,now()); owner.run(sameVilla,11,now()); owner.run(other,22,now()); owner.run(unowned,null,now());
+  for(const id of [target,sameVilla,other,unowned]) {setQuality(id,90); addLesson(id);}
+  const sources=options=>sharedVillaLessons(options).map(row=>row.sourceVillaId);
+  assert.deepEqual(sources({excludeVillaId:target}),[sameVilla]);
+  assert.deepEqual(sources({ownerUserId:22}),[other]);
+  assert.deepEqual(sources({excludeVillaId:unowned}),[]);
+  assert.deepEqual(sources({}),[]);
+});

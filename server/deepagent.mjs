@@ -142,7 +142,7 @@ export async function prepareDeepProjectHandover(projectId) {
   const idea = [
     detail.project.idea,
     deepMissionBrief(detail.project.idea),
-    villaLessonsContext(),
+    villaLessonsContext({ownerUserId:db.prepare('SELECT owner_user_id FROM deep_projects WHERE id=?').get(id)?.owner_user_id,excludeVillaId:detail.project.villa_id}),
     'Projektanforderungen und DeepAgent-Plan:\\n' + context
   ].join('\\n\\n').slice(0, 9000);
   return { ok: true, project: detail.project, idea };
@@ -257,7 +257,7 @@ function buildContext(project, files) {
     for (const r of recent) lines.push(`- "${r.title}" (Status ${r.status}, aktualisiert ${r.updated})`);
   }
   lines.push(deepMissionBrief(project.idea));
-  const lessons=villaLessonsContext();
+  const lessons=villaLessonsContext({ownerUserId:project.owner_user_id});
   if(lessons)lines.push(lessons);
   return lines.join('\n');
 }
