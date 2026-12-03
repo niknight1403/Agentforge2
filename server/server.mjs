@@ -20,6 +20,7 @@ import { extname, join, resolve } from 'node:path';
 import { db, now } from './db.mjs';
 import { telemetrySummary } from './telemetry.mjs';
 import { estimateTaskEta, MAX_TASK_SAMPLE_MS } from './task-eta.mjs';
+import { listVillas, parseVillaPage } from './villa-list.mjs';
 import { FREE_ROUTE_CATALOG } from './routes.mjs';
 import { chat, routingStatus, routingSummary, enabledRoutes, resolveKey, keyStatus } from './llm.mjs';
 import { masterChat, masterHistory } from './master.mjs';
@@ -1170,29 +1171,14 @@ async function api(req, res, url) {
 
   // ---- Villas ----
   if (p === '/api/villas' && m === 'GET') {
-    // Live-Zustand ergaenzen: 'executing' = Rechen-Slot aktiv (arbeitet gerade),
-    // 'queued' = autonomy an, aber kein Slot (Warteschlange). Sonst zeigen alle
-    // aktiven Villen pauschal 'RUNNING' und niemand sieht, wer wirklich arbeitet.
-    const rows = db.prepare("SELECT * FROM villas WHERE status != 'ARCHIVED' ORDER BY created_at DESC").all();
-    const hiddenDeepVillaIds = getHiddenDeepVillaIds();
-    const visibleRows = rows.filter((villa) => !hiddenDeepVillaIds.has(Number(villa.id)));
-    const scheduler = schedulerStatus();
-    return json(res, 200, visibleRows.map((v) => {
-      const counts = db.prepare("SELECT COUNT(*) AS tasks_total, SUM(CASE WHEN status='DONE' THEN 1 ELSE 0 END) AS tasks_done, SUM(CASE WHEN status IN ('FAILED','BLOCKED') THEN 1 ELSE 0 END) AS tasks_failed FROM tasks WHERE villa_id=?").get(v.id);
-      const agents = db.prepare('SELECT COUNT(*) AS agents_count FROM agents WHERE villa_id=?').get(v.id);
-      return {
-        ...v, ...counts, ...agents,
-        tasks_total: Number(counts.tasks_total || 0), tasks_done: Number(counts.tasks_done || 0),
-        tasks_failed: Number(counts.tasks_failed || 0), agents_count: Number(agents.agents_count || 0),
-        executing: isRunning(v.id) ? 1 : 0,
-        queued: (scheduler.queue.includes(v.id) || scheduler.retrying.includes(v.id)) ? 1 : 0,
-        retry: scheduler.retryDetails[v.id] || null,
-        runningTasks: runningTaskTitles(v.id),
-        openCount: openCount(v.id),
-        ...etaMinutes(v.id)
-      };
-    }));
-
+    const page = parseVillaPage(url.searchParams);
+    if (page === false) return json(res, 400, { error: 'Ungueltige Villen-Paginierung.', code: 'INVALID_VILLA_PAGINATION' });
+    const { items, nextCursor } = listVillas({
+      page, includeAll: openMode || isAdmin, ownerId: Number(user?.id || 0),
+      scheduler: schedulerStatus(), isRunning, concurrency: process.env.VF_MAX_CONCURRENCY
+    });
+    if (nextCursor !== null) res.setHeader('X-Next-Cursor', nextCursor);
+    return json(res, 200, items);
   }
   if (p === '/api/villas' && m === 'POST') {
     const b = await readBody(req);
