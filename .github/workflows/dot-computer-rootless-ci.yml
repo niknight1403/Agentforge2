@@ -1,0 +1,87 @@
+name: Dot Computer Rootless CI
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/dot-computer-rootless-ci.yml'
+      - 'server/dot-computer-*.mjs'
+      - 'server/tests/dot-computer-*.test.mjs'
+      - 'server/tests/fixtures/dot-computer-rootless/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  verify-rootless-fixture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - name: Test admission and durable session lifecycle
+        run: node --test server/tests/dot-computer-policy.test.mjs
+      - name: Install Podman on the disposable CI runner
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes podman uidmap fuse-overlayfs
+          if ! grep -q "^$(id -un):" /etc/subuid; then
+            echo "$(id -un):100000:65536" | sudo tee -a /etc/subuid
+          fi
+          if ! grep -q "^$(id -un):" /etc/subgid; then
+            echo "$(id -un):100000:65536" | sudo tee -a /etc/subgid
+          fi
+      - name: Build a static fixture without pulling an image
+        run: |
+          set -euo pipefail
+          test "$(id -u)" != 0
+          test "$(podman info --format '{{.Host.Security.Rootless}}')" = true
+          test "$(podman info --format '{{.Host.CgroupsVersion}}')" = v2
+          fixture="$RUNNER_TEMP/dot-computer-fixture"
+          mkdir -p "$fixture"
+          cp server/tests/fixtures/dot-computer-rootless/Containerfile "$fixture/Containerfile"
+          cc -static -O2 -Wall -Wextra -Werror \
+            server/tests/fixtures/dot-computer-rootless/probe.c -o "$fixture/probe"
+          podman build --network=none --pull=never -t localhost/dot-computer-probe:ci "$fixture"
+      - name: Verify isolation and clean up actual rootless containers
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dot-computer-evidence
+          name="vf-dot-ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          cleanup() {
+            local rc
+            if timeout 10 podman container exists "$name"; then
+              timeout 15 podman rm --force "$name" >/dev/null || return $?
+            else
+              rc=$?
+              [[ "$rc" -eq 1 ]] || return "$rc"
+            fi
+          }
+          trap 'rc=$?; cleanup || rc=$?; exit "$rc"' EXIT
+          id="$(podman image inspect --format '{{.Id}}' localhost/dot-computer-probe:ci)"
+          id="$(printf '%s' "$id" | sed 's/^sha256://')"
+          [[ "$id" =~ ^[a-f0-9]{64}$ ]]
+          flags=(--name "$name" --pull=never --network=none --cgroupns=private \
+            --read-only --read-only-tmpfs=false --user 65532:65532 --cap-drop=ALL \
+            --security-opt=no-new-privileges --pids-limit=64 --memory=128m --cpus=1 \
+            --tmpfs /workspace:rw,nosuid,nodev,noexec,size=16m,mode=1777)
+          timeout 25 podman run --rm "${flags[@]}" "$id" 2>&1 | tee dot-computer-evidence/rootless-fixture.log
+          grep -qx ROOTLESS_CONTAINER_LIMITS_OK dot-computer-evidence/rootless-fixture.log
+          timeout 20 podman run --detach "${flags[@]}" "$id" wait >/dev/null
+          test "$(timeout 10 podman inspect --format '{{.State.Running}}' "$name")" = true
+          timeout 10 podman stop --time 2 "$name" >/dev/null
+          cleanup
+          rc=0
+          timeout 10 podman container exists "$name" || rc=$?
+          [[ "$rc" -eq 1 ]]
+          printf '%s\n' 'STOP_AND_REMOVE_CONFIRMED (CI-only tmpfs fixture)' | tee -a dot-computer-evidence/rootless-fixture.log
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: dot-computer-rootless-fixture
+          path: dot-computer-evidence/rootless-fixture.log
+          retention-days: 7
+          if-no-files-found: warn

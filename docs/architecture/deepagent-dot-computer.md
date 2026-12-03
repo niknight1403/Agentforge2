@@ -19,3 +19,9 @@ This initial backend slice adds only the admission policy and SQLite ledger. The
 The policy recognizes opt-in VF_DOT_COMPUTER_ENABLED=1 and VF_DOT_COMPUTER_IMAGE with an exact SHA-256 reference. Setting them does not create a worker or enable an endpoint. The worker must later supply process-local admission evidence; never accept it from a request, model, image or workspace. Required disk quotas and resource controls are measured at startup and checked before admitting jobs.
 
 The future control service calls the idempotent ledger setup only after the DeepAgent project schema exists. Do not assign ownerless projects to a default tenant. Before adding project deletion or reassignment integration, require leased-workspace cleanup and reconcile tombstones without silently releasing capacity. Rollback initially leaves the feature disabled; later drain the dedicated worker before rolling back its routes. Docker project verification, MCP, signing and existing DeepAgent routes remain unchanged.
+
+## CI runtime evidence
+
+Dot Computer Rootless CI builds a static scratch fixture locally (no base-image pull) and runs it in actual rootless Podman on the existing standard GitHub runner. The fixture checks kernel-exposed cgroup CPU/RAM/PID limits, a read-only root, loopback-only network interfaces, and writes within a bounded temporary workspace. A second detached fixture must stop and be removed; a cleanup trap bounds the leftover-container path. The output is stored as a short CI artifact.
+
+This is disposable tmpfs evidence, not proof of durable tenant storage quotas, production deployment, or a functioning command/preview API. Keep application admission disabled until a real worker also demonstrates persistent workspace quotas, TTL/reconciliation and owner-scoped access.
