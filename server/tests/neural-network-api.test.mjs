@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 process.env.VF_DB = join(mkdtempSync(join(tmpdir(), 'vf-neural-api-')), 'test.db');
-process.env.PORT = String(43000 + Math.floor(Math.random() * 1000));
+process.env.PORT = '0'; // Let the OS bind a free port inside this test process.
 process.env.HOST = '127.0.0.1';
 
 const { db, now } = await import('../db.mjs');
@@ -32,7 +32,9 @@ before(async () => {
     server.once('listening', resolve);
     server.once('error', reject);
   });
-  baseUrl = `http://127.0.0.1:${process.env.PORT}`;
+  const address = server.address();
+  assert.ok(address && typeof address === 'object' && address.port > 0);
+  baseUrl = `http://127.0.0.1:${address.port}`;
 });
 
 after(async () => {
