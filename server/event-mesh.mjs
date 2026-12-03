@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { hostname } from 'node:os';
-import { redisTryAck, redisTryClaimStale, redisTryCreateConsumerGroup, redisTryReadConsumerGroup, redisTryStreamAdd } from './redis.mjs';
+import { redisTryAck, redisTryClaimStalePage, redisTryCreateConsumerGroup, redisTryReadConsumerGroup, redisTryStreamAdd } from './redis.mjs';
 
 export const AGENT_EVENT_STREAM = process.env.VF_AGENT_EVENT_STREAM || 'vf:agent-events';
 const runtimeCheckpointQueues = new Map();
@@ -93,22 +93,22 @@ export async function startAgentConsumer({ group, consumer, handler, signal, pol
   if (typeof handler!=='function') throw new Error('A consumer handler is required.');
   const created=await redisTryCreateConsumerGroup(AGENT_EVENT_STREAM,group);
   if (created==null) return { ok:false, reason:'redis_unavailable', stop:()=>{} };
-  let stopped=false; let active=false;
+  let stopped=false; let claimCursor='0-0';
   const stop=()=>{stopped=true;};
   const run=(async()=>{
     while(!stopped && !signal?.aborted) {
-      if(active){await sleep(pollMs);continue;}
-      active=true;
       try {
-        let rows=await redisTryClaimStale(AGENT_EVENT_STREAM,group,consumer,{minIdleMs:claimAfterMs,count:10});
-        if(rows==null) rows=await redisTryReadConsumerGroup(AGENT_EVENT_STREAM,group,consumer,{count:10});
-        for(const row of rows||[]) {
+        const pending=await redisTryClaimStalePage(AGENT_EVENT_STREAM,group,consumer,{minIdleMs:claimAfterMs,count:10,cursor:claimCursor});
+        if(pending)claimCursor=pending.cursor;
+        // Pending recovery may legitimately yield no work. Read fresh work in
+        // every cycle so healthy traffic never depends on a reclaim failure.
+        const fresh=stopped||signal?.aborted?[]:await redisTryReadConsumerGroup(AGENT_EVENT_STREAM,group,consumer,{count:10});
+        for(const row of [...(pending?.rows||[]), ...(fresh||[])]) {
           if(!row.event){await redisTryAck(AGENT_EVENT_STREAM,group,row.id);continue;}
           try { await handler(row.event); await redisTryAck(AGENT_EVENT_STREAM,group,row.id); }
           catch(error){try{onError({group,consumer,eventId:row.event.id,code:error?.code||'HANDLER_ERROR'});}catch{/* isolated */}}
         }
       } catch(error){try{onError({group,consumer,code:error?.code||'CONSUMER_ERROR'});}catch{/* isolated */}}
-      finally {active=false;}
       if(!stopped && !signal?.aborted) await sleep(pollMs);
     }
   })();
