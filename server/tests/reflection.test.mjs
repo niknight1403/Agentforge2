@@ -20,7 +20,7 @@ process.env.VF_LLM_FREE_ONLY = '1'; // use a free-classified fixture without pai
 process.env.VF_RPM_GROQ = '600';
 
 const { db, now } = await import('../db.mjs');
-const { runAgent, insertAgent } = await import('../agents.mjs');
+const { executeTask, runAgent, insertAgent } = await import('../agents.mjs');
 const { setPackEnabled } = await import('../packs.mjs');
 
 const t = now();
@@ -116,4 +116,37 @@ test('identische Tool-Aufrufe loesen Prompt-Selbstheilung aus bevor der Lauf abg
     assert.equal(i, 4);
     assert.ok(sent[3].some(message => String(message.content).includes('[SELF-HEALING]')));
   } finally { globalThis.fetch = orig; }
+});
+
+
+test('step budget exhaustion leaves a failed task with its recoverable checkpoint, not a finished result', async () => {
+  const { recoverCheckpoint } = await import('../checkpoints.mjs');
+  const savedLimit = process.env.VF_MAX_STEPS_CAP;
+  process.env.VF_MAX_STEPS_CAP = '1';
+  const restore = mockChat([{ tool: 'project_read', args: { path: 'not-present.txt' } }]);
+  try {
+    for (const role of ['RESEARCHER', 'CODER']) {
+      const currentAgentId = insertAgent(villaId, `Step budget ${role}`, role);
+      const title = `Bounded task for ${role}`;
+      const taskId = Number(db.prepare('INSERT INTO tasks(villa_id, agent_id, title, description, status, retry_count, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)')
+        .run(villaId, currentAgentId, title, `Rolle: ${role}`, 'RUNNING', 2, now(), now()).lastInsertRowid);
+      await executeTask(villaId, db.prepare('SELECT * FROM tasks WHERE id=?').get(taskId));
+      const row = db.prepare('SELECT status, result, retry_count FROM tasks WHERE id=?').get(taskId);
+      assert.equal(row.status, 'FAILED');
+      assert.match(row.result, /maximale Schrittzahl/);
+      assert.equal(row.retry_count, 2, 'the existing scheduler owns the bounded retry counter');
+      const checkpoint = recoverCheckpoint(taskId, currentAgentId);
+      assert.equal(checkpoint.state.status, 'failed');
+      assert.equal(checkpoint.state.step, 1);
+      assert.equal(checkpoint.state.errorCode, 'STEP_BUDGET_EXHAUSTED');
+      assert.equal(db.prepare('SELECT status FROM agents WHERE id=?').get(currentAgentId).status, 'IDLE');
+      assert.equal(db.prepare("SELECT COUNT(*) AS count FROM memories WHERE villa_id=? AND kind='ARTIFACT' AND title=?")
+        .get(villaId, `Ergebnis: ${title}`).count, 0);
+    }
+    assert.equal(restore(), 2, 'each task must respect its single-step budget');
+  } finally {
+    restore();
+    if (savedLimit === undefined) delete process.env.VF_MAX_STEPS_CAP;
+    else process.env.VF_MAX_STEPS_CAP = savedLimit;
+  }
 });

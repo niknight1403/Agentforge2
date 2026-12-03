@@ -1244,7 +1244,12 @@ export async function runAgent(agent, userPrompt, { maxSteps = 5, maxTokens = 15
     trace.push({ step, final: true });
     return { answer: prettify(String(final)), route: out.route, model: out.model, reflection: doReflect ? 'off' : undefined, trace, offline: !!out.offline };
   }
-  return { answer: 'Ich habe die maximale Schrittzahl erreicht. Bitte formuliere die Aufgabe kleiner oder starte die autonome Ausführung.', trace };
+  signal?.throwIfAborted();
+  return {
+    error: 'Ich habe die maximale Schrittzahl erreicht. Der gespeicherte Arbeitsstand bleibt erhalten.',
+    code: 'STEP_BUDGET_EXHAUSTED',
+    trace
+  };
 }
 
 /**
@@ -2154,19 +2159,24 @@ export async function executeTask(villaId, task, executionOptions = {}) {
   }
 
   const completedAt = now();
+  const failureCode = res.code === 'STEP_BUDGET_EXHAUSTED' ? res.code : 'AGENT_ERROR';
   db.prepare('UPDATE tasks SET status = ?, result = ?, duration_ms = CASE WHEN started_at > 0 THEN MAX(0, ? - started_at) ELSE duration_ms END, updated_at = ? WHERE id = ?')
     .run(res.error ? 'FAILED' : 'DONE', answer.slice(0, 4000), completedAt, completedAt, task.id);
-  saveCheckpoint({taskId:task.id,agentId:agent.id,state:{status:res.error?'failed':'completed',step:recoverCheckpoint(task.id,agent.id)?.state?.step||0,answerBytes:Buffer.byteLength(answer),...(res.error?{errorCode:'AGENT_ERROR'}:{})}});
+  saveCheckpoint({taskId:task.id,agentId:agent.id,state:{status:res.error?'failed':'completed',step:recoverCheckpoint(task.id,agent.id)?.state?.step||0,answerBytes:Buffer.byteLength(answer),...(res.error?{errorCode:failureCode}:{})}});
   if (res.error) {
     recordLesson(villaId, agent.id, `Lehre: ${task.title}`, `Aufgabe schlug fehl. Ursache analysieren und beim naechsten Versuch zuerst beheben:\n${String(res.error).slice(0, 600)}`);
   }
   db.prepare('INSERT INTO messages (villa_id, agent_id, role, content, created_at) VALUES (?,?,?,?,?)').run(villaId, agent.id, 'assistant', answer.slice(0, 4000), now());
-  db.prepare('INSERT INTO memories (villa_id, agent_id, scope, kind, title, content, importance, created_at) VALUES (?,?,?,?,?,?,?,?)')
-    .run(villaId, agent.id, 'villa', 'ARTIFACT', `Ergebnis: ${task.title}`, answer.slice(0, 2000), 6, now());
+  // The scheduler already retries failed work with a bounded retry count.
+  // An exhausted run must not become an artifact that other tasks build on.
+  if (failureCode !== 'STEP_BUDGET_EXHAUSTED') {
+    db.prepare('INSERT INTO memories (villa_id, agent_id, scope, kind, title, content, importance, created_at) VALUES (?,?,?,?,?,?,?,?)')
+      .run(villaId, agent.id, 'villa', 'ARTIFACT', `Ergebnis: ${task.title}`, answer.slice(0, 2000), 6, now());
+  }
   db.prepare('UPDATE agents SET status = ?, last_active_at = ? WHERE id = ?').run('IDLE', now(), agent.id);
-  emit('agent', { villaId, taskId: task.id, agentId: agent.id, status: res.error ? 'FAILED' : 'IDLE', ...(res.error ? { code: 'AGENT_ERROR' } : {}) });
+  emit('agent', { villaId, taskId: task.id, agentId: agent.id, status: res.error ? 'FAILED' : 'IDLE', ...(res.error ? { code: failureCode } : {}) });
 
-  emit('task', { villaId, taskId: task.id, agentId: agent.id, status: res.error ? 'FAILED' : 'DONE', title: task.title, answer: answer.slice(0, 500) });
+  emit('task', { villaId, taskId: task.id, agentId: agent.id, status: res.error ? 'FAILED' : 'DONE', title: task.title, answer: answer.slice(0, 500), ...(failureCode === 'STEP_BUDGET_EXHAUSTED' ? { code: failureCode } : {}) });
 }
 
 /** Same-process idempotency guard shared by local scheduling and mesh callbacks. */
