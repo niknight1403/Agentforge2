@@ -72,8 +72,16 @@ Löscht `audit`-Einträge und Chat-Nachrichten älter als `days` Tage
 
 ## Villen
 
-### `GET /api/villas?limit=&offset=`
-Paginierte Liste mit `villas[]`, `total`, `limit`, `offset`.
+### `GET /api/villas`
+Liefert wie bisher ein JSON-Array sichtbarer, nicht archivierter Villen.
+
+Optional: `GET /api/villas?limit=25`. Das Antwortformat bleibt ein Array.
+Falls eine weitere Seite vorhanden ist, enthält die Antwort `X-Next-Cursor`.
+Den Wert unverändert als `cursor` senden (z. B. `?limit=25&cursor=<Wert>`).
+Ohne Limit bei einem Cursor werden 25, maximal 100 Villen pro Seite geliefert.
+Ein ungültiger oder wiederholter Parameter und die Kombination aus Offset und
+Cursor-Paginierung liefern HTTP 400. Private DeepAgent-Villen anderer Besitzer
+werden vor der Paginierung ausgeschlossen.
 
 ### `POST /api/villas`
 ```json
