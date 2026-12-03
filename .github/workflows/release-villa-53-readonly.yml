@@ -42,9 +42,9 @@ jobs:
             const login = await call('/api/auth/login', { email:process.env.VF_ADMIN_EMAIL, password:process.env.VF_ADMIN_PASSWORD });
             if (!login.token || typeof login.token !== 'string') throw Error('LOGIN_FAILED');
             token=login.token;
-            const [detail,completion,product,scheduler,delivery,health] = await Promise.all([
+            const [detail,completion,product,scheduler,delivery,health,routing] = await Promise.all([
               call('/api/villas/'+villaId), call('/api/deep/projects/'+projectId+'/completion'),
-              call('/api/villas/'+villaId+'/product'),call('/api/scheduler'),call('/api/villas/'+villaId+'/delivery-evidence'),call('/api/health')
+              call('/api/villas/'+villaId+'/product'),call('/api/scheduler'),call('/api/villas/'+villaId+'/delivery-evidence'),call('/api/health'),call('/api/llm/status')
             ]);
             const retry=scheduler.retryDetails?.[villaId], last=scheduler.lastStart?.[villaId];
             const ids = x => Array.isArray(x) ? x.map(Number) : [];
@@ -73,11 +73,20 @@ jobs:
             const allowedTools=['code_write','project_read','project_run','memory_search','memory_write','artifact_write','artifact_patch'];
             const latestTools=(Array.isArray(detail.audit)?detail.audit:[]).slice(0,12).filter(x=>allowedTools.includes(x.tool))
               .map(x=>({kind:x.tool,allowed:x.allowed===1,ageMs:age(x.ts)}));
+            const freeRoutes=(Array.isArray(routing.routes)?routing.routes:[]).filter(r=>r.isFree===true);
+            function routeClass(local){
+              const rows=freeRoutes.filter(r=>Boolean(r.local)===local);
+              return {enabled:rows.length,configured:rows.filter(r=>r.configured===true).length,
+                eligible:rows.filter(r=>r.eligible===true).length,
+                cooldown:rows.filter(r=>Number(r.cooldownUntil)>Date.now()).length,
+                circuitOpen:rows.filter(r=>r.circuit?.state==='OPEN').length};
+            }
             console.log('RELEASE_VILLA_STATE',JSON.stringify({
               projectId,villaId,http:[detail.http,completion.http,product.http,scheduler.http,delivery.http].map(x=>x??200),
               villaStatus:code(detail.villa?.status),running:detail.running===true,pointer,latestTools,
               modelQueue:{active:count(health.llm?.queue?.active),waiting:count(health.llm?.queue?.waiting),lastReplyAgeMs:age(health.llm?.lastSuccessfulReplyAt)},
               tasks:statusCounts(detail.tasks),missionStatus:code(completion.workflow?.status),missionError:code(completion.workflow?.errorCode),
+              routes:{http:routing.http??200,freeOnly:routing.freeOnly===true,local:routeClass(true),cloud:routeClass(false)},
               scheduler:{
                 slots:count(scheduler.slots),spent:ids(scheduler.active).length,queued:count(scheduler.queued),
                 targetActive:ids(scheduler.active).includes(villaId),targetQueued:ids(scheduler.queue).includes(villaId),
