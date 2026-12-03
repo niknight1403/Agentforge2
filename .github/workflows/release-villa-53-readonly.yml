@@ -171,10 +171,18 @@ jobs:
               return resultClass(x)==='SYNTAX_ERROR'?'UNCLASSIFIED_SYNTAX':null;
             }
             const coder=(Array.isArray(detail.tasks)?detail.tasks:[]).find(t=>t.id===181067);
+            const coderResult=String(coder?.result||'');
+            const gateResult=/^Qualitaetstor/.test(coderResult)?coderResult.split('\n').slice(1).join('\n').split('\n\n')[0]:null;
+            const gateHead=gateResult?
+              (/Keine ausführbare Testprüfung gefunden/i.test(gateResult)?'NO_EXECUTABLE_TESTS':
+              /Tests fehlen/i.test(gateResult)?'MISSING_TEST_SCRIPT':
+              /Projektordner ist leer/i.test(gateResult)?'EMPTY_PROJECT':
+              /py_compile|SyntaxError|IndentationError/i.test(gateResult)?'GATE_OR_SOURCE_SYNTAX':
+              /Testwerkzeug fehlt|konkreten Testfehler/i.test(gateResult)?'NPM_TEST_FAILURE':'UNCLASSIFIED'):null;
             console.log('RELEASE_MODEL_DIAG',JSON.stringify({
               coder:coder?{id:181067,status:code(coder.status),result:resultClass(coder.result),dependency:dependencyClass(coder.result),origin:syntaxOrigin(coder.result),internal:/^Interner Fehler:/.test(String(coder.result||'')),qualityGate:/^Qualitaetstor/.test(String(coder.result||'')),
                 retryCount:count(coder.retry_count),assignments:count(coder.assignments),ageMs:age(coder.updated_at)}:null,
-              routes:freeRouteDetail,retry:{attempt:count(retry?.attempt),nextMs:Number.isSafeInteger(retry?.nextRetryAt)?Math.max(0,retry.nextRetryAt-Date.now()):null},
+              gateHead,gateSyntaxOrigin:syntaxOrigin(gateResult),gateDependency:dependencyClass(gateResult),routes:freeRouteDetail,retry:{attempt:count(retry?.attempt),nextMs:Number.isSafeInteger(retry?.nextRetryAt)?Math.max(0,retry.nextRetryAt-Date.now()):null},
               healthState:['recently_verified','unverified','unavailable'].includes(health.llm?.state)?health.llm.state:null
             }));
             const knownFailures=(Array.isArray(detail.tasks)?detail.tasks:[]).filter(t=>[181056,181075].includes(t.id)).map(t=>[t.id,dependencyClass(t.result)]);
