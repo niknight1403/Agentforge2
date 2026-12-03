@@ -1,4 +1,4 @@
-name: Existing release proof recovery
+name: Read-only release Villa diagnosis
 on:
   push:
     branches: ['diag/live-villa-53-release']
@@ -9,9 +9,9 @@ jobs:
   inspect:
     if: github.ref == 'refs/heads/diag/live-villa-53-release'
     runs-on: ubuntu-latest
-    timeout-minutes: 6
+    timeout-minutes: 3
     steps:
-      - name: Verify scope and recover the existing Todo proof once
+      - name: Read current state of the existing proof project
         env:
           VF_ADMIN_EMAIL: ${{ secrets.VF_ADMIN_EMAIL }}
           VF_ADMIN_PASSWORD: ${{ secrets.VF_ADMIN_PASSWORD }}
@@ -136,6 +136,10 @@ jobs:
               retainedTasks:(Array.isArray(detail.tasks)?detail.tasks:[]).filter(t=>[181068,181056].includes(t.id)).map(t=>({
                 id:t.id,status:code(t.status),retryCount:count(t.retry_count),assignments:count(t.assignments),result:resultClass(t.result),ageMs:age(t.updated_at)
               })),
+              followUps:(Array.isArray(detail.tasks)?detail.tasks:[]).filter(t=>/^\[DEEP-FOLLOW-UP 14:[1-9]\d*\]/.test(String(t.title||''))).slice(-4).map(t=>({
+                id:count(t.id),status:code(t.status),retryCount:count(t.retry_count),assignments:count(t.assignments),result:resultClass(t.result),ageMs:age(t.updated_at),
+                assignedRole:code((Array.isArray(detail.agents)?detail.agents:[]).find(x=>x.id===t.agent_id)?.role)
+              })),
               productBlockers:(Array.isArray(product.blockers)?product.blockers:[]).slice(0,20).map(resultClass),
               modelQueue:{active:count(health.llm?.queue?.active),waiting:count(health.llm?.queue?.waiting),lastReplyAgeMs:age(health.llm?.lastSuccessfulReplyAt)},
               tasks:statusCounts(detail.tasks),missionStatus:code(completion.workflow?.status),missionError:code(completion.workflow?.errorCode),
@@ -152,32 +156,8 @@ jobs:
               buildStatus:['none','running','ready','failed','unverified'].includes(delivery.buildStatus)?delivery.buildStatus:null,
               downloadAvailable:delivery.downloadAvailable===true,downloadIntegrity
             }));
-            // Use only the existing project. Do not retry an uncertain POST.
-            const project=await get('/api/deep/projects/'+projectId);
-            const reminder='Setze die bereits beauftragte mobile To-do-Web-App im bestehenden Projekt um. [RELEASE-PROOF-53-DEPENDENCIES] Behebe die fehlenden Testabhängigkeiten, indem du vorhandene Standardwerkzeuge verwendest: HTML, CSS, JavaScript und node:test. Erstelle echte Quelldateien mit code_write, lasse alle vorhandenen Funktionen und Anforderungen unverändert und ergänze echte Build-, Test- und Smoke-Befehle, die den Kernfluss und einen Fehlerfall prüfen. Keine Paketdownloads, keine externen Werkzeuge, keine Platzhalter. Führe die Prüfungen im Projekt aus und liefere danach den unveränderten geprüften Stand. Verwende nur dieses Projekt.';
-            const existingTask=(Array.isArray(detail.tasks)?detail.tasks:[]).find(t=>t.id===181056);
-            let recovery='PRECONDITION_NOT_MET';
-            if (project.project?.id===projectId && project.project?.villa_id===villaId &&
-              /to[\s-]?do|aufgabenliste/i.test(String(project.project?.idea||'')) &&
-              detail.villa?.id===villaId && routing.freeOnly===true && product.readiness?.sourceFiles===0 &&
-              existingTask?.status==='FAILED' && resultClass(existingTask.result)==='DEPENDENCY_MISSING' &&
-              Array.isArray(project.messages)) {
-              if (project.messages.some(m=>m.role==='user' && String(m.content).includes('[RELEASE-PROOF-53-DEPENDENCIES]'))) recovery='ALREADY_SUBMITTED';
-              else {
-                try {
-                  const res=await fetch(base+'/api/deep/projects/'+projectId+'/chat',{
-                    method:'POST',headers:{authorization:'Bearer '+token,'content-type':'application/json'},
-                    body:JSON.stringify({message:reminder}),redirect:'error',signal:AbortSignal.timeout(210000)
-                  });
-                  const b=await res.json().catch(()=>({}));
-                  console.log('RELEASE_RECOVERY_ACK',JSON.stringify({http:res.status,intent:b.intent==='AUTO_BUILD'?'AUTO_BUILD':null,offline:b.offline===true,hasUserMessageId:Number.isSafeInteger(b.userMessageId)}));
-                  recovery=res.ok&&b.intent==='AUTO_BUILD'&&Number.isSafeInteger(b.userMessageId)?'ACKNOWLEDGED':'CHECK_EXISTING_BEFORE_ANY_RETRY';
-                } catch { recovery='UNCERTAIN_CHECK_EXISTING_BEFORE_ANY_RETRY'; }
-              }
-            }
-            console.log('RELEASE_RECOVERY',JSON.stringify({recovery}));
           } catch {
-            console.error('Production proof recovery preflight failed.');
+            console.error('Read-only production diagnosis failed.');
             process.exitCode = 1;
           }
           JS
