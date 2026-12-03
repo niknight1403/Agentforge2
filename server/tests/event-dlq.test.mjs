@@ -61,15 +61,35 @@ test('restartFailedWorkflow reiht Task wieder ein und schliesst den Eintrag', ()
   assert.equal(restartFailedWorkflow(created.id).ok, false, 'zweiter Requeue ist nicht erlaubt');
 });
 
-test('dlqTick isoliert erschoepfte Tasks und reiht sie automatisch neu ein', () => {
-  const before = dlqStatus({ limit: 1 });
+test('dlqTick eskaliert erschoepfte Tasks genau einmal und belebt sie nicht wieder', () => {
   const taskId = freshTask('FAILED', 3, 903);
-  const tick = dlqTick({ limit: 20, autoRestart: true });
-  assert.equal(tick.ok, true);
-  assert.ok(tick.isolated >= 1, 'erschoepfter Task muss isoliert werden');
-  const entry = db.prepare("SELECT status FROM event_dlq WHERE task_id = ? AND code = 'TASK_RETRY_EXHAUSTED'").get(taskId);
-  assert.ok(['OPEN', 'REQUEUED'].includes(entry.status), 'Task muss im DLQ landen');
-  assert.ok(dlqStatus({ limit: 1 }).byStatus.OPEN >= 0);
+  isolateFailedWorkflow({ taskId, code: 'OLDER_AGENT_FAILURE' });
+  assert.equal(dlqTick({ autoRestart: true }).ok, true);
+  assert.equal(dlqTick({ autoRestart: true }).ok, true);
+  assert.equal(dlqTick({ autoRestart: true }).ok, true);
+  assert.deepEqual({ ...db.prepare('SELECT status,retry_count FROM tasks WHERE id=?').get(taskId) }, { status: 'FAILED', retry_count: 3 });
+  const entries = db.prepare('SELECT id, status, attempts FROM event_dlq WHERE task_id=?').all(taskId);
+  assert.equal(entries.length, 2);
+  for (const entry of entries) {
+    assert.equal(entry.status, 'ESCALATED');
+    assert.equal(entry.attempts, 0);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM event_alerts WHERE dlq_id=?').get(entry.id).n, 1);
+  }
+});
+
+test('DLQ nutzt verbleibendes Budget, ueberschreibt aber keine aktive Aufgabe', () => {
+  const taskId = freshTask('FAILED', 2, 905);
+  const retry = isolateFailedWorkflow({ taskId, code: 'TRANSIENT' });
+  assert.equal(dlqTick().ok, true);
+  assert.equal(db.prepare('SELECT status FROM event_dlq WHERE id=?').get(retry.id).status, 'REQUEUED');
+  assert.equal(db.prepare('SELECT retry_count FROM tasks WHERE id=?').get(taskId).retry_count, 3);
+
+  for (const status of ['PENDING', 'RUNNING', 'DONE', 'CANCELLED']) {
+    const activeId = freshTask(status, 1, 905);
+    const stale = isolateFailedWorkflow({ taskId: activeId, code: 'STALE' });
+    assert.equal(restartFailedWorkflow(stale.id).error, 'task_not_failed');
+    assert.deepEqual({ ...db.prepare('SELECT status,retry_count FROM tasks WHERE id=?').get(activeId) }, { status, retry_count: 1 });
+  }
 });
 
 test('dlqTick eskaliert nach MAX_ATTEMPTS statt endlos zu wiederholen', () => {
