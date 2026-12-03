@@ -42,3 +42,23 @@ test('pending handover polls the original project and preserves its failure reas
  assert.deepEqual(result.blockers,['VILLA_NOT_STARTED_LLM_UNAVAILABLE']);
  assert.deepEqual(paths.slice(3),['/api/deep/projects','/api/deep/projects/18']);
 });
+test('product failure reports only allowlisted diagnostics without changing the result',async()=>{
+ const payloads={
+  '/api/health':{ok:true},
+  '/api/auth/login':{token:'private-test-bearer'},
+  '/api/llm/status':{freeOnly:true,routes:[{eligible:true,isFree:true}]},
+  '/api/deep/projects':{id:18,intent:'AUTO_BUILD',development:{ok:true,villaId:8}},
+  '/api/villas/8/delivery-evidence':{verified:false,blockers:['NO_VERIFIED_BUILD','DO_NOT_LOG']},
+  '/api/villas/8/build':{status:'none'},
+  '/api/villas/8/product':{verified:false,unfinishedTasks:2,blockers:['raw private details'],readiness:{
+   checks:{build:{status:'passed',output:'never publish build output'},tests:{status:'environment'},smoke:{status:'DO_NOT_LOG'}}
+  }}
+ };
+ const result=await liveProof({email:'unit@example.test',password:'fixture',polls:1,sleep:async()=>{},
+  fetchImpl:async url=>Response.json(payloads[new URL(url).pathname])});
+ assert.equal(result.result,'INCOMPLETE');
+ assert.deepEqual(result.blockers,['AUTONOMOUS_PRODUCT_TIMEOUT']);
+ assert.deepEqual(result.diagnostics,{deliveryBlockers:['NO_VERIFIED_BUILD'],productVerified:false,
+  unfinishedTasks:2,productBlockerCount:1,checks:{build:'passed',tests:'environment'}});
+ assert.doesNotMatch(JSON.stringify(result),/raw private|never publish|DO_NOT_LOG|private-test-bearer/);
+});
