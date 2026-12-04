@@ -2,10 +2,6 @@ name: Product Factory - production prompt-to-product proof
 
 on:
   workflow_dispatch:
-  workflow_run:
-    workflows: [Hub-Deploy]
-    types: [completed]
-    branches: [main]
 
 permissions:
   contents: read
@@ -16,27 +12,21 @@ concurrency:
 
 jobs:
   production-proof:
-    if: >-
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
-      (github.event_name == 'workflow_run' &&
-       github.event.workflow_run.conclusion == 'success' &&
-       github.event.workflow_run.event == 'push' &&
-       github.event.workflow_run.head_branch == 'main' &&
-       github.event.workflow_run.head_repository.full_name == github.repository)
+    # This operator-run proof creates test projects; release and deployment never launch it.
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          ref: ${{ github.sha }}
           fetch-depth: 2
           persist-credentials: false
       - name: Require current deployed revision for the real product proof
         id: scope
         run: |
           set -euo pipefail
-          # Every eligible successful production push deployment needs a real proof.
-          # A path allowlist here can silently skip new routing/runtime modules.
+          # A manually authorized proof still requires the live, current production revision.
           head="$(git rev-parse HEAD)"
           latest="$(git ls-remote origin refs/heads/main | cut -f1)"
           test -n "$latest"
