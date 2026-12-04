@@ -58,6 +58,26 @@ jobs:
           const tasks=Array.isArray(v.data?.tasks)?v.data.tasks:[];
           const checks=Object.fromEntries(['build','tests','smoke','quality'].map(k=>[k,enumValue(safeChecks,product.data?.readiness?.checks?.[k]?.status)]));
           const kind=s=>/LLM_UNAVAILABLE|Warte auf (?:echte )?Modell/i.test(s)?'LLM_UNAVAILABLE':/Missing script|Cannot find|command not found|Testwerkzeug fehlt/i.test(s)?'DEPENDENCY_OR_SCRIPT':/SyntaxError|Unexpected token/i.test(s)?'SYNTAX_ERROR':/STEP_BUDGET_EXHAUSTED/i.test(s)?'STEP_BUDGET_EXHAUSTED':s?'OTHER':null;
+          const marker='[RELEASE-PROOF-54-BUILD-SMOKE-20261204]';
+          const submitted=(Array.isArray(p.data?.messages)?p.data.messages:[]).find(m=>m.role==='user'&&String(m.content||'').includes(marker));
+          const follow=Number.isSafeInteger(submitted?.id)?tasks.find(t=>String(t.title||'').startsWith('[DEEP-FOLLOW-UP 23:'+submitted.id+']')):null;
+          const allowedReason=new Set(['VILLA_START_BLOCKED','FOCUS_OTHER_VILLA','AUTO_START_FAILED','LLM_UNAVAILABLE','PRODUCT_GATE_BLOCKED','HANDOVER_ARTIFACTS_MISSING','DEVELOPMENT_START_FAILED','TRANSIENT_FAILURE','MODEL_UNAVAILABLE']);
+          const allowedReports=new Set(['PRODUCT_NOT_ACCEPTED','TRANSIENT_RETRIES_EXHAUSTED','MODEL_UNAVAILABLE','VILLA_START_BLOCKED','VERIFICATION_FAILED']);
+          const formatReason=(check)=>{const s=String(check?.reason||check?.output||'');if(!s)return null;
+            if(/node_modules\/\.bin|Fremde Pakete|Prüfbefehl nutzt|command not found|not installed/i.test(s))return 'RUNNER_UNAVAILABLE';
+            if(/Prüfbefehl fehlt|Missing script|fehlende Prüfbefehle/i.test(s))return 'SCRIPT_MISSING';
+            if(/Platzhalter|NO_OP|no.?op/i.test(s))return 'PLACEHOLDER_REJECTED';
+            if(/Sandbox|Docker|Container|image/i.test(s))return 'SANDBOX_ENVIRONMENT';
+            if(/Quellstand|fingerprint|stale/i.test(s))return 'SOURCE_CHANGED';
+            return kind(s);
+          };
+          const age=x=>Number.isSafeInteger(x)&&x>0?Math.max(0,Date.now()-x):null;
+          console.log('PROOF_54_CAUSE',JSON.stringify({matchedRepair:!!submitted,
+            follow:follow?{id:count(follow.id),status:enumValue(safeStates,follow.status),ageMs:age(follow.updated_at),startedAgeMs:age(follow.started_at),attempts:count(follow.retry_count),assignments:count(follow.assignments),result:kind(String(follow.result||''))}:null,
+            targetQueued:v.data?.queued===true, autostartReason:enumValue(allowedReason,p.data?.development?.reason||p.data?.development?.code),
+            reports:(Array.isArray(v.data?.reports)?v.data.reports:[]).filter(x=>allowedReports.has(x.kind)).slice(0,5).map(x=>[x.kind,age(x.created_at)]),
+            builds:formatReason(product.data?.readiness?.checks?.build),smoke:formatReason(product.data?.readiness?.checks?.smoke)
+          }));
           console.log('PROOF_54_STATE',JSON.stringify({
             villaId,projectId,
             http:[completion.http,product.http,delivery.http,health.http],
