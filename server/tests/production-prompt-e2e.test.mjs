@@ -47,7 +47,9 @@ test('product failure reports only allowlisted diagnostics without changing the 
   '/api/health':{ok:true},
   '/api/auth/login':{token:'private-test-bearer'},
   '/api/llm/status':{freeOnly:true,routes:[{eligible:true,isFree:true}]},
-  '/api/deep/projects':{id:18,intent:'AUTO_BUILD',development:{ok:true,villaId:8}},
+  '/api/deep/projects':{id:18,intent:'AUTO_BUILD',development:{ok:true,villaId:8,started:false,queued:true}},
+  '/api/scheduler':{slots:2,active:[17],queue:[99,8],retrying:[23],resuming:[],retryDetails:{23:{reason:'DO_NOT_LOG'}},ranking:[{name:'raw private scheduler details'}]},
+  '/api/villas/8':{villa:{status:'RUNNING',name:'raw private name'},taskCounts:{pending:2,done:0,other:'DO_NOT_LOG'},tasks:[{description:'raw private task'}]},
   '/api/villas/8/delivery-evidence':{verified:false,blockers:['NO_VERIFIED_BUILD','DO_NOT_LOG']},
   '/api/villas/8/build':{status:'none'},
   '/api/villas/8/product':{verified:false,unfinishedTasks:2,blockers:['raw private details'],readiness:{
@@ -59,7 +61,10 @@ test('product failure reports only allowlisted diagnostics without changing the 
  assert.equal(result.result,'INCOMPLETE');
  assert.deepEqual(result.blockers,['AUTONOMOUS_PRODUCT_TIMEOUT']);
  assert.deepEqual(result.diagnostics,{deliveryBlockers:['NO_VERIFIED_BUILD'],productVerified:false,
-  unfinishedTasks:2,productBlockerCount:1,checks:{build:'passed',tests:'environment'}});
+  unfinishedTasks:2,productBlockerCount:1,checks:{build:'passed',tests:'environment'},
+  scheduler:{state:'queued',slots:2,activeCount:1,retryingCount:1,queuePosition:2},
+  villaStatus:'RUNNING',taskCounts:{pending:2,done:0}});
+ assert.deepEqual(result.handover,{started:false,queued:true});
  assert.doesNotMatch(JSON.stringify(result),/raw private|never publish|DO_NOT_LOG|private-test-bearer/);
 });
 
