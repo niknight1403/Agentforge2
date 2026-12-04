@@ -155,3 +155,63 @@ test('Scheduler-Status nennt den Projekt-Fokus', () => {
   focus.clearVillaFocus();
   assert.deepEqual(sched.schedulerStatus().projectFocus, []);
 });
+
+function ageVilla(id, ms) {
+  db.prepare('UPDATE villas SET updated_at = ? WHERE id = ?').run(now() - ms, Number(id));
+}
+
+test('Eine pausierte Fokus-Villa blockiert den Hub nach der Wartezeit nicht mehr', () => {
+  reset();
+  const a = villa('Pausiert', 'PAUSED', 4, 2);
+  const other = villa('Wartet auf Platz');
+  focus.setVillaFocus([a]);
+  ageVilla(a, focus.FOCUS_STUCK_AFTER_MS + 60_000);
+  const status = focus.releaseFocusIfComplete();
+  assert.equal(status.active, false, 'haengender Fokus wird freigegeben');
+  assert.equal(focus.focusDecision(other).allowed, true, 'andere Villa darf starten');
+  const history = focus.focusHistory(1)[0];
+  assert.equal(history.action, 'clear');
+  assert.match(history.reason, new RegExp('#' + a), 'Freigabe nennt die haengende Villa');
+});
+
+test('Eine auf ein Modell wartende Fokus-Villa gibt den Fokus nach der Wartezeit frei', () => {
+  reset();
+  const a = villa('Wartet auf Modell', 'WAITING_FOR_MODEL', 6, 0);
+  focus.setVillaFocus([a]);
+  ageVilla(a, focus.FOCUS_STUCK_AFTER_MS + 1);
+  const status = focus.releaseFocusIfComplete();
+  assert.equal(status.active, false);
+});
+
+test('Innerhalb der Wartezeit haelt auch eine pausierte Fokus-Villa den Fokus', () => {
+  reset();
+  const a = villa('Kurz pausiert', 'PAUSED', 4, 2);
+  focus.setVillaFocus([a]);
+  ageVilla(a, 60_000);
+  const status = focus.releaseFocusIfComplete();
+  assert.equal(status.active, true);
+  assert.deepEqual(status.stuckVillaIds, []);
+});
+
+test('Eine laufende Fokus-Villa gilt nie als haengend, auch bei altem Zeitstempel', () => {
+  reset();
+  const a = villa('Laeuft lange', 'RUNNING', 9, 1);
+  focus.setVillaFocus([a]);
+  ageVilla(a, focus.FOCUS_STUCK_AFTER_MS * 4);
+  const status = focus.releaseFocusIfComplete();
+  assert.equal(status.active, true);
+  assert.equal(status.villas[0].stuck, false);
+});
+
+test('Gemischter Fokus: fertige und haengende Villen geben frei, laufende halten', () => {
+  reset();
+  const done = villa('Fertig', 'COMPLETED', 0, 5);
+  const stuck = villa('Haengt', 'PAUSED', 3, 1);
+  const running = villa('Arbeitet', 'RUNNING', 5, 2);
+  focus.setVillaFocus([done, stuck, running]);
+  ageVilla(stuck, focus.FOCUS_STUCK_AFTER_MS + 1);
+  ageVilla(running, focus.FOCUS_STUCK_AFTER_MS * 2);
+  const status = focus.releaseFocusIfComplete();
+  assert.equal(status.active, true, 'die laufende Villa haelt den Fokus weiter');
+  assert.deepEqual(status.stuckVillaIds, [stuck]);
+});

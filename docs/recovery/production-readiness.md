@@ -75,3 +75,24 @@ denselben schluesselweiten Topf.
   Hub-Logs oder eine Admin-Session, keine Code-Vermutung.
 - Der Live-Smoke wartet jetzt 5/15/30/45/60 s statt 2/4/8/15 s und hat 300 s
   Gesamtbudget, damit ein 429-Sturm im Free-Tier nicht als Release-Fehler zaehlt.
+
+## Nachtrag 02:20 UTC (04.12.)
+
+Beobachtung aus `HUB-WATCH.json` (Hub-publiziert, 03.12. 04:43 UTC):
+28 Villen, 505 Agenten, **1429 offene Aufgaben, davon 1 in Ausfuehrung**,
+1 laufende Villa. Die Fabrik steht, nicht die Modelle: `llm.eligibleRoutes`
+schwankt zwischen 3 und 16 von 26, waehrend nur eine Villa laeuft - es ist
+also freie Kapazitaet da, die nicht genutzt wird.
+
+Ursache (belegt im Code, `server/project-focus.mjs`): Der Projekt-Fokus
+sperrt alle Starts, solange nicht **jede** Fokus-Villa fertig ist. Eine
+pausierte, blockierte oder auf ein Modell wartende Fokus-Villa kann nie
+fertig werden - der Fokus loest sich nie auf, und der gesamte Hub startet
+keine weitere Villa mehr. Der Modulkopf verspricht ausdruecklich das
+Gegenteil ("Ein liegengebliebener Fokus darf den Hub nicht dauerhaft
+sperren").
+
+Behoben: Eine Fokus-Villa, die nicht laeuft und seit `VF_FOCUS_STUCK_MS`
+(Standard 6 h) keinen Fortschritt gemeldet hat, gibt den Fokus frei; die
+Freigabe nennt die Villa und landet im Fokus-Verlauf. Laufende Villen
+gelten nie als haengend, innerhalb der Wartezeit aendert sich nichts.
