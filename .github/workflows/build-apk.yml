@@ -247,7 +247,7 @@ jobs:
 
       # Live-Gate gegen die produktive LLM-Kette. Für Releases ist die Abnahme
       # Pflicht; ohne Zugangsdaten darf kein getestetes Release behauptet werden.
-      - name: Produktive LLM-Kette und Villa-Produktabnahme prüfen
+      - name: Produktive LLM-Kette prüfen (Villa-Abnahme separat)
         env:
           VF_SMOKE_BASE_URL: https://hub.cybersarah-ki.com
           VF_ADMIN_EMAIL: ${{ secrets.VF_ADMIN_EMAIL }}
@@ -263,7 +263,8 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
-          node scripts/live-llm-smoke.mjs
+          node scripts/live-llm-smoke.mjs --llm-only
+          echo 'Villa-Produktabnahme ist separat und nicht Bestandteil dieses Plattform-Releases.' >> "$GITHUB_STEP_SUMMARY"
 
 
   publish-release:
