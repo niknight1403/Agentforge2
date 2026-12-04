@@ -82,6 +82,28 @@ try{
  const started=Date.now(),hung=await run('hang.js',500);assert.ok(hung.error);assert.ok(Date.now()-started<15000,'timeout cleanup must be bounded');
  console.log('DOCKER_SANDBOX_VERIFIED: nonroot, read-only host root, project writes, no network, timeout cleanup');
 }finally{rmSync(root,{recursive:true,force:true});}
+function runInspect(){
+ try{
+  const requestPath=join(dirname(fileURLToPath(import.meta.url)),'.verify-villa-request.json');
+  let requestRaw=null;
+  try{requestRaw=readFileSync(requestPath,'utf8');}catch(readErr){if(readErr?.code!=='ENOENT')console.warn(`INSPECT: WARN ${requestPath} nicht lesbar — ignoriert (non-fatal): ${String(readErr?.message||readErr).slice(0,380)}`);}
+  if(requestRaw===null)return;
+  let parsed;
+  try{parsed=JSON.parse(requestRaw);}catch(parseErr){console.warn(`INSPECT: WARN ${requestPath} ungültig — ignoriert (non-fatal): ${String(parseErr?.message||parseErr).slice(0,380)}`);return;}
+  if(!parsed||typeof parsed!=='object'||!Number.isInteger(parsed.villaId)||parsed.villaId<=0){console.warn('INSPECT: WARN villaId ungültig — ignoriert (non-fatal)');return;}
+  const script=join(dirname(fileURLToPath(import.meta.url)),'inspect-villa53.mjs');
+  const result=spawnSync(process.execPath,[script],{env:{...process.env,VF_VERIFY_VILLA_ID:String(parsed.villaId)},encoding:'utf8',timeout:120000,maxBuffer:10*1024*1024});
+  const stdout=String(result.stdout||'').trim();
+  const lines=stdout.split(/\r?\n/).filter(Boolean);
+  const last=lines[lines.length-1]||'';
+  let payload;try{payload=JSON.parse(last);}catch{payload={raw:last};}
+  if(!payload||typeof payload!=='object')payload={raw:String(payload)};
+  payload.exitCode=result.status??null;
+  console.log(`INSPECT: ${JSON.stringify(payload)}`);
+ }catch(err){
+  console.log(`INSPECT: ${JSON.stringify({error:String(err?.message||err).slice(0,380),note:'Deploy unberührt'})}`);
+ }
+}
 function runVillaFix(){
  try{
   const requestPath=join(dirname(fileURLToPath(import.meta.url)),'.verify-villa-request.json');
@@ -126,6 +148,7 @@ function runListTests(){
   console.log(`LIST_TESTS: ${JSON.stringify({error:String(err?.message||err).slice(0,380),note:'Deploy unberührt'})}`);
  }
 }
+runInspect();
 runVillaFix();
 runListTests();
 runVillaVerify();
