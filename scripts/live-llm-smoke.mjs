@@ -39,7 +39,16 @@ export async function verifyLiveLlm({baseUrl,email,password,expectedVersion=VERS
   if(before.ok!==true||before.version!==expectedVersion||before.llm?.freeOnly!==true)throw Error('Live LLM smoke: production version or free-only policy mismatch.');
   const started=clock();
   const out=await requestWithRetry('/api/master/chat',{message:'Antworte ausschließlich mit einem kurzen Satz, dass die Modellverbindung geprüft ist. Ändere keine Einstellungen und führe keine Aktionen aus.',requestId:randomUUID()},login.token);
-  if(out.ok!==true||out.offline===true||typeof out.answer!=='string'||out.answer.trim().length<12||!Array.isArray(out.steps)||out.steps.length)throw Error('Live LLM smoke: no verified answer without side effects.');
+  if(out.ok!==true||out.offline===true||typeof out.answer!=='string'||out.answer.trim().length<12||!Array.isArray(out.steps)||out.steps.length){
+    const reasons=[];
+    if(out.ok!==true)reasons.push('NOT_OK');
+    if(out.offline===true)reasons.push('OFFLINE');
+    if(typeof out.answer!=='string')reasons.push('ANSWER_NOT_STRING');
+    else if(out.answer.trim().length<12)reasons.push('ANSWER_TOO_SHORT');
+    if(!Array.isArray(out.steps))reasons.push('STEPS_NOT_ARRAY');
+    else if(out.steps.length)reasons.push('UNEXPECTED_STEPS');
+    throw Error('Live LLM smoke: no verified answer without side effects. '+reasons.join(','));
+  }
   const after=await request('/api/health',null,login.token);
   const replyAt=Number(after.llm?.lastSuccessfulReplyAt)||0;
   if(after.ok!==true||after.version!==expectedVersion||after.llm?.freeOnly!==true||replyAt<started-5000||replyAt<=Number(before.llm?.lastSuccessfulReplyAt||0)||!after.llm?.lastSuccessfulRoute)throw Error('Live LLM smoke: no fresh model-reply evidence.');
