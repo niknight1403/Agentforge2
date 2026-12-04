@@ -13,6 +13,8 @@ import {
   classifyProbe,
   probeRoute,
   monitor,
+  reviveDeadRoutes,
+  DEAD_REVIVE_AFTER_MS,
   hunterTick,
   hunterStatus,
   weeklyReport,
@@ -233,4 +235,58 @@ test('legacy Pollinations is excluded from free discovery and flag sync', () => 
   const id = Number(db.prepare("INSERT INTO routes (name, provider, base_url, model, key_env, is_free, enabled, priority, weight, status, ok, fail, last_used) VALUES ('Legacy Pollinations regression', 'pollinations', ?, 'openai', '', 1, 1, 30, 1, 'NEW', 0, 0, 0)").run(route.base_url).lastInsertRowid);
   syncFreeRouteFlags();
   assert.equal(db.prepare('SELECT is_free FROM routes WHERE id = ?').get(id).is_free, 0);
+});
+
+test('reviveDeadRoutes reaktiviert eine faellige DEAD-Route nach erfolgreicher Probe', async () => {
+  const ins = db.prepare("INSERT INTO routes (name, provider, base_url, model, key_env, is_free, enabled, priority, weight, status, ok, fail, last_used) VALUES ('Wiederbelebt', 'test', 'https://revive.invalid/v1', 'revive-model', '', 1, 0, 30, 1, 'DEAD', 3, 2, 0)").run();
+  db.prepare('UPDATE routes SET dead = 1, last_used = 0 WHERE id = ?').run(Number(ins.lastInsertRowid));
+  const fetchImpl = fakeFetch((url) => {
+    if (url.includes('/chat/completions')) return jsonRes(completion);
+    throw new Error('unerwartete URL: ' + url);
+  });
+  const out = await reviveDeadRoutes({ fetchImpl, limit: 5, minAgeMs: 0 });
+  assert.equal(out.attempted, 1, 'nur die faellige DEAD-Route wird geprueft');
+  assert.deepEqual(out.revived.map((r) => r.id), [Number(ins.lastInsertRowid)]);
+  const row = db.prepare('SELECT enabled, dead, status FROM routes WHERE id = ?').get(Number(ins.lastInsertRowid));
+  assert.equal(row.enabled, 1);
+  assert.equal(row.dead, 0);
+  assert.equal(row.status, 'OK');
+});
+
+test('reviveDeadRoutes laesst nicht faellige DEAD-Routen in Ruhe', async () => {
+  const ins = db.prepare("INSERT INTO routes (name, provider, base_url, model, key_env, is_free, enabled, priority, weight, status, ok, fail, last_used) VALUES ('Frisch tot', 'test', 'https://fresh-dead.invalid/v1', 'fresh-model', '', 1, 0, 30, 1, 'DEAD', 1, 1, 0)").run();
+  const recent = Date.now() - 60_000;
+  db.prepare('UPDATE routes SET dead = 1, last_used = ? WHERE id = ?').run(recent, Number(ins.lastInsertRowid));
+  let called = 0;
+  const fetchImpl = fakeFetch(() => { called += 1; return jsonRes(completion); });
+  const out = await reviveDeadRoutes({ fetchImpl, limit: 50, minAgeMs: DEAD_REVIVE_AFTER_MS });
+  assert.ok(!out.probes.some((p) => p.id === Number(ins.lastInsertRowid)), 'innerhalb der Wartezeit wird diese Route nicht geprobt');
+  assert.equal(called, out.attempted, 'jeder Netzaufruf gehoert zu einer faelligen Route');
+  assert.equal(db.prepare('SELECT enabled FROM routes WHERE id = ?').get(Number(ins.lastInsertRowid)).enabled, 0);
+});
+
+test('reviveDeadRoutes laesst vom Operator deaktivierte Routen unberuehrt', async () => {
+  const ins = db.prepare("INSERT INTO routes (name, provider, base_url, model, key_env, is_free, enabled, priority, weight, status, ok, fail, last_used) VALUES ('Operator aus', 'test', 'https://operator-off.invalid/v1', 'off-model', '', 1, 0, 30, 1, 'DISABLED', 0, 0, 0)").run();
+  db.prepare('UPDATE routes SET dead = 0, last_used = 0 WHERE id = ?').run(Number(ins.lastInsertRowid));
+  let called = 0;
+  const fetchImpl = fakeFetch(() => { called += 1; return jsonRes(completion); });
+  const out = await reviveDeadRoutes({ fetchImpl, limit: 50, minAgeMs: 0 });
+  assert.ok(!out.probes.some((p) => p.id === Number(ins.lastInsertRowid)), 'operatorseitig deaktivierte Routen werden nicht geprobt');
+  const row = db.prepare('SELECT enabled, status FROM routes WHERE id = ?').get(Number(ins.lastInsertRowid));
+  assert.equal(row.enabled, 0);
+  assert.equal(row.status, 'DISABLED');
+});
+
+test('reviveDeadRoutes bleibt auf das Limit begrenzt', async () => {
+  const ids = [];
+  for (let i = 0; i < 4; i += 1) {
+    const ins = db.prepare("INSERT INTO routes (name, provider, base_url, model, key_env, is_free, enabled, priority, weight, status, ok, fail, last_used) VALUES (?, 'test', ?, ?, '', 1, 0, 30, 1, 'DEAD', 1, 1, 0)")
+      .run('Limit ' + i, 'https://limit' + i + '.invalid/v1', 'limit-model-' + i);
+    db.prepare('UPDATE routes SET dead = 1, last_used = 0 WHERE id = ?').run(Number(ins.lastInsertRowid));
+    ids.push(Number(ins.lastInsertRowid));
+  }
+  const fetchImpl = fakeFetch(() => jsonRes(completion));
+  const out = await reviveDeadRoutes({ fetchImpl, limit: 2, minAgeMs: 0 });
+  assert.equal(out.attempted, 2);
+  assert.ok(out.probes.every((p) => ids.includes(p.id)));
 });

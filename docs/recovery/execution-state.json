@@ -1,8 +1,8 @@
 {
  "schema": 1,
- "updated_at": "2026-12-01T03:28:17.558Z",
- "version": "1.68.0",
- "head_commit": "a421cf33d0caac3f50b4ba618aa1cb21b8425047",
+ "updated_at": "2026-12-04T00:35:38.394296Z",
+ "version": "1.69.0",
+ "head_commit": "origin/main (siehe branch-manifest)",
  "objective": "Agentforge2 / VillaForge als autonomes AI Product Studio produktionsreif fertigstellen",
  "sprints": [
   {
@@ -23,7 +23,7 @@
     "server/tests/llm-cascade.test.mjs",
     "npm test: 1046 Tests, 1042 pass, 0 fail"
    ],
-   "notes": "Ursache belegt: 429 eines Modells sperrte die komplette Credential (alle Groq-Modelle). Fix: modellweite Sperre, Credential-Sperre nur bei 401/403; Circuit/Limiter je Modell statt je Konto bei modellbasierten Anbietern; Smoke wartet persistent statt sofort zu scheitern.",
+   "notes": "Ursache belegt: 429 eines Modells sperrte die komplette Credential (alle Groq-Modelle). Fix: modellweite Sperre, Credential-Sperre nur bei 401/403; Circuit/Limiter je Modell statt je Konto bei modellbasierten Anbietern; Smoke wartet persistent statt sofort zu scheitern. Live-Abnahme erfuellt: npm run test:llm gruen im CI (Runs 46569399668, 46572257611, 46573333670). Produktionsgate scheitert jetzt nur noch an der Villa-Produktabnahme (PRODUCT_ACCEPTANCE_MISSING).",
    "remaining": [
     "Live-Abnahme npm run test:llm im CI mit echten Groq/OpenRouter-Keys"
    ]
@@ -31,9 +31,12 @@
   {
    "id": "S3",
    "title": "Free Route Hunter 3.0",
-   "status": "PENDING",
-   "evidence": [],
-   "notes": "Health-Cache vorhanden (server/free-route-hunter.mjs, free-route-cycle.mjs); Modell-Metadaten und TPM-Budgets noch nicht persistent geprueft."
+   "status": "RUNNING",
+   "evidence": [
+    "server/tests/free-route-hunter.test.mjs: 19 Tests gruen",
+    "npm test: 1123 Tests, 1119 pass, 0 fail"
+   ],
+   "notes": "Teil 1 geliefert: begrenzte Wiederbelebung toter Routen (reviveDeadRoutes). Vorher blieb eine Route nach einem einzigen 401 dauerhaft enabled=0/dead=1 - die kostenlose Kapazitaet schrumpfte monoton. Offen: Modell-Metadaten (Context, Tool-Calling, Streaming), TPM-Budgets, geplante Hintergrundpruefung als eigener Lauf."
   },
   {
    "id": "S4",
