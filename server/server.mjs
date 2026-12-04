@@ -634,7 +634,7 @@ async function api(req, res, url) {
     return json(res, 200, { token, user: publicUser(row), quotaLeft: quotaLeft(row), expires_at });
   }
   if (p === '/api/auth/me' && m === 'GET') {
-    if (!user) return json(res, 200, { open: true, user: null });
+    if (!user) return json(res, 200, { open: openMode, user: null });
     return json(res, 200, { open: openMode, user: publicUser(user), quotaLeft: quotaLeft(user) });
   }
   if (p === '/api/auth/logout' && m === 'POST') {
@@ -1334,16 +1334,30 @@ async function api(req, res, url) {
   if (parts[0] === 'api' && parts[1] === 'villas' && parts[2] && parts[3] === 'chat' && m === 'POST') {
     const id = requestedVillaId;
     const b = await readBody(req);
+    const message = typeof b?.message === 'string' ? b.message.trim() : '';
+    if (!message || message.length > 32_000) {
+      return json(res, 400, { error: 'Nachricht muss 1 bis 32000 Zeichen enthalten.', code: 'INVALID_CHAT_MESSAGE' });
+    }
     const agent = b.agentId
       ? db.prepare('SELECT * FROM agents WHERE id = ?').get(Number(b.agentId))
       : db.prepare('SELECT * FROM agents WHERE villa_id = ? AND is_root = 1').get(id);
     if (!agent || Number(agent.villa_id) !== id) return json(res, 404, { error: 'Agent nicht gefunden' });
-    db.prepare('INSERT INTO messages (villa_id, agent_id, role, content, created_at) VALUES (?,?,?,?,?)').run(id, agent.id, 'user', String(b.message || ''), now());
-    const res2 = await runAgent(agent, String(b.message || ''), { maxSteps: 6, villaId: id, priority: 'interactive' });
-    if(res2.code==='LLM_UNAVAILABLE')return json(res,503,{error:res2.error,code:res2.code,retryAfter:15});
-    const answer = res2.answer || res2.error || 'Keine Antwort.';
+    db.prepare('INSERT INTO messages (villa_id, agent_id, role, content, created_at) VALUES (?,?,?,?,?)').run(id, agent.id, 'user', message, now());
+    const result = await runAgent(agent, message, { maxSteps: 6, villaId: id, priority: 'interactive' }).catch(() => null);
+    if (!result?.answer) {
+      const rateLimited = result?.code === 'QUOTA_EXCEEDED' || String(result?.error || '').includes('QUOTA_EXCEEDED');
+      const unavailable = result?.code === 'LLM_UNAVAILABLE';
+      const exhausted = result?.code === 'STEP_BUDGET_EXHAUSTED' || result?.code === 'AGENT_LOOP';
+      const code = rateLimited ? 'QUOTA_EXCEEDED' : unavailable || exhausted ? result.code : 'CHAT_RESPONSE_FAILED';
+      return json(res, rateLimited ? 429 : unavailable ? 503 : exhausted ? 409 : 502, {
+        error: rateLimited ? 'Nachricht gespeichert. Tageskontingent aufgebraucht.'
+          : 'Nachricht gespeichert, aber keine Modellantwort erhalten.',
+        code, messageStored: true, ...(unavailable ? { retryAfter: 15 } : {})
+      });
+    }
+    const answer = result.answer;
     db.prepare('INSERT INTO messages (villa_id, agent_id, role, content, created_at) VALUES (?,?,?,?,?)').run(id, agent.id, 'assistant', answer, now());
-    return json(res, 200, { agentId: agent.id, answer, route: res2.route, model: res2.model, trace: res2.trace, offline: res2.offline });
+    return json(res, 200, { agentId: agent.id, answer, route: result.route, model: result.model, trace: result.trace, offline: result.offline });
   }
 
   // ---- Direktchat mit einem Agenten (ohne Villa) ----
@@ -1418,6 +1432,11 @@ async function api(req, res, url) {
     const villaParam = Number(new URL(req.url, 'http://localhost').searchParams.get('villaId') || 0);
     if (villaParam > 0 && !canAccessLinkedVilla(villaParam)) return json(res, 404, {error: 'Villa nicht gefunden'});
     return json(res, 200, telemetrySummary({ villaId: villaParam > 0 ? villaParam : null }));
+  }
+  // Legacy Scout proposals are global and have no owner. Do not expose them
+  // to ordinary authenticated accounts; per-Villa evolution is owner-scoped.
+  if (parts[0] === 'api' && parts[1] === 'proposals' && !openMode && !isAdmin) {
+    return json(res, 403, { error: 'Scout-Vorschläge sind Administratoren vorbehalten.', code: 'PROPOSALS_ADMIN_REQUIRED' });
   }
   if (p === '/api/proposals' && m === 'GET') {
     return json(res, 200, listProposals());

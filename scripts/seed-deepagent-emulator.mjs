@@ -19,6 +19,10 @@ linkDeepProjectVilla(projectId, villaId);
 db.prepare('INSERT INTO deep_messages (project_id, role, content, created_at) VALUES (?,?,?,?)')
   .run(projectId, 'assistant', 'Der isolierte DeepAgent-Arbeitsplatz ist bereit.', created);
 
+await import('../server/scout.mjs');
+db.prepare('INSERT INTO proposals (title, proposed_name, masterprompt, status, created_at) VALUES (?,?,?,?,?)')
+  .run('Emulator-Alternative', 'E2E-Scout-Projekt', 'Isolierter Scout-Masterprompt', 'pending', created);
+
 const dist = join(deepProjectDir(projectId), 'dist');
 mkdirSync(dist, { recursive: true });
 writeFileSync(join(dist, 'index.html'), '<!doctype html><html lang="de"><meta name="viewport" content="width=device-width,initial-scale=1"><title>VillaForge E2E</title><style>body{background:#122037;color:#fff;font:20px sans-serif;padding:24px}</style><h1>LIVE VORSCHAU TEST</h1><p>Isolierter Web-Build für den Android-Emulator.</p></html>');

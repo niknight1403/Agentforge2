@@ -66,7 +66,7 @@ import dev.villaforge.app.ui.theme.Violet
 /* Chat (v1.14.0): Blasen, Rich-Text-Parser aus der Core-Ebene. */
 @Composable
 fun ChatScreen(state: UiState, viewModel: MainViewModel) {
-    var input by remember { mutableStateOf("") }
+    var input by remember(state.detail?.villa?.id) { mutableStateOf("") }
     var search by remember { mutableStateOf("") }
     var ttsReady by remember { mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -83,8 +83,14 @@ fun ChatScreen(state: UiState, viewModel: MainViewModel) {
         else state.messages.filter { it.content.contains(search, ignoreCase = true) }
 
     // Ans Ende springen, sobald neue Nachrichten eintreffen.
-    LaunchedEffect(state.messages.size) {
-        if (state.messages.isNotEmpty()) listState.animateScrollToItem(state.messages.lastIndex)
+    LaunchedEffect(shownMessages.size, search) {
+        if (shownMessages.isNotEmpty()) listState.animateScrollToItem(shownMessages.lastIndex)
+    }
+
+    val canSend = input.isNotBlank() && !state.chatSending && !state.busy
+    val sendCurrent: () -> Unit = {
+        val draft = input
+        viewModel.sendChat(draft) { if (input == draft) input = "" }
     }
 
     Column(
@@ -238,7 +244,7 @@ fun ChatScreen(state: UiState, viewModel: MainViewModel) {
                 keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Send),
                 keyboardActions = KeyboardActions(
                     onSend = {
-                        if (input.isNotBlank()) { viewModel.sendChat(input); input = "" }
+                        if (canSend) sendCurrent()
                     }
                 )
             )
@@ -246,12 +252,12 @@ fun ChatScreen(state: UiState, viewModel: MainViewModel) {
             val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
             Button(
                 onClick = {
-                    if (input.isNotBlank()) {
+                    if (canSend) {
                         haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                        viewModel.sendChat(input); input = ""
+                        sendCurrent()
                     }
                 },
-                enabled = input.isNotBlank() && !state.busy,
+                enabled = canSend,
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp)
             ) { Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Senden") }
         }

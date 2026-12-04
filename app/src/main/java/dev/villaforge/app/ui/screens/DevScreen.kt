@@ -26,6 +26,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -62,7 +64,7 @@ import dev.villaforge.app.ui.theme.TextMuted
 @Composable
 fun DevScreen(state: UiState, viewModel: MainViewModel, onOpenVilla: (Long) -> Unit = {}, startTab: Int = 0) {
     val detail = state.detail ?: return
-    var tab by remember(detail.villa.id, startTab) { mutableStateOf(startTab) }
+    var tab by rememberSaveable(detail.villa.id, startTab) { mutableStateOf(startTab.coerceIn(0, 3)) }
 
     Column(Modifier.fillMaxSize()) {
         state.error?.let { ErrorBanner(it) { viewModel.refreshAll() } }
@@ -89,6 +91,14 @@ private fun ActivityTab(state: UiState, viewModel: MainViewModel) {
         viewModel.refreshActivity()
         viewModel.explain()
     }
+    val latestEvent = state.events.firstOrNull { it.villaId == detail.villa.id }
+    LaunchedEffect(detail.villa.id, latestEvent?.ts) {
+        if (latestEvent != null) {
+            kotlinx.coroutines.delay(750)
+            viewModel.refreshActivity()
+        }
+    }
+    var eventFilter by rememberSaveable(detail.villa.id) { mutableStateOf(false) }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -115,8 +125,24 @@ private fun ActivityTab(state: UiState, viewModel: MainViewModel) {
             }
         }
         SectionHeader("Agenten-Aktivität")
+        TextButton(onClick = { eventFilter = !eventFilter }) {
+            Text(if (eventFilter) "Meldungen anzeigen" else "Live-Ereignisse anzeigen")
+        }
+        OutlinedButton(onClick = { viewModel.refreshActivity() }, enabled = !state.activityLoading) {
+            Text("Aktivität aktualisieren")
+        }
+        state.activityError?.let { ErrorBanner(it) { viewModel.refreshActivity() } }
         val activity = state.activity
-        if (activity == null || activity.isEmpty()) {
+        if (eventFilter) {
+            val events = state.events.filter { it.villaId == detail.villa.id }.take(12)
+            if (events.isEmpty()) Text("Noch keine Live-Ereignisse für diese Villa.", style = muted(), color = TextMuted)
+            events.forEach { event ->
+                val time = if (event.ts > 0) java.text.DateFormat.getTimeInstance().format(java.util.Date(event.ts)) + " · " else ""
+                Text(time + event.type, style = muted(), color = TextMuted)
+            }
+        } else if (activity == null) {
+            if (state.activityError == null) Text("Meldungen werden geladen …", style = muted(), color = TextMuted)
+        } else if (activity.isEmpty()) {
             Text("Noch keine Meldungen.", style = muted(), color = TextMuted)
         } else {
             activity.take(12).forEach { m ->
@@ -142,49 +168,80 @@ private fun ActivityTab(state: UiState, viewModel: MainViewModel) {
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun LiveTab(state: UiState, viewModel: MainViewModel) {
+    val villaId = state.detail?.villa?.id ?: return
     val preview = state.preview
-    if (preview?.optString("type") == "web") {
-        val url = state.serverUrl.trimEnd('/') + preview.optString("path")
-        val headers = viewModel.authHeader()?.let { mapOf("Authorization" to it) } ?: emptyMap()
-        AndroidView(
-            modifier = Modifier.fillMaxSize(),
-            factory = { ctx ->
-                WebView(ctx).apply {
-                    settings.javaScriptEnabled = true
-                    webViewClient = object : WebViewClient() {
-                        // Alle Unter-Ressourcen (JS/CSS/Bilder) mit Auth-Header laden,
-                        // sonst 401 auf Assets -> weisse Seite (Live-Ansicht-Bugfix)
-                        override fun shouldInterceptRequest(
-                            view: WebView,
-                            request: android.webkit.WebResourceRequest
-                        ): android.webkit.WebResourceResponse? {
-                            val u = request.url.toString()
-                            val target = request.url
-                            val origin = android.net.Uri.parse(state.serverUrl)
-                            fun effectivePort(uri: android.net.Uri): Int = if (uri.port != -1) uri.port else if (uri.scheme.equals("https", true)) 443 else 80
-                            val sameOrigin = target.scheme.equals(origin.scheme, true) &&
-                                target.host != null && target.host.equals(origin.host, true) &&
-                                effectivePort(target) == effectivePort(origin) && target.userInfo == null
-                            return if (sameOrigin) {
-                                viewModel.previewResource(u) ?: super.shouldInterceptRequest(view, request)
-                            } else super.shouldInterceptRequest(view, request)
+    val url = if (preview?.optString("type") == "web") {
+        viewModel.villaPreviewUrl(villaId, preview.optString("path"))
+    } else null
+    LaunchedEffect(villaId) {
+        viewModel.refreshPreview()
+        while (true) {
+            kotlinx.coroutines.delay(15_000)
+            viewModel.refreshPreview()
+        }
+    }
+    Column(Modifier.fillMaxSize()) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+            val connection = when {
+                !state.online || state.stale -> "Offline"
+                state.live -> "Verbunden"
+                else -> "Verbindung wird aufgebaut"
+            }
+            Text("Live-Status: $connection", style = muted(), color = TextMuted)
+            OutlinedButton(onClick = { viewModel.refreshPreview(reloadPage = true) }, enabled = !state.previewLoading) {
+                Text(if (state.previewLoading) "Wird aktualisiert …" else "Live-Ansicht aktualisieren")
+            }
+            state.previewError?.let { Text(it, style = muted(), color = Danger) }
+        }
+        if (url != null) {
+            key(villaId, url, state.previewRevision) {
+                AndroidView(
+                    modifier = Modifier.fillMaxSize(),
+                    factory = { ctx ->
+                        WebView(ctx).apply {
+                            settings.javaScriptEnabled = true
+                            settings.allowFileAccess = false
+                            settings.allowContentAccess = false
+                            webViewClient = object : WebViewClient() {
+                                override fun shouldOverrideUrlLoading(
+                                    view: WebView, request: android.webkit.WebResourceRequest
+                                ): Boolean = request.isForMainFrame &&
+                                    !viewModel.isVillaPreviewResource(villaId, request.url.toString())
+
+                                override fun shouldInterceptRequest(
+                                    view: WebView, request: android.webkit.WebResourceRequest
+                                ): android.webkit.WebResourceResponse? {
+                                    val target = request.url.toString()
+                                    if (viewModel.isVillaPreviewResource(villaId, target)) {
+                                        if (request.method == "GET") return viewModel.previewResource(villaId, target)
+                                        return null
+                                    }
+                                    return super.shouldInterceptRequest(view, request)
+                                }
+                            }
+                            loadUrl(url)
                         }
-                    }
-                }
-            },
-            update = { wv -> if (wv.url != url) wv.loadUrl(url, headers) }
-        )
-    } else {
-        Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            EmptyState(
-                title = "Noch keine Live-Ansicht",
-                hint = preview?.optString("hint")
-                    ?: "Sobald die Villa einen Web-Build erzeugt (dist-Ordner), laeuft die App hier live im Bild."
-            )
-            BuildCard(state, viewModel)
+                    },
+                    onRelease = { it.destroy() }
+                )
+            }
+        } else {
+            Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                EmptyState(
+                    title = when {
+                        state.previewLoading -> "Live-Ansicht wird geprüft …"
+                        state.previewError != null -> "Live-Ansicht derzeit nicht verfügbar"
+                        preview?.optString("type") == "web" -> "Vorschauadresse ungültig"
+                        else -> "Noch keine Live-Ansicht"
+                    },
+                    hint = preview?.optString("hint")?.takeIf { it.isNotBlank() }
+                        ?: "Die Live-Ansicht zeigt den vorhandenen Web-Build der Villa."
+                )
+                BuildCard(state, viewModel)
+            }
         }
     }
 }
@@ -194,7 +251,7 @@ private fun LiveTab(state: UiState, viewModel: MainViewModel) {
 private fun FinishTab(state: UiState, viewModel: MainViewModel, onOpenVilla: (Long) -> Unit = {}) {
     val detail = state.detail ?: return
     val active = detail.running || detail.villa.status == "RUNNING" || detail.villa.status == "STOPPING"
-    var showAlternatives by remember(detail.villa.id) { mutableStateOf(false) }
+    var showAlternatives by rememberSaveable(detail.villa.id) { mutableStateOf(false) }
     var showEvolution by remember(detail.villa.id) { mutableStateOf(false) }
 
     LaunchedEffect(detail.villa.id) {
@@ -225,46 +282,75 @@ private fun FinishTab(state: UiState, viewModel: MainViewModel, onOpenVilla: (Lo
         if (showAlternatives) {
             SectionHeader("Analyse-Vorschläge (bessere Alternativen)")
             val props = state.proposals
-            if (props == null || props.length() == 0) {
-                Text("Noch keine Vorschläge. Der Scout analysiert alle 6 h - oder du forderst jetzt eine bessere Alternative an.",
+            val proposalError = state.proposalsError
+            if (state.proposalsLoading) {
+                Text("Vorschläge werden geladen …", style = muted(), color = TextMuted)
+            } else if (proposalError != null) {
+                ErrorBanner(proposalError) { viewModel.refreshProposals() }
+            } else if (props != null && props.length() == 0) {
+                Text("Noch keine Vorschläge. Du kannst eine neue Scout-Analyse anfordern.",
                     style = muted(), color = TextMuted)
-            } else {
+            } else if (props != null) {
                 (0 until props.length()).forEach { i ->
                     val p = props.optJSONObject(i) ?: return@forEach
-                    var showPrompt by remember(p.optLong("id")) { mutableStateOf(false) }
-                    SectionCard(p.optString("title")) {
-                        Text("Projekt: " + p.optString("proposedName"), fontWeight = FontWeight.Bold, color = Aqua)
-                        Spacer(Modifier.height(4.dp))
-                        Text("Warum es sich lohnt:", style = muted(), color = TextMuted)
-                        Text(p.optString("whyBetter"), style = muted())
-                        val benefits = p.optJSONArray("benefits")
-                        if (benefits != null) {
-                            (0 until benefits.length()).forEach { b ->
-                                Text("· " + benefits.optString(b), style = muted())
-                            }
-                        }
-                        TextButton(onClick = { showPrompt = !showPrompt }) {
-                            Text(if (showPrompt) "Masterprompt verbergen" else "Masterprompt ansehen")
-                        }
-                        if (showPrompt) Text(p.optString("masterprompt"), style = muted(), color = TextMuted)
-                        if (p.optString("status") == "pending") {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(onClick = { viewModel.approveProposal(p.optLong("id")) { id -> onOpenVilla(id) } }, enabled = !state.busy) {
-                                    Text("Bestätigen & Villa gründen")
-                                }
-                                OutlinedButton(onClick = { viewModel.rejectProposal(p.optLong("id")) }, enabled = !state.busy) {
-                                    Text("Ablehnen")
+                    val proposalId = p.optLong("id")
+                    if (proposalId <= 0L) return@forEach
+                    key(proposalId) {
+                        var showPrompt by rememberSaveable { mutableStateOf(false) }
+                        SectionCard(p.optString("title")) {
+                            Text("Projekt: " + p.optString("proposedName"), fontWeight = FontWeight.Bold, color = Aqua)
+                            Spacer(Modifier.height(4.dp))
+                            Text("Warum es sich lohnt:", style = muted(), color = TextMuted)
+                            Text(p.optString("whyBetter"), style = muted())
+                            val benefits = p.optJSONArray("benefits")
+                            if (benefits != null) {
+                                (0 until benefits.length()).forEach { b ->
+                                    Text("· " + benefits.optString(b), style = muted())
                                 }
                             }
-                        } else {
-                            val vid = p.optLong("villaId", -1)
-                            Text("Villa #$vid wurde gegründet.", style = muted(), color = dev.villaforge.app.ui.theme.Success)
-                            if (vid > 0) TextButton(onClick = { onOpenVilla(vid) }) { Text("Villa öffnen") }
+                            val masterprompt = p.optString("masterprompt").takeIf { !p.isNull("masterprompt") && it.isNotBlank() }
+                            if (masterprompt != null) {
+                                TextButton(onClick = { showPrompt = !showPrompt }) {
+                                    Text(if (showPrompt) "Masterprompt verbergen" else "Masterprompt ansehen")
+                                }
+                                if (showPrompt) Text(masterprompt, style = muted(), color = TextMuted)
+                            }
+                            when (p.optString("status")) {
+                                "pending" -> {
+                                    val deciding = state.proposalDecisionId != null
+                                    val enabled = !deciding && !state.busy
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Button(
+                                            onClick = { viewModel.approveProposal(proposalId, onOpenVilla) },
+                                            enabled = enabled, modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text(if (state.proposalDecisionId == proposalId) "Entscheidung wird verarbeitet …"
+                                                else "Bestätigen & Villa gründen")
+                                        }
+                                        OutlinedButton(
+                                            onClick = { viewModel.rejectProposal(proposalId) },
+                                            enabled = enabled, modifier = Modifier.fillMaxWidth()
+                                        ) { Text("Ablehnen") }
+                                    }
+                                }
+                                "reject", "rejected" -> Text("Vorschlag abgelehnt", style = muted(), color = TextMuted)
+                                "approving" -> Text("Bestätigung wird verarbeitet …", style = muted(), color = TextMuted)
+                                "approved" -> {
+                                    val villaId = p.optLong("villaId")
+                                    if (villaId > 0) {
+                                        Text("Bestätigt · Villa #$villaId", style = muted())
+                                        TextButton(onClick = { onOpenVilla(villaId) }) { Text("Villa öffnen") }
+                                    } else {
+                                        Text("Bestätigt, aber keine Villa zugeordnet.", style = muted(), color = TextMuted)
+                                    }
+                                }
+                                else -> Text("Unbekannter Vorschlagsstatus.", style = muted(), color = TextMuted)
+                            }
                         }
                     }
                 }
             }
-            OutlinedButton(onClick = { viewModel.scanProposals() }, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(onClick = { viewModel.scanProposals() }, enabled = !state.busy && !state.proposalsLoading && state.proposalDecisionId == null && proposalError == null, modifier = Modifier.fillMaxWidth()) {
                 Text("Jetzt nach besserer Alternative suchen")
             }
             TextButton(onClick = { showAlternatives = false }) { Text("Alternativen ausblenden") }

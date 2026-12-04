@@ -57,6 +57,7 @@ data class UiState(
     val messages: List<ChatMessage> = emptyList(),
     /** Aktueller Chat-Partner (Agent-ID), null = Root/Deep Agent. */
     val chatAgentId: Long? = null,
+    val chatSending: Boolean = false,
     val routes: List<LlmRoute> = emptyList(),
     val busy: Boolean = false,
     val message: String = "",
@@ -77,12 +78,20 @@ data class UiState(
     val build: org.json.JSONObject? = null,
     /** Live-Vorschau-Info der offenen Villa (GET /preview), null bis geladen. */
     val preview: org.json.JSONObject? = null,
+    val previewLoading: Boolean = false,
+    val previewError: String? = null,
+    val previewRevision: Long = 0,
     /** WAS/WARUM/WIE-Erklaerung der offenen Villa. */
     val explanation: org.json.JSONObject? = null,
     /** Letzte Agenten-Meldungen aller Agenten der offenen Villa (Aktivitaet). */
     val activity: List<dev.villaforge.app.net.ChatMessage>? = null,
+    val activityLoading: Boolean = false,
+    val activityError: String? = null,
     /** Analyse-Vorschlaege des Innovations-Scouts. */
     val proposals: org.json.JSONArray? = null,
+    val proposalsLoading: Boolean = false,
+    val proposalsError: String? = null,
+    val proposalDecisionId: Long? = null,
     /** Villa-Evolution: Status der offenen Villa samt ihrer Vorschlaege. */
     val evolution: org.json.JSONObject? = null,
     /** Hub verlangt Anmeldung (HTTP 401 ohne gespeicherte Zugangsdaten): Login-Screen zeigen. */
@@ -550,19 +559,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val detail = _state.value.detail ?: return@launch
                 val refreshed = client.villaDetail(detail.villa.id)
                 val prod = fetchProduct(detail.villa.id)
-                _state.update { it.copy(detail = refreshed, product = prod) }
+                _state.update { if (it.detail?.villa?.id == detail.villa.id) it.copy(detail = refreshed, product = prod) else it }
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
                 // Hintergrund-Aktualisierung darf nie abbrechen.
             }
         }
     }
 
-    private var activeRequests = 0
+    private var foregroundRequests = 0
 
-    private fun run(block: suspend () -> Unit) {
+    private fun run(clearError: Boolean = true, block: suspend () -> Unit) {
         viewModelScope.launch {
-            activeRequests++
-            _state.update { it.copy(busy = true, error = null) }
+            foregroundRequests += 1
+            _state.update { it.copy(busy = true, error = if (clearError) null else it.error) }
             try {
                 block()
             } catch (e: CancellationException) {
@@ -578,8 +589,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 _state.update { it.copy(error = "Hub nicht erreichbar ($reason)", healthText = "Fehler: ${e.javaClass.simpleName}") }
                 scheduleReconnect()
             } finally {
-                activeRequests--
-                _state.update { it.copy(busy = activeRequests > 0) }
+                foregroundRequests -= 1
+                _state.update { it.copy(busy = foregroundRequests > 0) }
             }
         }
     }
@@ -706,7 +717,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val build = fetchBuild(id)
         val preview = fetchPreview(id)
         _state.update {
-            it.copy(detail = detail, messages = msgs, product = prod, chatAgentId = rootId, build = build, preview = preview)
+            it.copy(detail = detail, messages = msgs, product = prod, chatAgentId = rootId, build = build, preview = preview,
+                previewLoading = false, previewError = null, previewRevision = 0, activity = null,
+                activityLoading = false, activityError = null, explanation = null)
         }
     }
 
@@ -718,21 +731,54 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(messages = msgs) }
     }
 
-    fun sendChat(message: String) = run {
-        val detail = _state.value.detail ?: return@run
-        val rootId = detail.agents.firstOrNull { it.isRoot }?.id ?: detail.agents.firstOrNull()?.id
-        val optimistic = _state.value.messages + ChatMessage("user", message, System.currentTimeMillis())
-        _state.update { it.copy(messages = optimistic, message = "Deep Agent arbeitet …") }
-        val targetId = _state.value.chatAgentId ?: rootId
-        val reply = client.chat(detail.villa.id, targetId, message)
-        val refreshed = client.villaDetail(detail.villa.id)
-        val msgs = client.messages(detail.villa.id, targetId)
-        _state.update {
-            it.copy(
-                detail = refreshed,
-                messages = msgs,
-                message = "Antwort über ${reply.route}${if (reply.offline) " (Offline-Planer)" else ""}"
-            )
+    fun sendChat(message: String, onSent: () -> Unit = {}) {
+        val current = _state.value
+        val detail = current.detail ?: return
+        val text = message.trim()
+        if (current.chatSending || text.isEmpty()) return
+        val villaId = detail.villa.id
+        val targetId = current.chatAgentId ?: detail.agents.firstOrNull { it.isRoot }?.id ?: detail.agents.firstOrNull()?.id
+        _state.update { it.copy(chatSending = true, message = "Deep Agent arbeitet …") }
+        run {
+            try {
+                val reply = client.chat(villaId, targetId, text)
+                onSent()
+                _state.update {
+                    if (it.detail?.villa?.id == villaId && it.chatAgentId == current.chatAgentId) {
+                        it.copy(message = "Antwort über ${reply.route}${if (reply.offline) " (Offline-Planer)" else ""}")
+                    } else it
+                }
+                val msgs = client.messages(villaId, targetId)
+                _state.update {
+                    if (it.detail?.villa?.id == villaId && it.chatAgentId == current.chatAgentId) it.copy(messages = msgs) else it
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val stored = e is HubException && runCatching {
+                    org.json.JSONObject(e.detail).optBoolean("messageStored")
+                }.getOrDefault(false)
+                if (stored) {
+                    onSent()
+                    val msgs = try { client.messages(villaId, targetId) }
+                    catch (cancelled: CancellationException) { throw cancelled }
+                    catch (_: Exception) { null }
+                    _state.update {
+                        if (it.detail?.villa?.id == villaId && it.chatAgentId == current.chatAgentId && msgs != null) {
+                            it.copy(messages = msgs)
+                        } else it
+                    }
+                }
+                _state.update {
+                    if (it.detail?.villa?.id != villaId) it else it.copy(
+                        message = if (stored) "Nachricht gespeichert. Es kam keine Modellantwort."
+                        else "Chat konnte nicht vollständig aktualisiert werden."
+                    )
+                }
+                throw e
+            } finally {
+                _state.update { it.copy(chatSending = false) }
+            }
         }
     }
 
@@ -841,53 +887,126 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun deepPreviewUrl(projectId: Long, entry: String): String = client.deepPreviewUrl(projectId, entry)
 
     /** Live-Ansicht: URL mit Auth-Header laden (WebView-Ressource). */
-    fun previewResource(url: String): android.webkit.WebResourceResponse? = client.webResource(url)
+    fun villaPreviewUrl(villaId: Long, path: String): String? = client.villaPreviewUrl(villaId, path)
+
+    fun isVillaPreviewResource(villaId: Long, url: String): Boolean = client.isVillaPreviewResource(villaId, url)
+
+    fun previewResource(villaId: Long, url: String): android.webkit.WebResourceResponse? =
+        client.webResource(villaId, url)
+
+    fun refreshPreview(reloadPage: Boolean = false) {
+        val id = _state.value.detail?.villa?.id ?: return
+        if (_state.value.previewLoading) return
+        _state.update { it.copy(previewLoading = true, previewError = null) }
+        viewModelScope.launch {
+            try {
+                val preview = client.previewInfo(id)
+                _state.update {
+                    if (it.detail?.villa?.id != id) it
+                    else it.copy(preview = preview, previewRevision = if (reloadPage) it.previewRevision + 1 else it.previewRevision)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _state.update {
+                    if (it.detail?.villa?.id != id) it else it.copy(previewError = "Live-Vorschau konnte nicht geprüft werden.")
+                }
+            } finally {
+                _state.update { if (it.detail?.villa?.id == id) it.copy(previewLoading = false) else it }
+            }
+        }
+    }
 
     /** Aktivitaet laden: letzte Meldungen aller Agenten der offenen Villa. */
-    fun refreshActivity() = run {
-        val detail = _state.value.detail ?: return@run
-        val msgs = client.messages(detail.villa.id, null)
-        _state.update { it.copy(activity = msgs) }
+    fun refreshActivity() {
+        val id = _state.value.detail?.villa?.id ?: return
+        if (_state.value.activityLoading) return
+        _state.update { it.copy(activityLoading = true, activityError = null) }
+        viewModelScope.launch {
+            try {
+                val msgs = client.messages(id, null)
+                _state.update { if (it.detail?.villa?.id == id) it.copy(activity = msgs) else it }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _state.update {
+                    if (it.detail?.villa?.id != id) it else it.copy(activityError = "Aktivitätsverlauf konnte nicht geladen werden.")
+                }
+            } finally {
+                _state.update { if (it.detail?.villa?.id == id) it.copy(activityLoading = false) else it }
+            }
+        }
     }
 
     /** WAS/WARUM/WIE-Erklaerung der offenen Villa anfordern. */
     fun explain() = run {
         val detail = _state.value.detail ?: return@run
         val ex = client.explain(detail.villa.id)
-        _state.update { it.copy(explanation = ex) }
+        _state.update { if (it.detail?.villa?.id == detail.villa.id) it.copy(explanation = ex) else it }
     }
 
-    /** Scout-Vorschlaege laden. */
-    fun refreshProposals() = run {
-        val props = client.proposals()
-        _state.update { it.copy(proposals = props) }
+    /** Vorschläge aus der persistenten Scout-Inbox laden. */
+    fun refreshProposals() {
+        if (_state.value.proposalsLoading) return
+        _state.update { it.copy(proposalsLoading = true, proposalsError = null) }
+        run(clearError = false) {
+            try {
+                val proposals = client.proposals()
+                _state.update { it.copy(proposals = proposals) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: HubException) {
+                _state.update { it.copy(proposalsError = if (e.code == 403)
+                    "Für Scout-Vorschläge ist ein Administratorkonto erforderlich."
+                else "Vorschläge konnten nicht geladen werden (HTTP ${e.code}).") }
+                if (e.code == 401) throw e
+            } catch (e: Exception) {
+                _state.update { it.copy(proposalsError = "Vorschläge konnten nicht geladen werden. Erneut versuchen.") }
+            } finally {
+                _state.update { it.copy(proposalsLoading = false) }
+            }
+        }
     }
 
     /** Scout anstossen: Villa analysiert und schlaegt bessere Alternative vor. */
     fun scanProposals() = run {
         client.proposalsScan()
-        _state.update { it.copy(message = "Analyse läuft - der Scout prüft bessere Alternativen") }
+        _state.update { it.copy(message = "Scout-Analyse abgeschlossen. Vorschläge werden aktualisiert.") }
         refreshProposals()
     }
 
-    /** Vorschlag bestaetigen: Hub gruendet selbststaendig eine neue Villa. */
-    fun approveProposal(id: Long, onCreated: (Long) -> Unit = {}) = run {
-        val r = client.proposalApprove(id)
-        val villaId = r.optLong("villaId", -1)
-        if (villaId <= 0 || !r.optBoolean("ok", false)) {
-            _state.update { it.copy(error = "Bestätigung ohne gültige Villa-Zuordnung. Bitte Vorschläge aktualisieren.", message = "") }
-            return@run
+    /** Vorschlag bestätigen oder ablehnen. Nach unklarem Ausgang zuerst neu laden. */
+    private fun decideProposal(id: Long, decision: suspend () -> Unit) {
+        if (id <= 0L || _state.value.proposalDecisionId != null || _state.value.proposalsLoading) return
+        _state.update { it.copy(proposalDecisionId = id, message = "") }
+        run {
+            try {
+                decision()
+            } finally {
+                _state.update { it.copy(proposalDecisionId = null, proposals = null) }
+                refreshProposals()
+            }
         }
-        _state.update { it.copy(message = "Vorschlag bestätigt – Villa #$villaId zugeordnet. Startstatus separat prüfen.") }
-        refreshProposals()
-        onCreated(villaId)
     }
 
-    /** Vorschlag ablehnen. */
-    fun rejectProposal(id: Long) = run {
-        client.proposalReject(id)
-        _state.update { it.copy(message = "Vorschlag abgelehnt") }
-        refreshProposals()
+    fun approveProposal(id: Long, onCreated: (Long) -> Unit = {}) = decideProposal(id) {
+        val result = client.proposalApprove(id)
+        val villaId = result.optLong("villaId", -1)
+        if (!result.optBoolean("ok") || villaId <= 0L) {
+            _state.update { it.copy(message = "Bestätigung ohne gültige Villa-ID. Bitte zuerst den Status aktualisieren.") }
+        } else {
+            val label = if (result.optBoolean("integrated")) "Vorschlag mit Villa #$villaId verknüpft" else "Villa #$villaId wurde gegründet"
+            _state.update { it.copy(message = label) }
+            onCreated(villaId)
+        }
+    }
+
+    fun rejectProposal(id: Long) = decideProposal(id) {
+        if (client.proposalReject(id).optBoolean("ok")) {
+            _state.update { it.copy(message = "Vorschlag abgelehnt") }
+        } else {
+            _state.update { it.copy(message = "Ablehnung nicht bestätigt. Bitte zuerst den Status aktualisieren.") }
+        }
     }
 
     /* ---- Villa-Evolution: naechste Phasen, Perfektion, Marketplace je Villa ---- */
