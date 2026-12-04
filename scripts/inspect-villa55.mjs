@@ -28,9 +28,10 @@ export async function inspectVilla({id=55,email,password,fetchImpl=fetch}={}){
  const counts={};
  for(const t of tasks){const k=String(t.status||'unknown');counts[k]=(counts[k]||0)+1;}
  const ready=(routes.routes||[]).filter(r=>r.eligible);
+ const count=v=>Number.isSafeInteger(v)&&v>=0?v:Array.isArray(v)?v.length:null;
  const report={villaId:Number(id),observedAt:new Date().toISOString(),
   villa:{status:d.villa?.status,autonomy:d.villa?.autonomy,executing:d.villa?.executing,
-   queued:d.queued,openCount:d.villa?.openCount||d.openCount,taskCounts:d.taskCounts||counts,
+   queued:count(d.queued),openCount:count(d.villa?.openCount??d.openCount),taskCounts:counts,
    unfinishedTasks:tasks.filter(t=>!['DONE','CANCELLED'].includes(t.status)).length,
    taskSummary:tasks.slice(0,30).map(t=>({id:t.id,status:t.status,role:t.role,priority:t.priority,updatedAt:t.updated_at}))},
   agentSummary:{total:agentRows.length,roles:agentRows.map(a=>a.role)},
@@ -38,8 +39,8 @@ export async function inspectVilla({id=55,email,password,fetchImpl=fetch}={}){
   capability:d.capabilityAutopilot?{enabled:d.capabilityAutopilot.enabled,runsWithVilla:d.capabilityAutopilot.runsWithVilla,requests:d.capabilityAutopilot.requests?.map(x=>({id:x.id,status:x.status}))}:null,
   product:{score:product.score,verified:product.verified,blockerCount:product.blockers?.length},
   build:{status:build.status,kind:build.kind},
-  artifact:{verified:deliver.verified,blockers:deliver.blockers},
-  scheduler:{active:sched.active,queue:sched.queue,retrying:sched.retrying,concurrency:sched.config?.concurrency,
+  artifact:{verified:deliver.verified,blockerCount:count(deliver.blockers)},
+  scheduler:{active:count(sched.active),queue:count(sched.queue),retrying:count(sched.retrying),concurrency:count(sched.config?.concurrency),
    blockedCount:Array.isArray(sched.blocked)?sched.blocked.length:null},
   llm:{freeOnly:routes.freeOnly,eligibleCount:ready.length,configuredCount:(routes.routes||[]).filter(r=>r.configured).length,
    eligibleProviderNames:[...new Set(ready.map(r=>r.provider))]},
