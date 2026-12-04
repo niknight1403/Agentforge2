@@ -31,17 +31,12 @@ jobs:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           fetch-depth: 2
           persist-credentials: false
-      - name: Check release or proof changes and deployed revision
+      - name: Require current deployed revision for the real product proof
         id: scope
-        env:
-          EVENT: ${{ github.event_name }}
         run: |
           set -euo pipefail
-          echo "run=false" >> "$GITHUB_OUTPUT"
-          if [ "$EVENT" = "workflow_run" ]; then
-            changed="$(git diff --name-only HEAD^ HEAD -- server/version.mjs server/llm.mjs server/llm-cascade.mjs server/llm-config.mjs server/free-route-cycle.mjs server/free-route-hunter.mjs server/unified-route-hunter.mjs package.json app/build.gradle.kts docs/releases scripts/verify-live-prompt-product.mjs .github/workflows/product-factory-e2e.yml)"
-            [ -n "$changed" ] || exit 0
-          fi
+          # Every eligible successful production push deployment needs a real proof.
+          # A path allowlist here can silently skip new routing/runtime modules.
           head="$(git rev-parse HEAD)"
           latest="$(git ls-remote origin refs/heads/main | cut -f1)"
           test -n "$latest"

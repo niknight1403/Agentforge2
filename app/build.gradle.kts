@@ -15,7 +15,11 @@ val allowDebugSigning = providers.gradleProperty("allowDebugSigning").orNull == 
 android {
     namespace = "dev.villaforge.app"
     // okhttp-android 5.x verlangt mindestens API 37 zum Kompilieren.
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         applicationId = "dev.villaforge.app"
@@ -114,7 +118,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.4")
     implementation("androidx.activity:activity-compose:1.9.1")
 
-    implementation(platform("androidx.compose:compose-bom:2026.09.00"))
+    implementation(platform("androidx.compose:compose-bom:2026.11.01"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
