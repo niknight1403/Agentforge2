@@ -3,6 +3,7 @@ import {createHash} from 'node:crypto';
 import {writeFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {VERSION} from '../server/version.mjs';
 
 export function requireFreeRoutes(status){
  if(status?.freeOnly!==true)throw Error('PAID_ROUTES_NOT_DISABLED');
@@ -31,7 +32,7 @@ function summarizeFailure(evidence,product){
  }
  return summary;
 }
-export async function liveProof({baseUrl='https://hub.cybersarah-ki.com',email,password,fetchImpl=fetch,sleep=ms=>new Promise(r=>setTimeout(r,ms)),polls=48}={}){
+export async function liveProof({baseUrl='https://hub.cybersarah-ki.com',email,password,expectedVersion,fetchImpl=fetch,sleep=ms=>new Promise(r=>setTimeout(r,ms)),polls=48}={}){
  const report={result:'INCOMPLETE',phase:'PREFLIGHT',projectId:0,villaId:0,blockers:[]};
  let diagnostics=null;
  try{
@@ -47,7 +48,9 @@ export async function liveProof({baseUrl='https://hub.cybersarah-ki.com',email,p
    return r.json();
   }
   report.phase='HEALTH';
-  if((await api('/api/health')).ok!==true)throw Error('HUB_UNHEALTHY');
+  const health=await api('/api/health');
+  if(health.ok!==true)throw Error('HUB_UNHEALTHY');
+  if(expectedVersion&&health.version!==expectedVersion)throw Error('HUB_VERSION_MISMATCH');
   report.phase='AUTH';
   const login=await api('/api/auth/login',{email,password});
   if(!login?.token)throw Error('HUB_LOGIN_FAILED');
@@ -93,6 +96,11 @@ export async function liveProof({baseUrl='https://hub.cybersarah-ki.com',email,p
   if(Number(r.headers.get('content-length')||0)>64*1024*1024)throw Error('OVERSIZE_DOWNLOAD');
   const bytes=Buffer.from(await r.arrayBuffer());
   if(bytes.length!==a.sizeBytes||createHash('sha256').update(bytes).digest('hex')!==a.sha256.toLowerCase())throw Error('DOWNLOAD_HASH_MISMATCH');
+  if(expectedVersion){
+   const finalHealth=await api('/api/health');
+   if(finalHealth.ok!==true||finalHealth.version!==expectedVersion)throw Error('HUB_VERSION_CHANGED');
+   requireFreeRoutes(await api('/api/llm/status'));
+  }
   report.result='COMPLETE';report.phase='DELIVERED_VERIFIED';
   report.artifact={name:a.name,sizeBytes:bytes.length,sha256:a.sha256,url:a.url};
  }catch(error){
@@ -102,7 +110,7 @@ export async function liveProof({baseUrl='https://hub.cybersarah-ki.com',email,p
  return report;
 }
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
- const report=await liveProof({baseUrl:process.env.VF_HUB_URL||undefined,email:process.env.VF_ADMIN_EMAIL,password:process.env.VF_ADMIN_PASSWORD});
+ const report=await liveProof({baseUrl:process.env.VF_HUB_URL||undefined,email:process.env.VF_ADMIN_EMAIL,password:process.env.VF_ADMIN_PASSWORD,expectedVersion:VERSION});
  writeFileSync(process.env.VF_E2E_REPORT_PATH||'product-factory-e2e-report.json',JSON.stringify(report,null,2)+'\n');
  console.log(JSON.stringify(report));
  if(report.result!=='COMPLETE')process.exitCode=1;

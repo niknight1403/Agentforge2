@@ -62,3 +62,14 @@ test('product failure reports only allowlisted diagnostics without changing the 
   unfinishedTasks:2,productBlockerCount:1,checks:{build:'passed',tests:'environment'}});
  assert.doesNotMatch(JSON.stringify(result),/raw private|never publish|DO_NOT_LOG|private-test-bearer/);
 });
+
+test('proof refuses to create a Villa against an older deployed version',async()=>{
+ const paths=[];
+ const result=await liveProof({email:'unit@example.test',password:'fixture',expectedVersion:'1.70.0',fetchImpl:async url=>{
+  paths.push(new URL(url).pathname);
+  return Response.json({ok:true,version:'1.69.0'});
+ }});
+ assert.equal(result.result,'INCOMPLETE');
+ assert.deepEqual(result.blockers,['HUB_VERSION_MISMATCH']);
+ assert.deepEqual(paths,['/api/health']);
+});
