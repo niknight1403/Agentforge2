@@ -50,15 +50,28 @@ function parseIds(raw) {
   }
 }
 
+/**
+ * Ab wann eine Fokus-Villa als haengend gilt: sie arbeitet nicht (Status nicht
+ * RUNNING) und hat seit dieser Zeit keinen Fortschritt mehr gemeldet. Ohne
+ * diese Grenze blockierte eine pausierte oder auf ein Modell wartende
+ * Fokus-Villa den gesamten Hub - genau das Gegenteil der Zusage im Kopf
+ * dieses Moduls.
+ */
+export const FOCUS_STUCK_AFTER_MS = Math.max(60_000, Number(process.env.VF_FOCUS_STUCK_MS) || 6 * 60 * 60 * 1000);
+
 /** Ein Villa-Zustand fuer die Fokus-Anzeige. */
-export function focusVillaState(villaId) {
+export function focusVillaState(villaId, { now = Date.now(), stuckAfterMs = FOCUS_STUCK_AFTER_MS } = {}) {
   const id = Number(villaId);
-  const villa = db.prepare('SELECT id, name, status FROM villas WHERE id = ?').get(id);
-  if (!villa) return { id, name: null, status: 'MISSING', open: 0, done: false, existing: false };
+  const villa = db.prepare('SELECT id, name, status, updated_at FROM villas WHERE id = ?').get(id);
+  if (!villa) return { id, name: null, status: 'MISSING', open: 0, done: false, stuck: false, existing: false };
   const open = openTaskCount(id);
   const status = String(villa.status || '').toUpperCase();
   const done = open === 0 && (status === 'COMPLETED' || !['RUNNING', 'PAUSED', 'WAITING_FOR_MODEL', 'STOPPING'].includes(status));
-  return { id, name: villa.name, status: villa.status, open, done, existing: true };
+  // Fortschritt ist nur messbar, wenn die Villa laeuft. Alles andere (PAUSED,
+  // BLOCKED, WAITING_FOR_MODEL, STOPPING) gilt nach der Wartezeit als haengend.
+  const silentMs = Math.max(0, now - Number(villa.updated_at || 0));
+  const stuck = !done && status !== 'RUNNING' && silentMs >= stuckAfterMs;
+  return { id, name: villa.name, status: villa.status, open, done, stuck, silentMs, existing: true };
 }
 
 /** Aktive Fokus-Villen (leer = kein Fokus). */
@@ -77,17 +90,18 @@ export function focusAllows(villaId) {
   return ids.length === 0 || ids.includes(Number(villaId));
 }
 
-export function focusStatus() {
+export function focusStatus({ now = Date.now(), stuckAfterMs = FOCUS_STUCK_AFTER_MS } = {}) {
   const row = db.prepare('SELECT villa_ids, reason, created_at FROM project_focus WHERE id = 1').get();
   const ids = row ? parseIds(row.villa_ids) : [];
-  if (!ids.length) return { active: false, villaIds: [], villas: [], open: 0, ready_to_release: true, reason: null, since: null };
-  const villas = ids.map(focusVillaState);
+  if (!ids.length) return { active: false, villaIds: [], villas: [], open: 0, stuckVillaIds: [], ready_to_release: true, reason: null, since: null };
+  const villas = ids.map((id) => focusVillaState(id, { now, stuckAfterMs }));
   return {
     active: true,
     villaIds: ids,
     villas,
     open: villas.reduce((sum, villa) => sum + (villa.done ? 0 : villa.open), 0),
-    ready_to_release: villas.every((villa) => villa.done || !villa.existing),
+    stuckVillaIds: villas.filter((villa) => villa.stuck).map((villa) => villa.id),
+    ready_to_release: villas.every((villa) => villa.done || villa.stuck || !villa.existing),
     reason: row.reason || null,
     since: Number(row.created_at) || null
   };
@@ -122,10 +136,13 @@ export function clearVillaFocus({ reason = '', now = Date.now() } = {}) {
  * Wird vor jeder Startentscheidung aufgerufen, damit ein vergessener Fokus
  * den Betrieb nicht dauerhaft blockiert.
  */
-export function releaseFocusIfComplete({ now = Date.now() } = {}) {
-  const status = focusStatus();
+export function releaseFocusIfComplete({ now = Date.now(), stuckAfterMs = FOCUS_STUCK_AFTER_MS } = {}) {
+  const status = focusStatus({ now, stuckAfterMs });
   if (!status.active || !status.ready_to_release) return status;
-  return clearVillaFocus({ reason: 'Fokus automatisch beendet: alle Fokus-Villen sind fertig.', now });
+  const reason = status.stuckVillaIds.length
+    ? 'Fokus automatisch beendet: haengende Fokus-Villa(s) ' + status.stuckVillaIds.map((id) => '#' + id).join(', ') + ' ohne Fortschritt freigegeben.'
+    : 'Fokus automatisch beendet: alle Fokus-Villen sind fertig.';
+  return clearVillaFocus({ reason, now });
 }
 
 /** Freigabe-Entscheidung: reine Auskunft, ohne Nebenwirkung. */

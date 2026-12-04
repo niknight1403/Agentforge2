@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "updated_at": "2026-12-04T00:35:38.394296Z",
+ "updated_at": "2026-12-04T01:08:40.305780Z",
  "version": "1.69.0",
  "head_commit": "origin/main (siehe branch-manifest)",
  "objective": "Agentforge2 / VillaForge als autonomes AI Product Studio produktionsreif fertigstellen",
@@ -41,11 +41,12 @@
   {
    "id": "S4",
    "title": "Master-Orchestrator und Initialplanung (VILLA_NOT_STARTED_INITIAL_PLAN_UNAVAILABLE)",
-   "status": "BLOCKED",
+   "status": "RUNNING",
    "evidence": [
-    "actions/runs/46565648246: projectId 11, villaId 0"
+    "server/tests/project-focus.test.mjs: 17 Tests gruen",
+    "npm test: 1128 Tests, 1124 pass, 0 fail"
    ],
-   "notes": "Diagnose braucht Hub-Logs von hub.cybersarah-ki.com; ohne Admin-Zugang nicht belegbar. Hypothese: Initialplan-Anfrage lief in denselben 429-Ausfall."
+   "notes": "Fokus-Deadlock behoben: eine nicht laufende Fokus-Villa ohne Fortschritt (VF_FOCUS_STUCK_MS, 6 h) blockiert den Hub nicht mehr dauerhaft. Offen: VILLA_NOT_STARTED_INITIAL_PLAN_UNAVAILABLE selbst, Queue-Durchsatz (1429 offene Aufgaben bei 1 laufenden)."
   },
   {
    "id": "S5",
