@@ -64,6 +64,6 @@ export async function verifyLiveLlm({baseUrl,email,password,expectedVersion=VERS
 }
 
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)) {
-  try{console.log('LIVE_LLM_VERIFIED',JSON.stringify(await verifyLiveLlm({baseUrl:process.env.VF_SMOKE_BASE_URL,email:process.env.VF_ADMIN_EMAIL,password:process.env.VF_ADMIN_PASSWORD,requireProductAcceptance:true,preferredVillaId:process.env.VF_RELEASE_VILLA_ID})));}
+  try{console.log('LIVE_LLM_VERIFIED',JSON.stringify(await verifyLiveLlm({baseUrl:process.env.VF_SMOKE_BASE_URL,email:process.env.VF_ADMIN_EMAIL,password:process.env.VF_ADMIN_PASSWORD,requireProductAcceptance:!process.argv.includes('--llm-only'),preferredVillaId:process.env.VF_RELEASE_VILLA_ID})));}
   catch(error){console.error(String(error?.message||'Live LLM smoke failed'));process.exitCode=1;}
 }
