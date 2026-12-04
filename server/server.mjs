@@ -1310,7 +1310,7 @@ async function api(req, res, url) {
     const b = await readBody(req).catch(() => ({}));
     const runToCompletion = true;
     const alreadyRunning = isRunning(id);
-    const scheduled = scheduleVilla(id, { concurrency: Number(b.concurrency) || 0, maxRounds: Number(b.maxRounds) || 6, runToCompletion, force: true });
+    const scheduled = scheduleVilla(id, { concurrency: Number(b.concurrency) || 0, maxRounds: Number(b.maxRounds) || 6, runToCompletion, force: true, explicitUserStart: true });
     if (scheduled.refused) return json(res, 409, { ok: false, code: scheduled.refusedCode, error: scheduled.refusedMessage, focus: focusStatus() });
     if (alreadyRunning && runToCompletion) extendVillaRunToCompletion(id);
     return json(res, 202, { ok: true, alreadyRunning, runToCompletion, started: scheduled.active.includes(id) || isRunning(id), queued: scheduled.queue.includes(id), scheduler: scheduled });
