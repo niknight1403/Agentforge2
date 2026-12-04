@@ -755,8 +755,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                val stored = e is HubException && runCatching {
+                    org.json.JSONObject(e.detail).optBoolean("messageStored")
+                }.getOrDefault(false)
+                if (stored) {
+                    onSent()
+                    val msgs = try { client.messages(villaId, targetId) }
+                    catch (cancelled: CancellationException) { throw cancelled }
+                    catch (_: Exception) { null }
+                    _state.update {
+                        if (it.detail?.villa?.id == villaId && it.chatAgentId == current.chatAgentId && msgs != null) {
+                            it.copy(messages = msgs)
+                        } else it
+                    }
+                }
                 _state.update {
-                    if (it.detail?.villa?.id == villaId) it.copy(message = "Chat konnte nicht vollständig aktualisiert werden.") else it
+                    if (it.detail?.villa?.id != villaId) it else it.copy(
+                        message = if (stored) "Nachricht gespeichert. Es kam keine Modellantwort."
+                        else "Chat konnte nicht vollständig aktualisiert werden."
+                    )
                 }
                 throw e
             } finally {

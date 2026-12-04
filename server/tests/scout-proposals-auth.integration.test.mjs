@@ -5,7 +5,7 @@ import { once } from 'node:events';
 import { db, now } from '../db.mjs';
 import { createUser, createSession } from '../auth.mjs';
 
-test('global Scout inbox is admin-only and decisions preserve real HTTP state', async (t) => {
+test('Scout decisions, session status and Villa chat reflect real persisted HTTP state', async (t) => {
   process.env.PORT = '0';
   process.env.HOST = '127.0.0.1';
   process.env.VF_RESUME = '0';
@@ -53,4 +53,31 @@ test('global Scout inbox is admin-only and decisions preserve real HTTP state', 
     assert.equal(absent.status, 404);
     assert.equal((await absent.json()).code, 'PROPOSAL_NOT_FOUND');
   }
+
+  // Keep the real HTTP server, database and router. Remove routes only in this
+  // temporary test database, so no upstream model or fake model is contacted.
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const session = await fetch(`${base}/api/auth/me`, { signal: AbortSignal.timeout(10_000) });
+  assert.deepEqual(await session.json(), { open: false, user: null });
+  const villaId = Number(db.prepare('INSERT INTO villas (name, idea, status, max_agents, autonomy, created_at, updated_at) VALUES (?,?,?,?,?,?,?)')
+    .run('Isolated chat', 'Test real chat persistence', 'PLANNING', 8, 0, now(), now()).lastInsertRowid);
+  const { insertAgent } = await import('../agents.mjs');
+  const agentId = insertAgent(villaId, 'Test agent', 'ARCHITECT', null, 1);
+  db.prepare('UPDATE routes SET enabled = 0').run();
+  const postChat = message => fetch(`${base}/api/villas/${villaId}/chat`, {
+    method: 'POST', signal: AbortSignal.timeout(10_000),
+    headers: { Authorization: `Bearer ${admin}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ agentId, message })
+  });
+  const invalidChat = await postChat('   ');
+  assert.equal(invalidChat.status, 400);
+  assert.equal((await invalidChat.json()).code, 'INVALID_CHAT_MESSAGE');
+  const unavailable = await postChat('Persist this real message without a model response');
+  assert.equal(unavailable.status, 503);
+  assert.deepEqual(await unavailable.json(), {
+    error: 'Nachricht gespeichert, aber keine Modellantwort erhalten.',
+    code: 'LLM_UNAVAILABLE', messageStored: true, retryAfter: 15
+  });
+  assert.deepEqual(db.prepare('SELECT role FROM messages WHERE villa_id = ? ORDER BY id').all(villaId).map(row => row.role), ['user']);
+
 });
