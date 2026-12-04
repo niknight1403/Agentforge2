@@ -562,6 +562,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _state.update { it.copy(busy = true, error = null) }
             try {
                 block()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: dev.villaforge.app.net.HubException) {
                 if (e.code == 401) {
                     _state.update { it.copy(needsLogin = true, error = null, healthText = "Anmeldung erforderlich") }
@@ -840,20 +842,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Aktivitaet laden: letzte Meldungen aller Agenten der offenen Villa. */
     fun refreshActivity() = run {
         val detail = _state.value.detail ?: return@run
-        val msgs = try { client.messages(detail.villa.id, null) } catch (e: Exception) { null }
+        val msgs = client.messages(detail.villa.id, null)
         _state.update { it.copy(activity = msgs) }
     }
 
     /** WAS/WARUM/WIE-Erklaerung der offenen Villa anfordern. */
     fun explain() = run {
         val detail = _state.value.detail ?: return@run
-        val ex = try { client.explain(detail.villa.id) } catch (e: Exception) { null }
+        val ex = client.explain(detail.villa.id)
         _state.update { it.copy(explanation = ex) }
     }
 
     /** Scout-Vorschlaege laden. */
     fun refreshProposals() = run {
-        val props = try { client.proposals() } catch (e: Exception) { null }
+        val props = client.proposals()
         _state.update { it.copy(proposals = props) }
     }
 
@@ -868,9 +870,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun approveProposal(id: Long, onCreated: (Long) -> Unit = {}) = run {
         val r = client.proposalApprove(id)
         val villaId = r.optLong("villaId", -1)
-        _state.update { it.copy(message = "Villa '${r.optString("villaName")}' wurde gegründet und startet autonom") }
+        if (villaId <= 0 || !r.optBoolean("ok", false)) {
+            _state.update { it.copy(error = "Bestätigung ohne gültige Villa-Zuordnung. Bitte Vorschläge aktualisieren.", message = "") }
+            return@run
+        }
+        _state.update { it.copy(message = "Vorschlag bestätigt – Villa #$villaId zugeordnet. Startstatus separat prüfen.") }
         refreshProposals()
-        if (villaId > 0) onCreated(villaId)
+        onCreated(villaId)
     }
 
     /** Vorschlag ablehnen. */
