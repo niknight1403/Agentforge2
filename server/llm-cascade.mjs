@@ -127,8 +127,13 @@ export function createCascade({routes,key,call,success=()=>{},failure=()=>{},clo
    }).map(next=>normalizeEndpoint(next.base_url)));
    // Reserve time for independent eligible endpoints rather than letting a
    // stalled local/proxy request or its queue consume the full deadline.
-   const reservedTime=()=>Math.min(15000*alternativeEndpoints().size,
-     Math.floor(Math.max(0,deadline-clock())/3));
+   const reservedTime=()=>{
+    const alternatives=alternativeEndpoints();
+    const remaining=Math.max(0,deadline-clock());
+    const localAlternative=ordered.slice(ordered.indexOf(r)+1).some(next=>isLocalRoute(next)&&alternatives.has(normalizeEndpoint(next.base_url)));
+    if(opts.priority==='interactive'&&isLocalRoute(r)&&!proxy&&localAlternative)return Math.floor(remaining/2);
+    return Math.min(15000*alternatives.size,Math.floor(remaining/3));
+   };
    const queueDeadline=deadline-((proxy||isLocalRoute(r))?reservedTime():0);
    const slotDeadline=proxy?Math.min(queueDeadline,clock()+cloudQueueWaitMs):isLocalRoute(r)?Math.min(queueDeadline,clock()+localQueueWaitMs):Math.min(cloudDeadline,clock()+cloudQueueWaitMs);
   // Hintergrundarbeit (Villen) laesst auf jedem Endpunkt eine Spur frei, egal ob

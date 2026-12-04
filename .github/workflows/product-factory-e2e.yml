@@ -39,7 +39,7 @@ jobs:
           set -euo pipefail
           echo "run=false" >> "$GITHUB_OUTPUT"
           if [ "$EVENT" = "workflow_run" ]; then
-            changed="$(git diff --name-only HEAD^ HEAD -- server/version.mjs package.json app/build.gradle.kts docs/releases scripts/verify-live-prompt-product.mjs .github/workflows/product-factory-e2e.yml)"
+            changed="$(git diff --name-only HEAD^ HEAD -- server/version.mjs server/llm.mjs server/llm-cascade.mjs server/llm-config.mjs server/free-route-cycle.mjs server/free-route-hunter.mjs server/unified-route-hunter.mjs package.json app/build.gradle.kts docs/releases scripts/verify-live-prompt-product.mjs .github/workflows/product-factory-e2e.yml)"
             [ -n "$changed" ] || exit 0
           fi
           head="$(git rev-parse HEAD)"
