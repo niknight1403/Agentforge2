@@ -1,35 +1,35 @@
 {
-  "checked_at": "2026-12-03T04:43:46.695709+00:00",
+  "checked_at": "2026-12-04T05:47:46.726593+00:00",
   "hub": {
     "state": "UP",
-    "version": "1.69.0",
+    "version": "1.70.0",
     "routes": 26,
-    "villas": 28,
-    "running": 1,
-    "agents": 505,
-    "executing": 1,
-    "queued": 0,
-    "open_tasks": 1429
+    "villas": 31,
+    "running": 3,
+    "agents": 544,
+    "executing": 2,
+    "queued": 1,
+    "open_tasks": 1451
   },
   "activity": {
-    "generatedAt": 1796273028233,
-    "activityAt": 1796272860700,
-    "activityAgeMs": 167533,
+    "generatedAt": 1796363268823,
+    "activityAt": 1796363266701,
+    "activityAgeMs": 2122,
     "activityState": "ACTIVE",
     "sources": {
-      "tasks": 1796272809118,
-      "agents": 1796272809116,
-      "messages": 1796225502716,
-      "audit": 1796272860700
+      "tasks": 1796363266701,
+      "agents": 1796363266700,
+      "messages": 1796363264888,
+      "audit": 1796363264872
     },
     "counts": {
       "runningTasks": 1,
-      "queuedTasks": 1428,
+      "queuedTasks": 1450,
       "activeAgents": 1,
-      "runningVillas": 1
+      "runningVillas": 3
     }
   },
   "activity_state": "ACTIVE",
-  "activity_age_min": 2,
+  "activity_age_min": 0,
   "state": "UP"
 }
