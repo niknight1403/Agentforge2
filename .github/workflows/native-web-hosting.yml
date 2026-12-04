@@ -1,0 +1,33 @@
+name: Native Web Hosting
+on:
+  pull_request:
+    paths:
+      - 'server/public/**'
+      - 'scripts/verify-native-web-hosting.mjs'
+      - '.github/workflows/native-web-hosting.yml'
+  workflow_dispatch:
+  workflow_run:
+    workflows: [Hub-Deploy]
+    types: [completed]
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  web:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - run: npm run build:web
+      - run: node scripts/verify-native-web-hosting.mjs
+      - uses: actions/upload-artifact@v7
+        with:
+          name: native-web-build
+          path: dist/web
+          retention-days: 7
