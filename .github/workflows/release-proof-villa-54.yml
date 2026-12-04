@@ -1,4 +1,4 @@
-name: Scoped Villa 54 build and smoke correction
+name: Scoped Villa 54 release proof observation
 on:
   push:
     branches: ['diag/release-proof-villa-54']
@@ -8,7 +8,7 @@ jobs:
   inspect:
     if: github.ref == 'refs/heads/diag/release-proof-villa-54'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 3
     steps:
       - name: Observe only the existing test project and verify a ready download
         env:
@@ -73,25 +73,5 @@ jobs:
           deliveryBlockers:(Array.isArray(evidence?.blockers)?evidence.blockers:[]).filter(s=>['PRODUCT_VERIFICATION_INCOMPLETE','NO_VERIFIED_BUILD','PRODUCT_VERIFICATION_MISSING','ARTIFACT_MISSING','ARTIFACT_INVALID_SIZE','ARTIFACT_CHANGED_DURING_READ','ARTIFACT_READ_OR_INTEGRITY_FAILED'].includes(s)),
             build:enumValue(new Set(['none','running','ready','failed','unverified']),evidence?.buildStatus),file
           }));
-          const marker='[RELEASE-PROOF-54-BUILD-SMOKE-20261204]';
-          const messages=p.data?.messages;
-          let outcome='PRECONDITION_NOT_MET';
-          if(Array.isArray(messages)&&messages.some(m=>m.role==='user'&&String(m.content||'').includes(marker))) outcome='ALREADY_SUBMITTED';
-          else if(Date.now()<Date.parse('2026-12-04T11:53:00Z')&&Array.isArray(messages)&&[completion.http,product.http,delivery.http,health.http].every(s=>s===200)&&
-           v.data?.villa?.status==='PAUSED'&&v.data?.running!==true&&health.data?.llm?.freeOnly===true&&
-           health.data?.llm?.state==='recently_verified'&&evidence?.downloadAvailable!==true&&
-           checks.build==='environment'&&checks.tests==='passed'&&checks.smoke==='missing'&&count(product.data?.readiness?.sourceFiles)>0){
-           const msg=marker+' Repariere im bestehenden Testprojekt die bereits implementierte App, ohne ihren Funktionsumfang oder die erfolgreichen Tests zu verlieren. Die echte Abnahme meldet Build=environment (ein Build-Werkzeug fehlt) und Smoke=missing. Prüfe zuerst package.json, villaforge.verify.json und die vorhandenen Projektdateien. Korrigiere den tatsächlich fehlenden Build-Läufer: entweder bereits vorhandenes passendes Werkzeug oder eine echte Build-Implementierung mit Standardbibliotheken, die nutzbare Web-Ausgabe erzeugt und Fehler meldet. Kein Paketdownload und kein Schein-Build. Ergänze einen echten Smoke-Befehl, der den wichtigsten Nutzerfluss inklusive Fehlerfall prüft. Führe Build, die unveränderten Tests und Smoke am selben Quellstand aus und liefere das geprüfte Artefakt über den normalen Download. Keine Gates ändern, keine neue Villa oder Projekte, keine externen Dienste; ausschließlich dieses Projekt.';
-           const fresh=await json('/api/villas/'+villaId);
-           if(fresh.http!==200||fresh.data?.villa?.id!==villaId||fresh.data?.villa?.status!=='PAUSED'||fresh.data?.running===true)outcome='TARGET_CHANGED';
-           else try{
-            const res=await fetch(base+'/api/deep/projects/'+projectId+'/chat',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({message:msg}),redirect:'error',signal:AbortSignal.timeout(125000)});
-            const b=await res.json().catch(()=>({}));
-            const accepted=res.ok&&b.intent==='AUTO_BUILD'&&Number.isSafeInteger(b.userMessageId);
-            console.log('PROOF_54_REPAIR_ACK',JSON.stringify({http:res.status,accepted,offline:b.offline===true}));
-            outcome=accepted?'ACKNOWLEDGED':'CHECK_EXISTING_NO_RETRY';
-           }catch{outcome='UNCERTAIN_CHECK_EXISTING_NO_RETRY';}
-          }
-          console.log('PROOF_54_REPAIR',outcome);
           if([completion.http,product.http,delivery.http,health.http].some(s=>s!==200))process.exitCode=1;
           JS
