@@ -27,6 +27,8 @@ function freeOpenRouterModel(model) {
   const id = String(model?.id || '').trim();
   const pricing = model?.pricing || {};
   if (![pricing.prompt, pricing.completion].every(value => (typeof value === 'number' || (typeof value === 'string' && value.trim() !== '')))) return false;
+  const explicitZero = value => (typeof value === 'string' && /^0(?:\.0+)?$/.test(value.trim())) || (typeof value === 'number' && Number.isFinite(value) && value === 0);
+  if (!Object.values(pricing).every(explicitZero)) return false;
   const input = Number(pricing.prompt), output = Number(pricing.completion);
   return MODEL_ID.test(id) && !/^https?:\/\//i.test(id) && !/[?#]/.test(id) && id.toLowerCase().endsWith(':free')
     && Number.isFinite(input) && Number.isFinite(output) && input === 0 && output === 0;
@@ -62,6 +64,7 @@ export async function scanFreeRoutes({ fetchFn = fetch, clock = now } = {}) {
   try {
     const response = await fetchFn(OPENROUTER_MODELS_URL, {
       headers: { accept: 'application/json', 'user-agent': 'VillaForge-FreeRouteCycle/1.0' },
+      redirect: 'error',
       signal: AbortSignal.timeout(8000)
     });
     if (!response.ok) throw new Error(`OpenRouter models HTTP ${response.status}`);

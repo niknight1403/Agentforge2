@@ -169,6 +169,13 @@ export function classifyProbe({ status = 0, ms = 0, responseValid = true } = {})
  * (llm-route-policy) oder Loopback/.local-Endpunkte gesendet. Routen ohne
  * Credential (key_env leer oder unaufloesbar) werden wie bisher ohne
  * Netzaufruf als NOKEY abgewiesen. */
+export function providerRetryDelay(value, clock = Date.now()) {
+  if (typeof value !== 'string' || !value.trim()) return 0;
+  const text = value.trim();
+  const delay = /^\d+$/.test(text) ? Number(text) * 1000 : (/^[A-Za-z]{3}, /.test(text) ? Date.parse(text) - clock : NaN);
+  return Number.isFinite(delay) && delay > 0 ? Math.ceil(delay) : 0;
+}
+
 export async function probeRoute(route, { fetchImpl = fetch, timeoutMs = 15_000 } = {}) {
   const { validateLlmRouteInput } = await import('./llm-route-policy.mjs');
   const { isLocalEndpoint } = await import('./route-selection.mjs');
@@ -177,7 +184,6 @@ export async function probeRoute(route, { fetchImpl = fetch, timeoutMs = 15_000 
   // Only attach a credential when the endpoint is allowlisted/local.
   // Keyless routes (no key_env) are probed unauthenticated, as before.
   const hasKeyEnv = Boolean(route.key_env);
-  const willSendCredential = credentialAllowed && hasKeyEnv;
   const headers = { 'Content-Type': 'application/json' };
   if (hasKeyEnv && !credentialAllowed) {
     return { id: route.id, name: route.name, state: 'NOKEY', ms: 0, status: 0 };
@@ -196,6 +202,7 @@ export async function probeRoute(route, { fetchImpl = fetch, timeoutMs = 15_000 
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   let status = 0;
   let responseValid = false;
+  let retryAfter = 0;
   try {
     const endpoint = String(route.base_url).replace(/\/$/, '') + '/chat/completions';
     const res = await fetchImpl(endpoint, {
@@ -206,6 +213,7 @@ export async function probeRoute(route, { fetchImpl = fetch, timeoutMs = 15_000 
       body: JSON.stringify({ model: route.model, messages: [{ role: 'user', content: 'Reply with the single word: pong' }], max_tokens: 8 })
     });
     status = res.status;
+    if (status === 429 || status === 503) retryAfter = providerRetryDelay(res.headers?.get?.('retry-after'));
     if (res.ok) {
       try {
         const payload = await res.json();
@@ -224,6 +232,7 @@ export async function probeRoute(route, { fetchImpl = fetch, timeoutMs = 15_000 
   }
   const ms = Date.now() - started;
   const cls = classifyProbe({ status, ms, responseValid });
+  if (retryAfter) cls.cooldownMs = Math.max(cls.cooldownMs, Math.min(retryAfter, Number.MAX_SAFE_INTEGER - now()));
   const ok = cls.state === 'OK' ? 1 : 0;
   const ts = now();
   db.prepare(
@@ -248,7 +257,7 @@ export async function reviveDeadRoutes({ fetchImpl = fetch, limit = 2, minAgeMs 
   const bound = Math.min(10, Math.max(1, Number(limit) || 2));
   const age = Math.max(0, Number(minAgeMs) || 0);
   const rows = db.prepare(
-    "SELECT id, name, base_url, model, key_env FROM routes WHERE enabled = 0 AND dead = 1 AND status = 'DEAD' AND is_free = 1 AND provider != 'offline' AND COALESCE(last_used,0) <= ? ORDER BY COALESCE(last_used,0) ASC, id ASC LIMIT ?"
+    "SELECT id, name, provider, base_url, model, key_env FROM routes WHERE enabled = 0 AND dead = 1 AND status = 'DEAD' AND is_free = 1 AND provider != 'offline' AND COALESCE(last_used,0) <= ? ORDER BY COALESCE(last_used,0) ASC, id ASC LIMIT ?"
   ).all(clock() - age, bound);
   const probes = [];
   for (const r of rows) probes.push(await probeRoute(r, { fetchImpl }));
@@ -262,7 +271,7 @@ export async function monitor({ limit = 6, fetchImpl = fetch } = {}) {
   // A 429 response is not a retry invitation: leave that route untouched until
   // its persisted cooldown expires. Bound each pass to keep probes predictable.
   const rows = db.prepare(
-    "SELECT id, name, base_url, model, key_env FROM routes WHERE enabled = 1 AND is_free = 1 AND provider != 'offline' AND COALESCE(cooldown_until,0) <= ? ORDER BY COALESCE(last_used,0) ASC, id ASC LIMIT ?"
+    "SELECT id, name, provider, base_url, model, key_env FROM routes WHERE enabled = 1 AND is_free = 1 AND provider != 'offline' AND COALESCE(cooldown_until,0) <= ? ORDER BY COALESCE(last_used,0) ASC, id ASC LIMIT ?"
   ).all(now(), Math.min(50, Math.max(1, Number(limit) || 6)));
   const out = [];
   for (const r of rows) out.push(await probeRoute(r, { fetchImpl }));

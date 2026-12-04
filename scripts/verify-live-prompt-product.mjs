@@ -59,7 +59,7 @@ export async function liveProof({baseUrl='https://hub.cybersarah-ki.com',email,p
   report.phase='FREE_ONLY';
   requireFreeRoutes(await api('/api/llm/status'));
   report.phase='AUTO_CREATE';
-  const idea='Entwickle eine mobile Web-App mit lokaler Aufgabenliste, Hinzufuegen, Erledigen, Tests, produktivem Web-Build und geprueftem Download. Referenz '+String(process.env.GITHUB_RUN_ID||'live')+'-'+String(process.env.GITHUB_RUN_ATTEMPT||'1')+'-'+String(proofAttempt);
+  const idea='Entwickle MiniTasks Live, eine sehr kleine mobile Aufgabenlisten-Web-App ohne externe Dienste, Accounts oder kostenpflichtige Abhaengigkeiten. Verwende HTML, CSS und JavaScript mit localStorage. Funktionen: Aufgabe hinzufuegen, erledigen, loeschen, nach Neuladen behalten. Erstelle echte automatisierte Tests, einen funktionierenden Web-Build, Smoke-Test und geprueften ZIP-Download. Entwickle und teste in einer neuen Villa; kein vorhandenes Projekt veraendern. Referenz '+String(process.env.GITHUB_RUN_ID||'live')+'-'+String(process.env.GITHUB_RUN_ATTEMPT||'1')+'-'+String(proofAttempt);
   const project=await api('/api/deep/projects',{idea},240000);
   report.projectId=Number(project?.id||0);
   if(project?.intent!=='AUTO_BUILD'||!report.projectId)throw Error('PROMPT_NOT_AUTO_DISPATCHED');

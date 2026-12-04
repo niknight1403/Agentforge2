@@ -11,6 +11,7 @@ import {
   discoverLocalAndKeyless,
   integrate,
   classifyProbe,
+  providerRetryDelay,
   probeRoute,
   monitor,
   reviveDeadRoutes,
@@ -289,4 +290,21 @@ test('reviveDeadRoutes bleibt auf das Limit begrenzt', async () => {
   const out = await reviveDeadRoutes({ fetchImpl, limit: 2, minAgeMs: 0 });
   assert.equal(out.attempted, 2);
   assert.ok(out.probes.every((p) => ids.includes(p.id)));
+});
+
+test('provider Retry-After accepts seconds and HTTP dates and rejects malformed values', () => {
+  assert.equal(providerRetryDelay('600'),600000);
+  assert.equal(providerRetryDelay('Fri, 04 Dec 2026 10:10:00 GMT',Date.parse('2026-12-04T10:00:00Z')),600000);
+  for(const value of [null,'','-4','unknown','1.5']) assert.equal(providerRetryDelay(value),0);
+});
+test('hunter retains provider identity and honors rate-limit cooldown', async () => {
+  const id=Number(db.prepare("INSERT INTO routes(name,provider,base_url,model,key_env,is_free,enabled,priority,weight,status,ok,fail,last_used) VALUES ('Hunter retry-after','groq','https://api.groq.com/openai/v1','openai/gpt-oss-20b','GROQ_API_KEY',1,1,1,1,'NEW',0,0,0)").run().lastInsertRowid);
+  const previous=process.env.GROQ_API_KEY;
+  process.env.GROQ_API_KEY='fixture-only';
+  try {
+    const before=Date.now();
+    const result=await probeRoute(db.prepare('SELECT * FROM routes WHERE id=?').get(id),{fetchImpl:async()=>new Response('{}',{status:429,headers:{'retry-after':'600'}})});
+    assert.equal(result.state,'COOLDOWN');
+    assert.ok(db.prepare('SELECT cooldown_until FROM routes WHERE id=?').get(id).cooldown_until>=before+600000);
+  } finally { if(previous===undefined)delete process.env.GROQ_API_KEY;else process.env.GROQ_API_KEY=previous; }
 });
