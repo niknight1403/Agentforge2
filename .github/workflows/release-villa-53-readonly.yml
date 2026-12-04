@@ -187,10 +187,26 @@ jobs:
                 /null bytes/i.test(gateResult)?'NULL_BYTES':'OTHER',
               line:count(Number(/File "[^"\n]+\.py", line (\d{1,5})/i.exec(gateResult)?.[1]))
             }:null;
+            const repair=(Array.isArray(detail.tasks)?detail.tasks:[]).find(t=>t.id===181076);
+            function summarizeGate(task) {
+              const result=String(task?.result||'');
+              const output=/^Qualitaetstor/.test(result)?result.split('\n').slice(1).join('\n').split('\n\n')[0]:'';
+              const frame=/File "[^"\n]+\.py", line (\d{1,5})\s*\n([^\n]*)/i.exec(output);
+              const snippet=frame?.[2]?.trim()||'';
+              const kind=/^\x60{3}|^~{3}/.test(snippet)?'MARKDOWN_FENCE':
+                /^<!doctype\b|^<\/?[a-z][a-z0-9-]*\b/i.test(snippet)?'HTML':
+                /^(?:const |let |var |import .* from |export |function |document\.|console\.)/.test(snippet)?'JAVASCRIPT':
+                /^#\s|^[-*]\s/.test(snippet)?'TEXT_OR_COMMENT':'OTHER';
+              return {id:count(task?.id),status:code(task?.status),result:resultClass(result),
+                qualityGate:Boolean(output),outputClass:resultClass(output),pythonLine:count(Number(frame?.[1])),
+                syntaxClass:syntaxOrigin(output),firstLineKind:kind};
+            }
+            const missingScripts=(Array.isArray(detail.audit)?detail.audit:[]).filter(x=>x.tool==='project_run'&&age(x.ts)!==null&&age(x.ts)<7200000)
+              .slice(0,8).map(x=>/Missing script:\s*["'](build|test|smoke|start)["']/i.exec(String(x.result||''))?.[1]??null).filter(Boolean);
             console.log('RELEASE_MODEL_DIAG',JSON.stringify({
               coder:coder?{id:181067,status:code(coder.status),result:resultClass(coder.result),dependency:dependencyClass(coder.result),origin:syntaxOrigin(coder.result),internal:/^Interner Fehler:/.test(String(coder.result||'')),qualityGate:/^Qualitaetstor/.test(String(coder.result||'')),
                 retryCount:count(coder.retry_count),assignments:count(coder.assignments),ageMs:age(coder.updated_at)}:null,
-              gateHead,sourceSyntax,gateSyntaxOrigin:syntaxOrigin(gateResult),gateDependency:dependencyClass(gateResult),routes:freeRouteDetail,retry:{attempt:count(retry?.attempt),nextMs:Number.isSafeInteger(retry?.nextRetryAt)?Math.max(0,retry.nextRetryAt-Date.now()):null},
+              gateHead,sourceSyntax,retainedGate:summarizeGate(coder),repairGate:summarizeGate(repair),missingScripts,gateSyntaxOrigin:syntaxOrigin(gateResult),gateDependency:dependencyClass(gateResult),routes:freeRouteDetail,retry:{attempt:count(retry?.attempt),nextMs:Number.isSafeInteger(retry?.nextRetryAt)?Math.max(0,retry.nextRetryAt-Date.now()):null},
               healthState:['recently_verified','unverified','unavailable'].includes(health.llm?.state)?health.llm.state:null
             }));
             const knownFailures=(Array.isArray(detail.tasks)?detail.tasks:[]).filter(t=>[181056,181075].includes(t.id)).map(t=>[t.id,dependencyClass(t.result)]);
