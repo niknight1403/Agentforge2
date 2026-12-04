@@ -58,6 +58,7 @@ data class UiState(
     /** Aktueller Chat-Partner (Agent-ID), null = Root/Deep Agent. */
     val chatAgentId: Long? = null,
     val chatSending: Boolean = false,
+    val chatRefreshing: Boolean = false,
     val routes: List<LlmRoute> = emptyList(),
     val busy: Boolean = false,
     val message: String = "",
@@ -319,6 +320,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Besitz- und Servergrenzen gelten auch für noch laufende Antworten. */
     private fun clearDeepAccessState() {
+        pendingChat = null
         ++deepAccessSequence
         requestedDeepProjectId = null
         ++deepOpenSequence
@@ -731,6 +733,29 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(messages = msgs) }
     }
 
+    private data class PendingChat(val villaId: Long, val agentId: Long?, val draft: String, val requestId: String)
+    private var pendingChat: PendingChat? = null
+
+    fun refreshChat() {
+        val current = _state.value
+        val villaId = current.detail?.villa?.id ?: return
+        val agentId = current.chatAgentId
+        val access = deepAccessSequence
+        if (current.chatRefreshing || current.chatSending) return
+        _state.update { it.copy(chatRefreshing = true) }
+        run {
+            try {
+                val messages = client.messages(villaId, agentId)
+                _state.update {
+                    if (access == deepAccessSequence && it.detail?.villa?.id == villaId && it.chatAgentId == agentId)
+                        it.copy(messages = messages) else it
+                }
+            } finally {
+                _state.update { it.copy(chatRefreshing = false) }
+            }
+        }
+    }
+
     fun sendChat(message: String, onSent: () -> Unit = {}) {
         val current = _state.value
         val detail = current.detail ?: return
@@ -738,44 +763,56 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (current.chatSending || text.isEmpty()) return
         val villaId = detail.villa.id
         val targetId = current.chatAgentId ?: detail.agents.firstOrNull { it.isRoot }?.id ?: detail.agents.firstOrNull()?.id
+        val access = deepAccessSequence
+        if (pendingChat?.let { it.villaId == villaId && it.agentId == targetId && it.draft == text } != true) {
+            pendingChat = PendingChat(villaId, targetId, text, java.util.UUID.randomUUID().toString())
+        }
+        val requestId = pendingChat?.requestId ?: return
         _state.update { it.copy(chatSending = true, message = "Deep Agent arbeitet …") }
         run {
             try {
-                val reply = client.chat(villaId, targetId, text)
+                val reply = client.chat(villaId, targetId, text, requestId)
+                if (access != deepAccessSequence) return@run
+                pendingChat = null
                 onSent()
                 _state.update {
-                    if (it.detail?.villa?.id == villaId && it.chatAgentId == current.chatAgentId) {
+                    if (access == deepAccessSequence && it.detail?.villa?.id == villaId && it.chatAgentId == current.chatAgentId) {
                         it.copy(message = "Antwort über ${reply.route}${if (reply.offline) " (Offline-Planer)" else ""}")
                     } else it
                 }
                 val msgs = client.messages(villaId, targetId)
                 _state.update {
-                    if (it.detail?.villa?.id == villaId && it.chatAgentId == current.chatAgentId) it.copy(messages = msgs) else it
+                    if (access == deepAccessSequence && it.detail?.villa?.id == villaId && it.chatAgentId == current.chatAgentId) it.copy(messages = msgs) else it
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                val stored = e is HubException && runCatching {
-                    org.json.JSONObject(e.detail).optBoolean("messageStored")
-                }.getOrDefault(false)
+                if (access != deepAccessSequence) return@run
+                val errorBody = if (e is HubException) runCatching { org.json.JSONObject(e.detail) }.getOrNull() else null
+                val stored = errorBody?.optBoolean("messageStored") == true
+                val pending = errorBody?.optString("code") == "CHAT_RESPONSE_PENDING"
                 if (stored) {
+                    pendingChat = null
                     onSent()
                     val msgs = try { client.messages(villaId, targetId) }
                     catch (cancelled: CancellationException) { throw cancelled }
                     catch (_: Exception) { null }
                     _state.update {
-                        if (it.detail?.villa?.id == villaId && it.chatAgentId == current.chatAgentId && msgs != null) {
+                        if (access == deepAccessSequence && it.detail?.villa?.id == villaId && it.chatAgentId == current.chatAgentId && msgs != null) {
                             it.copy(messages = msgs)
                         } else it
                     }
                 }
                 _state.update {
                     if (it.detail?.villa?.id != villaId) it else it.copy(
-                        message = if (stored) "Nachricht gespeichert. Es kam keine Modellantwort."
-                        else "Chat konnte nicht vollständig aktualisiert werden."
+                        message = when {
+                            pending -> "Nachricht gespeichert. Aktualisiere den Verlauf für die Antwort."
+                            stored -> "Nachricht gespeichert. Es kam keine Modellantwort."
+                            else -> "Sendeergebnis unklar. Erneutes Senden desselben Entwurfs nutzt dieselbe Sende-ID."
+                        }
                     )
                 }
-                throw e
+                if (!pending) throw e
             } finally {
                 _state.update { it.copy(chatSending = false) }
             }

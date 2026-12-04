@@ -64,20 +64,31 @@ test('Scout decisions, session status and Villa chat reflect real persisted HTTP
   const { insertAgent } = await import('../agents.mjs');
   const agentId = insertAgent(villaId, 'Test agent', 'ARCHITECT', null, 1);
   db.prepare('UPDATE routes SET enabled = 0').run();
-  const postChat = message => fetch(`${base}/api/villas/${villaId}/chat`, {
+  const postChat = (message, clientRequestId) => fetch(`${base}/api/villas/${villaId}/chat`, {
     method: 'POST', signal: AbortSignal.timeout(10_000),
     headers: { Authorization: `Bearer ${admin}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ agentId, message })
+    body: JSON.stringify({ agentId, message, clientRequestId })
   });
   const invalidChat = await postChat('   ');
   assert.equal(invalidChat.status, 400);
   assert.equal((await invalidChat.json()).code, 'INVALID_CHAT_MESSAGE');
-  const unavailable = await postChat('Persist this real message without a model response');
-  assert.equal(unavailable.status, 503);
-  assert.deepEqual(await unavailable.json(), {
+  const malformedId = await postChat('Valid message', 'invalid');
+  assert.equal(malformedId.status, 400);
+  assert.equal((await malformedId.json()).code, 'INVALID_CHAT_REQUEST_ID');
+  const requestId = 'c0d29eee-7a53-41ef-9c95-5eb24d8b63be';
+  const content = 'Persist this real message without a model response';
+  const attempts = await Promise.all([postChat(content, requestId), postChat(content, requestId)]);
+  assert.ok(attempts.every(r => r.status === 503 || r.status === 409));
+  const result = await postChat(content, requestId);
+  assert.equal(result.status, 503);
+  assert.deepEqual(await result.json(), {
     error: 'Nachricht gespeichert, aber keine Modellantwort erhalten.',
     code: 'LLM_UNAVAILABLE', messageStored: true, retryAfter: 15
   });
+  const changedPayload = await postChat('Different message', requestId);
+  assert.equal(changedPayload.status, 409);
+  assert.equal((await changedPayload.json()).code, 'CHAT_REQUEST_CONFLICT');
   assert.deepEqual(db.prepare('SELECT role FROM messages WHERE villa_id = ? ORDER BY id').all(villaId).map(row => row.role), ['user']);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM villa_chat_turns WHERE villa_id = ?').get(villaId).n, 1);
 
 });
