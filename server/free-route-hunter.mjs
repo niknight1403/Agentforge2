@@ -233,6 +233,29 @@ export async function probeRoute(route, { fetchImpl = fetch, timeoutMs = 15_000 
   return { id: route.id, name: route.name, state: cls.state, ms, status };
 }
 
+/** Wie lange eine als DEAD markierte Route gesperrt bleibt, bevor sie erneut
+ * geprueft wird. Ein einmaliger 401 (rotiertes Secret, Anbieter-Stoerung,
+ * vorgeschalteter Proxy) darf eine Route nicht fuer immer entfernen - sonst
+ * schrumpft die kostenlose Kapazitaet monoton, bis die Kaskade aushungert.
+ * Ein wirklich ungueltiger Schluessel wird trotzdem nur alle paar Stunden
+ * belastet, nie im Minutentakt. */
+export const DEAD_REVIVE_AFTER_MS = Number(process.env.VF_DEAD_REVIVE_MS) || 6 * 60 * 60 * 1000;
+
+/** Begrenzte Wiederbelebung: nur vom Hunter als DEAD markierte Routen
+ * (dead=1, enabled=0, status='DEAD'). Vom Operator deaktivierte Routen
+ * (enabled=0, dead=0) bleiben unberuehrt. */
+export async function reviveDeadRoutes({ fetchImpl = fetch, limit = 2, minAgeMs = DEAD_REVIVE_AFTER_MS, clock = now } = {}) {
+  const bound = Math.min(10, Math.max(1, Number(limit) || 2));
+  const age = Math.max(0, Number(minAgeMs) || 0);
+  const rows = db.prepare(
+    "SELECT id, name, base_url, model, key_env FROM routes WHERE enabled = 0 AND dead = 1 AND status = 'DEAD' AND is_free = 1 AND provider != 'offline' AND COALESCE(last_used,0) <= ? ORDER BY COALESCE(last_used,0) ASC, id ASC LIMIT ?"
+  ).all(clock() - age, bound);
+  const probes = [];
+  for (const r of rows) probes.push(await probeRoute(r, { fetchImpl }));
+  const revived = probes.filter((p) => p.state === 'OK').map((p) => ({ id: p.id, name: p.name }));
+  return { attempted: probes.length, revived, probes };
+}
+
 /** Die N am laengsten ungepruefte aktive Routen testen. */
 export async function monitor({ limit = 6, fetchImpl = fetch } = {}) {
   // The hunter is deliberately free-only and must honor provider cooldowns.
@@ -254,6 +277,9 @@ export async function hunterTick({ fetchImpl = fetch, fetchFn, monitorLimit = 6,
   const probes = await monitor({ limit: monitorLimit, fetchImpl });
   const ok = probes.filter((p) => p.state === 'OK').length;
   const dead = probes.filter((p) => p.state === 'DEAD').length;
+  // Ein einzelner 401 darf keine Route dauerhaft entfernen: faellige DEAD-Routen
+  // werden begrenzt nachgeprueft und bei Erfolg wieder aktiviert.
+  const revival = await reviveDeadRoutes({ fetchImpl, limit: 2 }).catch(() => ({ attempted: 0, revived: [] }));
   const ts = now();
   db.prepare('INSERT INTO hunter_runs (ts, discovered, added, probed, ok, dead, detail) VALUES (?,?,?,?,?,?,?)').run(
     ts,
@@ -262,13 +288,14 @@ export async function hunterTick({ fetchImpl = fetch, fetchFn, monitorLimit = 6,
     probes.length,
     ok,
     dead,
-    JSON.stringify({ openrouter: cycle?.ok ? 'ok' : cycle?.error || 'fehler', sources: local.sources, skipped: integration.skipped.length })
+    JSON.stringify({ openrouter: cycle?.ok ? 'ok' : cycle?.error || 'fehler', sources: local.sources, skipped: integration.skipped.length, revival: { attempted: revival.attempted, revived: revival.revived.length } })
   );
   return {
     ts,
     openrouter: { ok: Boolean(cycle?.ok), freeCount: Number(cycle?.freeCount || 0), discovered: Number(cycle?.discovered || 0) },
     local: { sources: local.sources, added: integration.added, skipped: integration.skipped.length },
     probes,
+    revival,
     ok,
     dead
   };
