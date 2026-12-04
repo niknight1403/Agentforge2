@@ -86,3 +86,18 @@ test('large catalogs are discovered over multiple scans without disabling models
   const rows=db.prepare('SELECT base_url,enabled,status FROM routes WHERE model=? ORDER BY base_url').all(model);
   assert.deepEqual(rows.map(x=>[x.base_url,x.enabled,x.status]),[['https://openrouter.ai/api/v1',0,'DISABLED'],['https://other.example/v1',1,'OK']]);
  });
+
+test('free discovery refuses nonzero or unknown ancillary prices', async () => {
+  const data = [
+    {id:'cost/paid-request:free',pricing:{prompt:'0',completion:'0',request:'0.01'}},
+    {id:'cost/paid-image:free',pricing:{prompt:'0',completion:'0',image:'0.001'}},
+    {id:'cost/unknown-tool:free',pricing:{prompt:'0',completion:'0',web_search:null}},
+    {id:'cost/zero:free',pricing:{prompt:'0',completion:'0',request:'0.000',image:0}}
+  ];
+  const out = await scanFreeRoutes({fetchFn:async(url,options)=>{
+    assert.equal(options.redirect,'error');
+    return Response.json({data});
+  }});
+  assert.equal(out.freeCount,1);
+  assert.deepEqual(db.prepare("SELECT model FROM routes WHERE model LIKE 'cost/%'").all().map(row=>row.model),['cost/zero:free']);
+});
