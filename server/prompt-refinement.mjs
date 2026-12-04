@@ -2,8 +2,15 @@
 import {db,now} from './db.mjs';
 import {chat} from './llm.mjs';
 import './evolve.mjs';
-export function validateMission(raw){
- if(!raw||typeof raw.vision!=='string'||raw.vision.trim().length<20||raw.vision.length>2000||typeof raw.mission_prompt!=='string'||raw.mission_prompt.length<80||raw.mission_prompt.length>6000||!['Goal:','Constraints:','Format:','Failure Handling:'].every(k=>raw.mission_prompt.includes(k))||!Array.isArray(raw.next_steps)||raw.next_steps.length!==3||raw.next_steps.some(s=>typeof s!=='string'||s.trim().length<12||s.length>500))throw Error('MISSION_SCHEMA_INVALID');
+export const MASTERPROMPT_SECTIONS = Object.freeze(["## 1. Mission & Systemziel","## 2. Verbindliche Architektur & Tech-Stack","## 3. Kernfunktionen & Domain-Logik","## 4. Sicherheits-, Fehler- & LLM-Routing-Regeln","## 5. Autonomer Ausführungsplan (Phasen 1–6)","## 6. Definition of Done (Technische Abnahmekriterien)"]);
+export function hasMasterpromptSections(prompt){
+ if(typeof prompt!=='string')return false;
+ const lines=prompt.split(/\r?\n/), positions=MASTERPROMPT_SECTIONS.map(h=>lines.indexOf(h));
+ return positions.every((p,i)=>p>=0&&(i===0||p>positions[i-1])&&lines.filter(l=>l===MASTERPROMPT_SECTIONS[i]).length===1&&lines.slice(p+1,positions[i+1]??lines.length).join('\n').trim().length>=40);
+}
+export function validateMission(raw,{structured=false}={}){
+ if(!raw||typeof raw.vision!=='string'||raw.vision.trim().length<20||raw.vision.length>2000||typeof raw.mission_prompt!=='string'||raw.mission_prompt.length<80||raw.mission_prompt.length>32000||!['Goal:','Constraints:','Format:','Failure Handling:'].every(k=>raw.mission_prompt.includes(k))||!Array.isArray(raw.next_steps)||raw.next_steps.length!==3||raw.next_steps.some(s=>typeof s!=='string'||s.trim().length<12||s.length>500))throw Error('MISSION_SCHEMA_INVALID');
+ if(structured&&!hasMasterpromptSections(raw.mission_prompt))throw Error('MISSION_SCHEMA_INVALID');
  return {vision:raw.vision.trim(),mission_prompt:raw.mission_prompt.trim(),next_steps:raw.next_steps.map(s=>s.trim())};
 }
 export async function refineVillaPrompts({chatFn=chat,limit=3,refresh=false,signal}={}){
