@@ -253,3 +253,23 @@ test('proposals being started are hidden from the active suggestion inbox', () =
   assert.equal(listProposals().some((p) => p.id === id), false);
   assert.equal(listProposals({ status: 'approving' }).some((p) => p.id === id), true);
 });
+
+test('retry after binding failure reuses the persisted villa', async () => {
+  const { id } = addProposal({
+    project_type: 'INTEGRATION', target_repo: 'o/retry-binding', target_branch: 'main',
+    classification_reason: 'Erweitert ein Projekt ohne bestehende Bindung.'
+  });
+  let calls = 0;
+  const create = async () => { calls++; return { villaId: addVilla('Retry Binding') }; };
+  await assert.rejects(() => approveProposal(id, create, {
+    bindFn: () => { throw new Error('binding failed'); }
+  }), /binding failed/);
+  const stored = db.prepare('SELECT status, villa_id FROM proposals WHERE id=?').get(id);
+  assert.equal(stored.status, 'pending');
+  assert.ok(stored.villa_id > 0);
+  const result = await approveProposal(id, create);
+  assert.equal(result.villaId, stored.villa_id);
+  assert.equal(calls, 1);
+  assert.equal(villaRepo(result.villaId).repo, 'o/retry-binding');
+  assert.equal(db.prepare('SELECT status FROM proposals WHERE id=?').get(id).status, 'approved');
+});
