@@ -4,6 +4,8 @@ import { getMcpServer, listMcpTools } from './mcp-registry.mjs';
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 const MAX_ARGUMENT_BYTES = 64 * 1024;
+const MAX_ARGUMENT_DEPTH = 32;
+const MAX_ARGUMENT_NODES = 4096;
 const MAX_RESULT_BYTES = 1024 * 1024;
 
 db.exec(`
@@ -27,8 +29,19 @@ function fail(code, message) {
   return error;
 }
 
-function assertJsonSafe(value, seen = new WeakSet()) {
-  if (value === null || typeof value === 'string' || typeof value === 'boolean') return;
+function chargeText(value, budget) {
+  budget.textBytes += Buffer.byteLength(value);
+  if (budget.textBytes > MAX_ARGUMENT_BYTES) {
+    throw fail('MCP_INVALID_TOOL_ARGUMENTS', 'Tool arguments exceed the text-byte budget');
+  }
+}
+
+function assertJsonSafe(value, seen = new WeakSet(), budget = { nodes: 0, textBytes: 0 }, depth = 0) {
+  if (depth > MAX_ARGUMENT_DEPTH || ++budget.nodes > MAX_ARGUMENT_NODES) {
+    throw fail('MCP_INVALID_TOOL_ARGUMENTS', 'Tool arguments exceed the JSON structure budget');
+  }
+  if (typeof value === 'string') { chargeText(value, budget); return; }
+  if (value === null || typeof value === 'boolean') return;
   if (typeof value === 'number') {
     if (!Number.isFinite(value)) throw fail('MCP_INVALID_TOOL_ARGUMENTS', 'Tool arguments must not contain non-finite numbers');
     return;
@@ -42,9 +55,15 @@ function assertJsonSafe(value, seen = new WeakSet()) {
   }
   seen.add(value);
   try {
+    if (isArray && value.length > MAX_ARGUMENT_NODES - budget.nodes) {
+      throw fail('MCP_INVALID_TOOL_ARGUMENTS', 'Tool argument array exceeds the JSON structure budget');
+    }
     const keys = Reflect.ownKeys(value);
+    if (keys.length - (isArray ? 1 : 0) > MAX_ARGUMENT_NODES - budget.nodes) {
+      throw fail('MCP_INVALID_TOOL_ARGUMENTS', 'Tool argument collection exceeds the JSON structure budget');
+    }
     if (isArray) {
-      if (keys.some((key) => key !== 'length' && (typeof key !== 'string' || !/^(0|[1-9]\d*)$/.test(key)))) {
+      if (keys.some((key) => key !== 'length' && (typeof key !== 'string' || !/^(0|[1-9]\d*)$/.test(key) || Number(key) >= value.length))) {
         throw fail('MCP_INVALID_TOOL_ARGUMENTS', 'Tool argument arrays must not contain custom properties');
       }
       for (let index = 0; index < value.length; index += 1) {
@@ -53,16 +72,17 @@ function assertJsonSafe(value, seen = new WeakSet()) {
         if (!descriptor?.enumerable || !Object.hasOwn(descriptor, 'value')) {
           throw fail('MCP_INVALID_TOOL_ARGUMENTS', 'Tool argument arrays must contain only enumerable data elements');
         }
-        assertJsonSafe(descriptor.value, seen);
+        assertJsonSafe(descriptor.value, seen, budget, depth + 1);
       }
     } else {
       for (const key of keys) {
         if (typeof key !== 'string') throw fail('MCP_INVALID_TOOL_ARGUMENTS', 'Tool arguments must not contain symbol keys');
+        chargeText(key, budget);
         const descriptor = Object.getOwnPropertyDescriptor(value, key);
         if (!descriptor?.enumerable || !Object.hasOwn(descriptor, 'value')) {
           throw fail('MCP_INVALID_TOOL_ARGUMENTS', 'Tool arguments must contain only enumerable data properties');
         }
-        assertJsonSafe(descriptor.value, seen);
+        assertJsonSafe(descriptor.value, seen, budget, depth + 1);
       }
     }
   } finally {

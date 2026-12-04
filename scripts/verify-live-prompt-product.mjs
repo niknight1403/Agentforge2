@@ -32,11 +32,12 @@ function summarizeFailure(evidence,product){
  }
  return summary;
 }
-export async function liveProof({baseUrl='https://hub.cybersarah-ki.com',email,password,expectedVersion,fetchImpl=fetch,sleep=ms=>new Promise(r=>setTimeout(r,ms)),polls=48}={}){
+export async function liveProof({baseUrl='https://hub.cybersarah-ki.com',email,password,expectedVersion,proofAttempt=1,fetchImpl=fetch,sleep=ms=>new Promise(r=>setTimeout(r,ms)),polls=48}={}){
  const report={result:'INCOMPLETE',phase:'PREFLIGHT',projectId:0,villaId:0,blockers:[]};
  let diagnostics=null;
  try{
   if(!email||!password)throw Error('ADMIN_CREDENTIALS_MISSING');
+  if(!Number.isSafeInteger(proofAttempt)||proofAttempt<1||proofAttempt>2)throw Error('INVALID_PROOF_ATTEMPT');
   const origin=new URL(baseUrl);
   if(origin.protocol!=='https:'||origin.username||origin.password||origin.pathname!=='/'||origin.search||origin.hash)throw Error('INVALID_HUB_ORIGIN');
   let token='';
@@ -58,7 +59,7 @@ export async function liveProof({baseUrl='https://hub.cybersarah-ki.com',email,p
   report.phase='FREE_ONLY';
   requireFreeRoutes(await api('/api/llm/status'));
   report.phase='AUTO_CREATE';
-  const idea='Entwickle eine mobile Web-App mit lokaler Aufgabenliste, Hinzufuegen, Erledigen, Tests, produktivem Web-Build und geprueftem Download. Referenz '+String(process.env.GITHUB_RUN_ID||'live');
+  const idea='Entwickle eine mobile Web-App mit lokaler Aufgabenliste, Hinzufuegen, Erledigen, Tests, produktivem Web-Build und geprueftem Download. Referenz '+String(process.env.GITHUB_RUN_ID||'live')+'-'+String(process.env.GITHUB_RUN_ATTEMPT||'1')+'-'+String(proofAttempt);
   const project=await api('/api/deep/projects',{idea},240000);
   report.projectId=Number(project?.id||0);
   if(project?.intent!=='AUTO_BUILD'||!report.projectId)throw Error('PROMPT_NOT_AUTO_DISPATCHED');
@@ -110,7 +111,7 @@ export async function liveProof({baseUrl='https://hub.cybersarah-ki.com',email,p
  return report;
 }
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
- const report=await liveProof({baseUrl:process.env.VF_HUB_URL||undefined,email:process.env.VF_ADMIN_EMAIL,password:process.env.VF_ADMIN_PASSWORD,expectedVersion:VERSION});
+ const report=await liveProof({baseUrl:process.env.VF_HUB_URL||undefined,email:process.env.VF_ADMIN_EMAIL,password:process.env.VF_ADMIN_PASSWORD,expectedVersion:VERSION,proofAttempt:Number(process.env.VF_E2E_PROOF_ATTEMPT||1)});
  writeFileSync(process.env.VF_E2E_REPORT_PATH||'product-factory-e2e-report.json',JSON.stringify(report,null,2)+'\n');
  console.log(JSON.stringify(report));
  if(report.result!=='COMPLETE')process.exitCode=1;
