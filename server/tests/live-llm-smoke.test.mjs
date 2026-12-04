@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import {verifyLiveLlm} from '../../scripts/live-llm-smoke.mjs';
+import {parseLiveSmokeArgs,verifyLiveLlm} from '../../scripts/live-llm-smoke.mjs';
 import {VERSION} from '../version.mjs';
 
 async function fixture(options={}) {
@@ -40,4 +40,10 @@ test('Voruebergehende Sperre des Masters wird wiederholt statt das Gate zu falen
 });
 test('Dauerhafte Sperre scheitert weiterhin',async()=>{
  await assert.rejects(fixture({busyOnce:true,retryDelaysMs:[]}));
+});
+
+test('Produktnachweis bleibt Standard und wird nur mit dem exakten CLI-Schalter getrennt',()=>{
+ assert.deepEqual(parseLiveSmokeArgs([]),{requireProductAcceptance:true});
+ assert.deepEqual(parseLiveSmokeArgs(['--llm-only']),{requireProductAcceptance:false});
+ for(const args of [['--no-checks'],['--llm-only','--llm-only'],['--llm-only','--unexpected']])assert.throws(()=>parseLiveSmokeArgs(args),/Unsupported/);
 });

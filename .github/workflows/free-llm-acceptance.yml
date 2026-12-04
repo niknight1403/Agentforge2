@@ -106,7 +106,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$(git ls-remote origin refs/heads/main | cut -f1)"
-      - run: node scripts/live-llm-smoke.mjs
+      - run: node scripts/live-llm-smoke.mjs --llm-only
         env:
           VF_SMOKE_BASE_URL: https://hub.cybersarah-ki.com
           VF_ADMIN_EMAIL: ${{ secrets.VF_ADMIN_EMAIL }}

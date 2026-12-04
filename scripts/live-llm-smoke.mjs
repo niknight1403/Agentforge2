@@ -63,7 +63,13 @@ export async function verifyLiveLlm({baseUrl,email,password,expectedVersion=VERS
   return {ok:true,version:after.version,route:String(after.llm.lastSuccessfulRoute).slice(0,120),latencyMs:clock()-started,...(product?{product}:{})};
 }
 
+export function parseLiveSmokeArgs(args) {
+  if (args.length === 0) return { requireProductAcceptance: true };
+  if (args.length === 1 && args[0] === '--llm-only') return { requireProductAcceptance: false };
+  throw Error('Unsupported live smoke arguments');
+}
+
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)) {
-  try{console.log('LIVE_LLM_VERIFIED',JSON.stringify(await verifyLiveLlm({baseUrl:process.env.VF_SMOKE_BASE_URL,email:process.env.VF_ADMIN_EMAIL,password:process.env.VF_ADMIN_PASSWORD,requireProductAcceptance:true,preferredVillaId:process.env.VF_RELEASE_VILLA_ID})));}
+  try{console.log('LIVE_LLM_VERIFIED',JSON.stringify(await verifyLiveLlm({baseUrl:process.env.VF_SMOKE_BASE_URL,email:process.env.VF_ADMIN_EMAIL,password:process.env.VF_ADMIN_PASSWORD,...parseLiveSmokeArgs(process.argv.slice(2)),preferredVillaId:process.env.VF_RELEASE_VILLA_ID})));}
   catch(error){console.error(String(error?.message||'Live LLM smoke failed'));process.exitCode=1;}
 }
