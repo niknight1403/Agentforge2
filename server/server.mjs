@@ -1419,6 +1419,11 @@ async function api(req, res, url) {
     if (villaParam > 0 && !canAccessLinkedVilla(villaParam)) return json(res, 404, {error: 'Villa nicht gefunden'});
     return json(res, 200, telemetrySummary({ villaId: villaParam > 0 ? villaParam : null }));
   }
+  // Legacy Scout proposals are global and have no owner. Do not expose them
+  // to ordinary authenticated accounts; per-Villa evolution is owner-scoped.
+  if (parts[0] === 'api' && parts[1] === 'proposals' && !openMode && !isAdmin) {
+    return json(res, 403, { error: 'Scout-Vorschläge sind Administratoren vorbehalten.', code: 'PROPOSALS_ADMIN_REQUIRED' });
+  }
   if (p === '/api/proposals' && m === 'GET') {
     return json(res, 200, listProposals());
   }
