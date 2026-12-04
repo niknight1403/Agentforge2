@@ -161,3 +161,18 @@ test('Master planning context stays valid JSON, bounds large catalogs and omits 
  assert.ok(json.length<=8000);assert.equal(out.totals.villas,200);assert.ok(!json.includes('sensitive skill body'));assert.deepEqual(JSON.parse(json),out);
  assert.deepEqual(masterPlanningContext(input,'Erkläre die Bedienung').routes,[]);
 });
+
+test('Offline model fails closed with HTTP 503 and no actions',async()=>{
+ const service=createMasterControl({chat:async()=>({offline:true}),createVilla:async()=>{throw Error('unexpected');},isRunning:()=>false,stopVilla:()=>false,startVilla:()=>{},packState,setPackEnabled,toolSpecs:()=>[],emit:()=>{}});
+ let response;
+ await service.handle({method:'POST'},{},new URL('http://localhost/api/master/chat'),async()=>({message:'Wie kann ich das Projekt verbessern?',requestId:'offline-model-regression'}),(_,status,body)=>{response={status,body};});
+ assert.equal(response.status,503);assert.equal(response.body.ok,false);assert.equal(response.body.code,'LLM_UNAVAILABLE');assert.deepEqual(response.body.steps,[]);
+});
+test('Duplicate running master request returns HTTP 202 without accessing missing steps',async()=>{
+ const {service}=control();
+ const requestId='pending-master-regression',message='Wie kann ich das Projekt verbessern?';
+ db.prepare("INSERT INTO control_turns VALUES (?,?,'running',NULL,?)").run(requestId,message,1);
+ let response;
+ await service.handle({method:'POST'},{},new URL('http://localhost/api/master/chat'),async()=>({message,requestId}),(_,status,body)=>{response={status,body};});
+ assert.equal(response.status,202);assert.deepEqual(response.body,{pending:true,requestId});
+});
