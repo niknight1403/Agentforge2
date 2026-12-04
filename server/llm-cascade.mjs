@@ -115,7 +115,22 @@ export function createCascade({routes,key,call,success=()=>{},failure=()=>{},clo
    // cancellation keep concurrent villa starts bounded and stoppable.
    const localQueueWaitMs=opts.priority==='interactive'?finiteLimit(process.env.VF_LLM_INTERACTIVE_LOCAL_QUEUE_WAIT_MS,1500,25,3000):Math.max(25,Math.min(Number(process.env.VF_LLM_LOCAL_QUEUE_WAIT_MS)||90000,120000));
    const cloudQueueWaitMs=opts.priority==='interactive'?finiteLimit(process.env.VF_LLM_INTERACTIVE_QUEUE_WAIT_MS,1500,25,3000):finiteLimit(process.env.VF_LLM_CLOUD_QUEUE_WAIT_MS,250,25,1000);
-   const slotDeadline=proxy?Math.min(deadline,clock()+cloudQueueWaitMs):isLocalRoute(r)?Math.min(deadline,clock()+localQueueWaitMs):Math.min(cloudDeadline,clock()+cloudQueueWaitMs);
+   const alternativeEndpoints=()=>new Set(ordered.slice(ordered.indexOf(r)+1).filter(next=>{
+    const nextEndpoint=normalizeEndpoint(next.base_url);
+    const nextCredential=next.key_env?nextEndpoint+'|'+createHash('sha256').update(String(key(next.key_env))).digest('hex'):'';
+    const nextIdentity=`${nextEndpoint}|${next.model}|${nextCredential||'public'}`;
+    const nextCloud=!isManagedHunterRoute(next)&&!isLocalRoute(next);
+    return nextEndpoint!==endpoint&&!busyEndpoints.has(nextEndpoint)&&!seen.has(nextIdentity)
+     &&(!nextCredential||(credentialBlocks.get(nextCredential)||0)<=clock())
+     &&(routeBlocks.get(nextIdentity)||0)<=clock()
+     &&(!nextCloud||cloudRemaining>0);
+   }).map(next=>normalizeEndpoint(next.base_url)));
+   // Reserve time for independent eligible endpoints rather than letting a
+   // stalled local/proxy request or its queue consume the full deadline.
+   const reservedTime=()=>Math.min(15000*alternativeEndpoints().size,
+     Math.floor(Math.max(0,deadline-clock())/3));
+   const queueDeadline=deadline-((proxy||isLocalRoute(r))?reservedTime():0);
+   const slotDeadline=proxy?Math.min(queueDeadline,clock()+cloudQueueWaitMs):isLocalRoute(r)?Math.min(queueDeadline,clock()+localQueueWaitMs):Math.min(cloudDeadline,clock()+cloudQueueWaitMs);
   // Hintergrundarbeit (Villen) laesst auf jedem Endpunkt eine Spur frei, egal ob
  // lokal oder entfernt. Sonst belegt sie bei Ollama-Knoten alle Plaetze und die
  // interaktive Anfrage bekommt nur BUSY, obwohl das Modell warm ist.
@@ -143,15 +158,7 @@ export function createCascade({routes,key,call,success=()=>{},failure=()=>{},clo
        LLM_UNAVAILABLE, obwohl Modelle erreichbar waren. */
     const localTimeoutMs=Math.max(1000,Math.min(Number(process.env.VF_LLM_LOCAL_TIMEOUT_MS)||60000,180000));
     const defaultMs=proxy?finiteLimit(process.env.VF_FREE_ROUTE_HUNTER_TIMEOUT_MS,60000,1000,180000):isLocalRoute(r)?localTimeoutMs:Math.max(500,Math.min(Number(process.env.VF_LLM_CLOUD_TIMEOUT_MS)||25000,60000));
-    // Preserve time for a different local endpoint during interactive requests.
-    // Background generation and the final available endpoint keep their budget.
-    const hasLocalAlternative=(proxy||(opts.priority==='interactive'&&isLocalRoute(r)))&&ordered.slice(ordered.indexOf(r)+1).some(next=>{
-     const nextEndpoint=normalizeEndpoint(next.base_url);
-     const nextCredential=next.key_env?nextEndpoint+'|'+createHash('sha256').update(String(key(next.key_env))).digest('hex'):'';
-     const nextIdentity=`${nextEndpoint}|${next.model}|${nextCredential||'public'}`;
-     return isLocalRoute(next)&&nextEndpoint!==endpoint&&!busyEndpoints.has(nextEndpoint)&&!seen.has(nextIdentity)&&(!nextCredential||(credentialBlocks.get(nextCredential)||0)<=clock());
-    });
-    const attemptBudget=hasLocalAlternative?Math.max(1,proxy ? (deadline-clock())-Math.min(15000,Math.floor((deadline-clock())/3)) : Math.floor((deadline-clock())/2)):Infinity;
+    const attemptBudget=(proxy||isLocalRoute(r))?Math.max(1,deadline-clock()-reservedTime()):Infinity;
     const timeoutMs=Math.max(1,Math.min(Number(opts.timeoutMs)||defaultMs,defaultMs,attemptBudget,(cloudEdge?cloudDeadline:deadline)-clock()));
     const out=await withOtelSpan('llm.provider.request',{
      'llm.provider':String(r.provider||'unknown'),

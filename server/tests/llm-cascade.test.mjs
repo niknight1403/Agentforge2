@@ -422,3 +422,28 @@ test('Queued request skips a credential blocked while waiting for a permit',asyn
  }
  assert.equal(isLocalRoute({base_url:'http://127.0.0.1:11434/v1'}),true);
  });
+
+test('Slow local requests leave time for eligible independent cloud fallback',async()=>{
+ let time=0;const seen=[];
+ const rows=[route(1,'ollama'),route(2,'gemini')];
+ const run=makeCascade({routes:()=>rows,key:()=>'',clock:()=>time,call:async(r,_,opts)=>{
+  seen.push([r.provider,opts.timeoutMs]);
+  if(r.provider==='ollama'){time+=opts.timeoutMs;throw Object.assign(Error('local timeout'),{name:'TimeoutError'});}
+  return answer;
+ }});
+ const result=await run([],{strategy:'LOCAL_FIRST',priority:'interactive',totalTimeoutMs:60000});
+ assert.equal(result.content,answer.content);
+ assert.deepEqual(seen.map(x=>x[0]),['ollama','gemini']);
+ assert.ok(seen[0][1]<=45000);
+ assert.ok(seen[1][1]>=15000);
+});
+test('A stalled first local endpoint cannot consume time reserved for the next local endpoint',async()=>{
+ let time=0;const seen=[];
+ const run=makeCascade({routes:()=>[route(1,'ollama'),route(2,'lmstudio')],key:()=>'',clock:()=>time,call:async(r,_,opts)=>{
+  seen.push(r.id);
+  if(r.id===1){time+=opts.timeoutMs;throw Object.assign(Error('local timeout'),{name:'TimeoutError'});}
+  assert.ok(opts.timeoutMs>0);return answer;
+ }});
+ assert.equal((await run([],{priority:'interactive',totalTimeoutMs:60000})).content,answer.content);
+ assert.deepEqual(seen,[1,2]);
+});
