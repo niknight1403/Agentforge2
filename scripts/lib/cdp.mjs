@@ -115,7 +115,15 @@ export async function launchChrome({ port = 0, width = 1440, height = 960, chrom
   let version = null, lastProbe = 'not attempted';
   while (performance.now() < deadline) {
     if(spawnError){try{rmSync(profileDir,{recursive:true,force:true});}catch{}throw new Error('Chrome konnte nicht gestartet werden: '+spawnError.code);}
-    if(!base){try{const selected=Number(readFileSync(join(profileDir,'DevToolsActivePort'),'utf8').split('\n')[0]);if(Number.isInteger(selected)&&selected>0&&selected<65536){port=selected;base=`http://127.0.0.1:${port}`;}}catch{}}
+    let profileSocket = null;
+    try {
+      const [rawPort, socketPath] = readFileSync(join(profileDir, 'DevToolsActivePort'), 'utf8').trim().split(/\r?\n/);
+      const selected = Number(rawPort);
+      if (Number.isInteger(selected) && selected > 0 && selected < 65536 && /^\/devtools\/browser\/[\w-]+$/.test(socketPath || '')) {
+        if (!base) { port = selected; base = `http://127.0.0.1:${port}`; }
+        if (selected === port) profileSocket = `ws://127.0.0.1:${port}${socketPath}`;
+      }
+    } catch { /* Chrome may not yet have written its profile marker. */ }
     if (proc.exitCode != null || proc.signalCode != null) throw new Error(`Chrome beendet (Code ${proc.exitCode}, Signal ${proc.signalCode}): ${stderr.slice(-400)}`);
     // Chrome reports the browser-specific debugger socket on stderr. It also
     // provides the selected port when DevToolsActivePort is not written.
@@ -123,13 +131,13 @@ export async function launchChrome({ port = 0, width = 1440, height = 960, chrom
     if (!base && advertised) { port = Number(advertised[2]); base = `http://127.0.0.1:${port}`; }
     try {
       if(!base){await delay(120);continue;}
-      const res = await requestJson(`${base}/json/version`, { timeout: Math.max(1, Math.min(3000, deadline - performance.now())) });
+      const res = await requestJson(`${base}/json/version`, { timeout: Math.max(1, Math.min(3000, Math.ceil(deadline - performance.now()))) });
       const socket = res.json?.webSocketDebuggerUrl;
       lastProbe = `HTTP ${res.status}`;
       // A random service on the chosen port must not satisfy the readiness gate.
       if (res.ok && typeof res.json?.Browser === 'string' && typeof socket === 'string' &&
           socket.startsWith(`ws://127.0.0.1:${port}/devtools/browser/`) &&
-          advertised && socket === advertised[1]) { version = res.json; break; }
+          (socket === advertised?.[1] || socket === profileSocket)) { version = res.json; break; }
     } catch (error) { lastProbe = error?.code || error?.name || 'request failed'; }
     await delay(250);
   }
