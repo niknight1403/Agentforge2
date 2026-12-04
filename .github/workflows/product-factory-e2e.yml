@@ -24,7 +24,7 @@ jobs:
        github.event.workflow_run.head_branch == 'main' &&
        github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
         with:
@@ -57,22 +57,25 @@ jobs:
       - name: Verify proof policy in unit tests
         if: steps.scope.outputs.run == 'true'
         run: node --test server/tests/production-prompt-e2e.test.mjs
-      - name: Run real single-prompt Villa build and download proof
+      - name: Run two independent real prompt-to-product proofs
         if: steps.scope.outputs.run == 'true'
         env:
           VF_ADMIN_EMAIL: ${{ secrets.VF_ADMIN_EMAIL }}
           VF_ADMIN_PASSWORD: ${{ secrets.VF_ADMIN_PASSWORD }}
           VF_HUB_URL: https://hub.cybersarah-ki.com
-          VF_E2E_REPORT_PATH: product-factory-e2e-report.json
         run: |
           set -euo pipefail
+          for attempt in 1 2; do
+            test "$(git rev-parse HEAD)" = "$(git ls-remote origin refs/heads/main | cut -f1)"
+            VF_E2E_PROOF_ATTEMPT="$attempt" VF_E2E_REPORT_PATH="product-factory-e2e-report-$attempt.json" node scripts/verify-live-prompt-product.mjs
+          done
           test "$(git rev-parse HEAD)" = "$(git ls-remote origin refs/heads/main | cut -f1)"
-          node scripts/verify-live-prompt-product.mjs
+          node --input-type=module -e 'import {readFileSync} from "node:fs"; const [a,b]=[1,2].map(n=>JSON.parse(readFileSync(`product-factory-e2e-report-${n}.json`,"utf8"))); if([a,b].some(r=>r.result!=="COMPLETE"||r.phase!=="DELIVERED_VERIFIED"||!Number.isSafeInteger(r.projectId)||r.projectId<1||!Number.isSafeInteger(r.villaId)||r.villaId<1)||a.projectId===b.projectId||a.villaId===b.villaId)throw Error("INDEPENDENT_PRODUCT_PROOFS_MISSING");'
       - name: Archive verified result or actual blockers
         if: always() && steps.scope.outputs.run == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: production-product-proof-${{ github.run_id }}
-          path: product-factory-e2e-report.json
+          path: product-factory-e2e-report-*.json
           if-no-files-found: warn
           retention-days: 14
