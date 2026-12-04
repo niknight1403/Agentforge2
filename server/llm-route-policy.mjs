@@ -1,8 +1,8 @@
 const PROVIDERS = Object.freeze({
-  groq: { hosts: ['api.groq.com'], keyEnvs: ['GROQ_API_KEY'] },
+  groq: { hosts: ['api.groq.com'], keyEnvs: ['GROQ_API_KEY', 'GROQ_API_KEY_2', 'GROQ_API_KEY_3', 'GROQ_API_KEY_4', 'GROQ_API_KEY_5'] },
   cerebras: { hosts: ['api.cerebras.ai'], keyEnvs: ['CEREBRAS_API_KEY'] },
-  gemini: { hosts: ['generativelanguage.googleapis.com'], keyEnvs: ['GEMINI_API_KEY', 'GOOGLE_API_KEY'] },
-  'gemini-openai': { hosts: ['generativelanguage.googleapis.com'], keyEnvs: ['GEMINI_API_KEY', 'GOOGLE_API_KEY'] },
+  gemini: { hosts: ['generativelanguage.googleapis.com'], keyEnvs: ['GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GEMINI_API_KEY_2', 'GEMINI_API_KEY_3'] },
+  'gemini-openai': { hosts: ['generativelanguage.googleapis.com'], keyEnvs: ['GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GEMINI_API_KEY_2', 'GEMINI_API_KEY_3'] },
   mistral: { hosts: ['api.mistral.ai'], keyEnvs: ['MISTRAL_API_KEY'] },
   openrouter: { hosts: ['openrouter.ai'], keyEnvs: ['OPENROUTER_API_KEY'] },
   huggingface: { hosts: ['router.huggingface.co'], keyEnvs: ['HF_TOKEN', 'HUGGINGFACE_API_KEY'] },
@@ -23,15 +23,23 @@ const PROVIDERS = Object.freeze({
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
 
 export function validateLlmRouteInput(input = {}) {
-  const provider = String(input.provider || '').trim().toLowerCase();
-  const policy = Object.hasOwn(PROVIDERS, provider) ? PROVIDERS[provider] : undefined;
-  if (!policy) return { ok: false, error: 'PROVIDER_NOT_ALLOWED' };
+  let provider = String(input.provider || '').trim().toLowerCase();
+  if (provider !== 'openai-compatible' && !Object.hasOwn(PROVIDERS, provider)) return { ok: false, error: 'PROVIDER_NOT_ALLOWED' };
 
   const raw = String(input.baseUrl || '').trim();
   if (!raw || raw.length > 2048) return { ok: false, error: 'ENDPOINT_INVALID' };
   let url;
   try { url = new URL(raw); } catch { return { ok: false, error: 'ENDPOINT_INVALID' }; }
   if (url.username || url.password || url.search || url.hash) return { ok: false, error: 'ENDPOINT_INVALID' };
+  // Legacy generic routes may resolve only to these known provider hosts.
+  // All normal HTTPS, port, path and provider-specific credential checks still apply.
+  if (provider === 'openai-compatible') {
+    const host = url.hostname.toLowerCase();
+    if (host === 'api.groq.com') provider = 'groq';
+    else if (host === 'generativelanguage.googleapis.com') provider = 'gemini-openai';
+    else return { ok: false, error: 'PROVIDER_NOT_ALLOWED' };
+  }
+  const policy = PROVIDERS[provider];
   // Modal endpoints remain categorically blocked until deployment ownership is independently approved.
   if (provider === 'modal') return { ok: false, error: 'CUSTOM_MODAL_ENDPOINT_REQUIRES_DEPLOYMENT_APPROVAL' };
 
