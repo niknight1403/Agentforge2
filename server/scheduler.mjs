@@ -182,7 +182,7 @@ function pump(preserveFront = 0) {
     const id = queue.shift();
     reservedResumes.delete(Number(id));
     const villa=db.prepare('SELECT status, autonomy FROM villas WHERE id=?').get(id);
-    if(active.has(id)||!villa||villa.autonomy!==1||!['RUNNING','WAITING_FOR_MODEL'].includes(villa.status)){runOptions.delete(id);continue;}
+    if(!focusDecision(id).allowed||active.has(id)||!villa||villa.autonomy!==1||!['RUNNING','WAITING_FOR_MODEL'].includes(villa.status)){runOptions.delete(id);continue;}
     active.add(id);
     const generation = generations.get(id) || 0;
     const failed = (err) => {
@@ -236,7 +236,7 @@ function pump(preserveFront = 0) {
 export function enqueueVillas(ids) {
   for (const id of ids) {
     const villaId = Number(id);
-    if (Number.isSafeInteger(villaId) && villaId > 0 && !active.has(villaId) && !queue.includes(villaId)) queue.push(villaId);
+    if (Number.isSafeInteger(villaId) && villaId > 0 && focusDecision(villaId).allowed && !active.has(villaId) && !queue.includes(villaId)) queue.push(villaId);
   }
   pump(Math.max(0, SLOTS() - occupiedSlots()));
   return schedulerStatus();
