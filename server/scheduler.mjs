@@ -244,7 +244,12 @@ export function enqueueVillas(ids) {
 
 /** Einheitlicher Einstieg: alle automatischen und manuellen Starts laufen
  *  ueber denselben Scheduler (maximal zwei reservierte Ausfuehrungsspuren). */
-export function scheduleVilla(id, { concurrency = 0, maxRounds = 6, force = false } = {}) {
+export function scheduleVilla(id, { concurrency = 0, maxRounds = 6, force = false, explicitUserStart = false } = {}) {
+  const current = db.prepare('SELECT status, autonomy FROM villas WHERE id=?').get(Number(id));
+  if (!current || current.status === 'ARCHIVED' || current.status === 'STOPPING' ||
+      (!explicitUserStart && ['PAUSED','STOPPED'].includes(current.status) && current.autonomy === 0)) {
+    return { ...schedulerStatus(), refused: Number(id), refusedCode: 'VILLA_LIFECYCLE_BLOCKED', refusedMessage: 'Villa ist nicht startberechtigt.' };
+  }
   // Projekt-Fokus (Nikos Auftrag 2026-11-02): Solange ein Fokus steht, starten
   // nur die Fokus-Villen. Die Absage nennt den Grund, statt still nichts zu tun.
   releaseFocusIfComplete();
@@ -256,7 +261,7 @@ export function scheduleVilla(id, { concurrency = 0, maxRounds = 6, force = fals
   // HTTP- und Master-Pfade autonomy=1, obwohl der Scheduler den Start danach
   // mit FOCUS_ACTIVE ablehnte. Solche abgelehnten Starts blieben dadurch als
   // scheinbar laufende Villen in der DB und belegten den Abschluss-Sweep.
-  db.prepare("UPDATE villas SET autonomy=1, status=CASE WHEN status='PAUSED' THEN 'RUNNING' ELSE status END, updated_at=? WHERE id=?").run(Date.now(), Number(id));
+  db.prepare("UPDATE villas SET autonomy=1, status=CASE WHEN status IN ('PAUSED','STOPPED') THEN 'RUNNING' ELSE status END, updated_at=? WHERE id=?").run(Date.now(), Number(id));
   if (force) {
     const timer = retryTimers.get(Number(id));
     if (timer) clearTimeout(timer);
