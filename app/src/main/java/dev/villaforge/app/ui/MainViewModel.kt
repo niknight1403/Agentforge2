@@ -5,6 +5,10 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.villaforge.app.net.ChatMessage
 import dev.villaforge.app.net.HubClient
+import dev.villaforge.app.net.HubException
+import dev.villaforge.app.core.DeepWorkspaceState
+import kotlinx.coroutines.CancellationException
+import java.io.IOException
 import dev.villaforge.app.net.DeepProject
 import dev.villaforge.app.net.DeepMessage
 import dev.villaforge.app.net.DeepAttachment
@@ -37,7 +41,7 @@ data class UiState(
     /** Deep-Agent: Nachrichten des aktiven Projekts. */
     val deepMessages: List<DeepMessage> = emptyList(),
     /** Deep-Agent: Live-Workspace (Gates, Vorschau, Admin-Werkzeuge). */
-    val deepWorkspace: org.json.JSONObject? = null,
+    val deepWorkspace: DeepWorkspaceState = DeepWorkspaceState(),
     /** Deep-Agent: noch nicht gesendete Anhaenge. */
     val deepPendingAttachments: List<DeepAttachment> = emptyList(),
     /** SSE-Verbindung zum Hub aktiv (Live-Ereignisse fließen). */
@@ -172,10 +176,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Projekt-Verlauf laden. */
     fun loadDeepProjects() = viewModelScope.launch {
+        val scope = deepAccessSequence
         try {
             val list = client.deepProjects()
-            _state.update { it.copy(deepProjects = list) }
-        } catch (_: Exception) { /* still - beim naechsten Refresh */ }
+            _state.update { if (deepAccessSequence == scope) it.copy(deepProjects = list) else it }
+        } catch (e: Exception) { if (e is CancellationException) throw e }
     }
 
     /** Neues Projekt anlegen (neuer Deep Agent). */
@@ -194,24 +199,29 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Projekt oeffnen: die Navigation darf niemals alte Projektdaten anzeigen. */
     private var requestedDeepProjectId: Long? = null
+    private var deepOpenSequence = 0L
+    private var deepAccessSequence = 0L
+    private var deepWorkspaceSequence = 0L
 
     fun openDeepProject(id: Long) {
         requestedDeepProjectId = id
+        val openSequence = ++deepOpenSequence
+        ++deepWorkspaceSequence
         _state.update { it.copy(
             deepActiveProject = null,
             deepOpeningProjectId = id,
             deepOpenError = null,
             deepMessages = emptyList(),
             deepPendingAttachments = emptyList(),
-            deepWorkspace = null
+            deepWorkspace = DeepWorkspaceState()
         ) }
         viewModelScope.launch {
             try {
                 val (project, messages) = client.deepProjectDetail(id)
                 // An older response must not replace the project selected afterward.
-                if (requestedDeepProjectId != id) return@launch
+                if (requestedDeepProjectId != id || deepOpenSequence != openSequence) return@launch
                 _state.update { current ->
-                    if (requestedDeepProjectId != id) current else current.copy(
+                    if (requestedDeepProjectId != id || deepOpenSequence != openSequence) current else current.copy(
                         deepActiveProject = project,
                         deepOpeningProjectId = null,
                         deepOpenError = null,
@@ -220,7 +230,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 refreshDeepWorkspace(id)
             } catch (e: Exception) {
-                if (requestedDeepProjectId == id) _state.update { current ->
+                if (e is CancellationException) throw e
+                if (requestedDeepProjectId == id && deepOpenSequence == openSequence) _state.update { current ->
                     current.copy(deepOpenError = e.message?.take(180) ?: "Hub nicht erreichbar")
                 }
             }
@@ -229,17 +240,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Holt neue Chat-Nachrichten nach, ohne Eingabe-Anhänge oder Chat-Zustand zu löschen. */
     suspend fun refreshDeepMessages(id: Long) {
-        if (_state.value.busy) return
+        if (_state.value.busy || _state.value.deepActiveProject?.id != id) return
+        val openSequence = deepOpenSequence
         try {
             val (project, messages) = client.deepProjectDetail(id)
             _state.update { current ->
-                if (current.deepActiveProject?.id != id || current.busy) current
+                if (deepOpenSequence != openSequence || current.deepActiveProject?.id != id || current.busy) current
                 else {
                     val localOnly = current.deepMessages.filter { it.id == 0L }
                     current.copy(deepActiveProject = project, deepMessages = messages + localOnly)
                 }
             }
-        } catch (_: Exception) { }
+        } catch (e: Exception) { if (e is CancellationException) throw e }
     }
 
     /** Startet die autonome Umsetzung und bleibt bewusst im Entwicklungs-Workspace. */
@@ -266,19 +278,46 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         } finally { _state.update { it.copy(busy = false) } }
     }
 
-    /** Aktualisiert den belegten Projektstatus und die installierten Laufzeit-Werkzeuge. */
+    /** Aktualisiert Projektabnahme und optionale Admin-Werkzeuge unabhängig. */
     suspend fun refreshDeepWorkspace(id: Long) {
+        if (_state.value.deepActiveProject?.id != id) return
+        val sequence = ++deepWorkspaceSequence
+        fun update(transform: (DeepWorkspaceState) -> DeepWorkspaceState) {
+            _state.update { current ->
+                if (sequence == deepWorkspaceSequence && current.deepActiveProject?.id == id)
+                    current.copy(deepWorkspace = transform(current.deepWorkspace))
+                else current
+            }
+        }
         try {
-            val workspace = client.deepWorkspace(id)
-            _state.update { current ->
-                if (current.deepActiveProject?.id == id) current.copy(deepWorkspace = workspace) else current
-            }
+            val completion = client.deepWorkspaceCompletion(id)
+            update { it.completionLoaded(completion) }
         } catch (e: Exception) {
-            _state.update { current ->
-                if (current.deepActiveProject?.id == id) current.copy(
-                    deepWorkspace = org.json.JSONObject().put("error", e.message ?: "Workspace-Status nicht erreichbar")
-                ) else current
-            }
+            if (e is CancellationException) throw e
+            val httpCode = (e as? HubException)?.code
+            update { it.completionFailed(e is IOException, httpCode) }
+            return
+        }
+        if (sequence != deepWorkspaceSequence || _state.value.deepActiveProject?.id != id) return
+        try {
+            val inventory = client.deepRuntimeInventory()
+            update { it.inventoryLoaded(inventory) }
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            update { it.inventoryFailed((e as? HubException)?.code) }
+        }
+    }
+
+    /** Besitz- und Servergrenzen gelten auch für noch laufende Antworten. */
+    private fun clearDeepAccessState() {
+        ++deepAccessSequence
+        requestedDeepProjectId = null
+        ++deepOpenSequence
+        ++deepWorkspaceSequence
+        _state.update {
+            it.copy(deepProjects = emptyList(), deepActiveProject = null, deepOpeningProjectId = null,
+                deepOpenError = null, deepMessages = emptyList(), deepPendingAttachments = emptyList(),
+                deepWorkspace = DeepWorkspaceState())
         }
     }
 
@@ -291,6 +330,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     deepProjects = it.deepProjects.filterNot { project -> project.id == id },
                     deepActiveProject = if (it.deepActiveProject?.id == id) null else it.deepActiveProject,
                     deepMessages = if (it.deepActiveProject?.id == id) emptyList() else it.deepMessages,
+                    deepWorkspace = if (it.deepActiveProject?.id == id) DeepWorkspaceState() else it.deepWorkspace,
                     message = "Deep-Projekt gelöscht. Eine bereits übergebene Villa bleibt separat erhalten."
                 )
             }
@@ -366,6 +406,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun sendDeep(text: String) = viewModelScope.launch {
         if (_state.value.busy) return@launch
         val projectId = state.value.deepActiveProject?.id ?: return@launch
+        val openSequence = deepOpenSequence
         val attachments = state.value.deepPendingAttachments
         val userMsg = DeepMessage(
             id = System.currentTimeMillis(),
@@ -388,12 +429,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val updatedProject = if (activeProject != null && activeProject.id == projectId && developedVillaId > 0) {
                     activeProject.copy(villaId = developedVillaId)
                 } else activeProject
-                if (activeProject?.id != projectId) current.copy(busy = false)
+                if (deepOpenSequence != openSequence || activeProject?.id != projectId) current.copy(busy = false)
                 else current.copy(deepMessages = current.deepMessages + reply, deepActiveProject = updatedProject, busy = false)
             }
         } catch (e: Exception) {
             _state.update { current ->
-                if (current.deepActiveProject?.id != projectId) current.copy(busy = false)
+                if (deepOpenSequence != openSequence || current.deepActiveProject?.id != projectId) current.copy(busy = false)
                 else current.copy(busy = false, deepMessages = current.deepMessages + DeepMessage(
                     0, "assistant", "Fehler: ${e.message ?: "Hub nicht erreichbar"}", "", System.currentTimeMillis()))
             }
@@ -588,13 +629,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         } catch (e: dev.villaforge.app.net.HubException) {
             throw Exception(if (e.code == 401 || e.code == 403) "E-Mail oder Passwort falsch." else e.message)
         }
+        clearDeepAccessState()
         _state.update { it.copy(message = "Angemeldet als ${email.trim()}", error = null, needsLogin = false) }
+        loadDeepProjects()
         startEventStream()
         refreshAll()
     }
 
     fun logout() {
         client.logout()
+        clearDeepAccessState()
         _state.update { it.copy(message = "Abgemeldet") }
     }
 
@@ -603,14 +647,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Speichert den optionalen Hub-Token und verbindet SSE neu. */
     fun saveApiToken(token: String) {
         client.apiToken = token
+        clearDeepAccessState()
+        loadDeepProjects()
         startEventStream()
         refreshAll()
     }
 
     fun saveServerUrl(url: String) {
         client.baseUrl = url
+        clearDeepAccessState()
         _state.update { it.copy(serverUrl = client.serverUrl) }
         startEventStream() // SSE auf die neue Hub-Adresse umziehen
+        loadDeepProjects()
         refreshAll()
     }
 
