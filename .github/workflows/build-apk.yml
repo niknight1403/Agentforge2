@@ -322,6 +322,7 @@ jobs:
             echo "::error::Verified release notes are missing or have the wrong heading."
             exit 1
           fi
-          gh release create "$TAG" release-assets/apk/VillaForge.apk release-assets/web/VillaForge-Web.zip \
+          (cd release-assets/apk && sha256sum VillaForge.apk > VillaForge.apk.sha256)
+          gh release create "$TAG" release-assets/apk/VillaForge.apk release-assets/apk/VillaForge.apk.sha256 release-assets/web/VillaForge-Web.zip \
             --target "$VF_BUILD_SHA" --repo "$GITHUB_REPOSITORY" \
             --title "VillaForge $TAG" --notes-file "$NOTES"

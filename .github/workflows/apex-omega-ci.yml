@@ -3,7 +3,7 @@ on:
   pull_request:
     branches: [main, feat/mcp-orchestration-registry, feat/mcp-stdio-runtime-adapter]
   push:
-    branches: [feature/apex-omega-ultra-agent]
+    branches: [main, feature/apex-omega-ultra-agent]
 permissions:
   contents: read
 jobs:
