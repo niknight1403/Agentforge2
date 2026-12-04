@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { db, now } from '../db.mjs';
 import { createUser, createSession } from '../auth.mjs';
+import { auditQuantumHub } from '../../scripts/quantum-hub-audit.mjs';
 
 test('Scout decisions, session status and Villa chat reflect real persisted HTTP state', async (t) => {
   process.env.PORT = '0';
@@ -57,6 +58,26 @@ test('Scout decisions, session status and Villa chat reflect real persisted HTTP
   // Keep the real HTTP server, database and router. Remove routes only in this
   // temporary test database, so no upstream model or fake model is contacted.
   const base = `http://127.0.0.1:${server.address().port}`;
+  const publicAudit = await auditQuantumHub({ baseUrl: base });
+  assert.equal(publicAudit.verdict, 'PUBLIC_HEALTH_ONLY');
+  assert.equal(publicAudit.health.status, 200);
+  assert.equal(publicAudit.providerInferenceVerified, false);
+  assert.equal(publicAudit.mobileUiVerified, false);
+  assert.equal(publicAudit.routeInventory, null);
+  const mismatch = await auditQuantumHub({ baseUrl: base, expectedRoutes: 999_999 });
+  assert.equal(mismatch.verdict, 'FAIL');
+  const denied = await auditQuantumHub({ baseUrl: base, token: 'invalid-test-session' });
+  assert.equal(denied.verdict, 'AUTH_REQUIRED');
+  assert.equal(denied.routeInventory, null);
+  const inventory = await auditQuantumHub({ baseUrl: base, token: admin });
+  assert.equal(inventory.authenticated, true);
+  assert.equal(inventory.routeInventory.schemaOk, true);
+  assert.ok(inventory.routeInventory.routes.length > 0);
+  for (const route of inventory.routeInventory.routes) {
+    assert.deepEqual(Object.keys(route).sort(), ['configured', 'eligible', 'free', 'id']);
+  }
+  assert.equal(JSON.stringify(inventory).includes(admin), false);
+  await assert.rejects(auditQuantumHub({ baseUrl: 'https://name:password@example.invalid/' }), /Hub base/);
   const session = await fetch(`${base}/api/auth/me`, { signal: AbortSignal.timeout(10_000) });
   assert.deepEqual(await session.json(), { open: false, user: null });
   const villaId = Number(db.prepare('INSERT INTO villas (name, idea, status, max_agents, autonomy, created_at, updated_at) VALUES (?,?,?,?,?,?,?)')
