@@ -557,8 +557,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private var activeRequests = 0
+
     private fun run(block: suspend () -> Unit) {
         viewModelScope.launch {
+            activeRequests++
             _state.update { it.copy(busy = true, error = null) }
             try {
                 block()
@@ -575,7 +578,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 _state.update { it.copy(error = "Hub nicht erreichbar ($reason)", healthText = "Fehler: ${e.javaClass.simpleName}") }
                 scheduleReconnect()
             } finally {
-                _state.update { it.copy(busy = false) }
+                activeRequests--
+                _state.update { it.copy(busy = activeRequests > 0) }
             }
         }
     }
