@@ -337,7 +337,7 @@ export async function deepChat(projectId, userMessage, attachments = [], { chatF
       if (reply) offline = false;
       if (!reply) { offline = true; if (attempt < 3) { await new Promise((r) => setTimeout(r, 15_000)); } }
     } catch (error) {
-      if(error.code==='LLM_UNAVAILABLE') { offline = true; break; }
+      if (error?.code === 'LLM_UNAVAILABLE') offline = true;
       if (attempt < 3) await new Promise((r) => setTimeout(r, 15_000));
     }
   }
