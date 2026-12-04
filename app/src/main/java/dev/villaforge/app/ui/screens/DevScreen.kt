@@ -159,7 +159,13 @@ private fun LiveTab(state: UiState, viewModel: MainViewModel) {
                             request: android.webkit.WebResourceRequest
                         ): android.webkit.WebResourceResponse? {
                             val u = request.url.toString()
-                            return if (u.startsWith(state.serverUrl.trimEnd('/'))) {
+                            val target = request.url
+                            val origin = android.net.Uri.parse(state.serverUrl)
+                            fun effectivePort(uri: android.net.Uri): Int = if (uri.port != -1) uri.port else if (uri.scheme.equals("https", true)) 443 else 80
+                            val sameOrigin = target.scheme.equals(origin.scheme, true) &&
+                                target.host != null && target.host.equals(origin.host, true) &&
+                                effectivePort(target) == effectivePort(origin) && target.userInfo == null
+                            return if (sameOrigin) {
                                 viewModel.previewResource(u) ?: super.shouldInterceptRequest(view, request)
                             } else super.shouldInterceptRequest(view, request)
                         }
