@@ -452,3 +452,24 @@ test('DeepAgent preview resolves the default workspace of a linked Villa without
   try { assert.match(readFileSync(preview.fd,'utf8'), /Default Villa Workspace/); }
   finally { closeSync(preview.fd); }
 });
+
+
+test('DeepAgent retries a transient thrown LLM_UNAVAILABLE and returns a real plan', async (t) => {
+  const project = await createDeepProject('Eine App mit vorübergehendem Provider-Ausfall', { chatFn: reply });
+  let calls = 0;
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const resultPromise = deepChat(project.id, 'Erstelle einen konkreten Entwicklungsplan', [], {
+    chatFn: async () => {
+      if (++calls === 1) throw Object.assign(new Error('Temporary route failure'), { code: 'LLM_UNAVAILABLE' });
+      return reply();
+    }
+  });
+  for (let i = 0; i < 10 && calls < 1; i++) await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls, 1);
+  await new Promise(resolve => setImmediate(resolve));
+  t.mock.timers.tick(15000);
+  const result = await resultPromise;
+  assert.equal(calls, 2);
+  assert.equal(result.offline, false);
+  assert.match(result.reply, /Bauplan: MVP/);
+});
