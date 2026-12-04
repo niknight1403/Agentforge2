@@ -9,6 +9,8 @@ import { join,resolve } from 'node:path';
 const dir=mkdtempSync(join(tmpdir(),'vf-master-api-'));
 const port=34000+Math.floor(Math.random()*3000),base=`http://127.0.0.1:${port}`;
 let child;
+let startupError;
+let startupExit;
 async function call(path,body){const r=await fetch(base+path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});return {status:r.status,body:await r.json()};}
 before(async()=>{
  process.env.VF_DB=join(dir,'hub.db');
@@ -16,7 +18,13 @@ before(async()=>{
  db.prepare('INSERT INTO routes(name,provider,base_url,model,enabled) VALUES (?,?,?,?,?)').run('test-offline','offline','','offline',1);
  db.close();
  child=spawn(process.execPath,['server/server.mjs'],{cwd:resolve(import.meta.dirname,'../..'),env:{...process.env,VF_DB:join(dir,'hub.db'),VF_WORKSPACE:join(dir,'work'),HOST:'127.0.0.1',PORT:String(port),VF_RESUME:'0',VF_OPEN_MODE:'1',VF_RATE_WAIT_MS:'1'},stdio:'ignore'});
- for(let i=0;i<150;i++){try{if((await fetch(base+'/api/health')).ok){
+ child.once('error', error => { startupError = error.code || error.name; });
+ child.once('exit', (code, signal) => { startupExit = { code, signal }; });
+ for(let i=0;i<450;i++){
+ if(startupError || startupExit) throw new Error(`Hub exited during startup: ${JSON.stringify({startupError,startupExit})}`);
+ let ready=false;
+ try { ready=(await fetch(base+'/api/health',{signal:AbortSignal.timeout(1000)})).ok; } catch {}
+ if(ready){
   // Server startup seeds free/local routes. Explicitly disable real routes
   // so this HTTP test is deterministic even on a host running Ollama.
   const isolated=new DatabaseSync(join(dir,'hub.db'));
@@ -25,7 +33,7 @@ before(async()=>{
    assert.equal(isolated.prepare("SELECT COUNT(*) AS n FROM routes WHERE enabled=1 AND provider != 'offline'").get().n,0);
   } finally { isolated.close(); }
   return;
- }}catch{}await new Promise(r=>setTimeout(r,100));}throw new Error('Hub startup failed');
+ }await new Promise(r=>setTimeout(r,100));}throw new Error('Hub startup readiness deadline exceeded');
 });
 after(async()=>{if(child?.exitCode===null){child.kill('SIGTERM');await new Promise(r=>{child.once('exit',r);setTimeout(()=>{child.kill('SIGKILL');r();},1500).unref();});}rmSync(dir,{recursive:true,force:true});});
 test('Master API: status, honest LLM outage, stable retry, history, suggestions and archive',async()=>{
