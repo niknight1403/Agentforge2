@@ -181,6 +181,13 @@ class HubClient(context: Context) {
         })
         .build()
 
+    private val mutationHttp = http.newBuilder().retryOnConnectionFailure(false).build()
+    private val previewHttp = mutationHttp.newBuilder()
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .callTimeout(20, TimeUnit.SECONDS)
+        .build()
+
     var baseUrl: String
         get() {
             val saved = prefs.getString(KEY_BASE, DEFAULT_BASE) ?: DEFAULT_BASE
@@ -256,7 +263,8 @@ class HubClient(context: Context) {
         try {
             executeOnce(method, path, body)
         } catch (e: java.io.IOException) {
-            // Netzwerk-Kurzstoerung: einmal kurz warten und still neu versuchen.
+            // Mutations may already have reached the server; never replay them after I/O errors.
+            if (method != "GET" && method != "HEAD") throw e
             delay(800)
             executeOnce(method, path, body)
         } catch (e: HubException) {
@@ -277,7 +285,8 @@ class HubClient(context: Context) {
                 "PATCH" -> builder.patch((body ?: JSONObject()).toString().toRequestBody(JSON))
                 else -> builder.method(method, null)
             }
-            http.newCall(builder.build()).execute().use { res ->
+            val transport = if (method == "GET" || method == "HEAD") http else mutationHttp
+            transport.newCall(builder.build()).execute().use { res ->
                 val text = res.body?.string().orEmpty()
                 if (!res.isSuccessful) throw HubException(res.code, text.take(300))
                 text
@@ -633,19 +642,40 @@ class HubClient(context: Context) {
         )
     }
 
-    /** Laedt eine URL mit Auth-Header und liefert sie als WebView-Ressource (Live-Ansicht).
-     *  Behebt weisse Seite: Skripte/CSS laden sonst ohne Auth (401). */
-    fun webResource(url: String): android.webkit.WebResourceResponse? = try {
-        val req = okhttp3.Request.Builder().url(url)
-            .header("Authorization", authHeaderValue() ?: "")
-            .build()
-        val resp = http.newCall(req).execute()
-        val mime = resp.header("Content-Type")?.substringBefore(';')?.trim() ?: "text/plain"
-        val stream = resp.body?.byteStream()
-        if (resp.isSuccessful && stream != null) android.webkit.WebResourceResponse(mime, "utf-8", stream)
-        else { resp.close(); null }
-    } catch (e: Exception) { null }
+    fun villaPreviewUrl(villaId: Long, path: String): String? =
+        VillaPreviewPolicy.entry(baseUrl, villaId, path)?.toString()
 
+    fun isVillaPreviewResource(villaId: Long, url: String): Boolean =
+        VillaPreviewPolicy.resource(baseUrl, villaId, url) != null
+
+    /** Forward the bearer only through the dedicated, non-redirecting villa preview client. */
+    fun webResource(villaId: Long, url: String): android.webkit.WebResourceResponse? {
+        val target = VillaPreviewPolicy.resource(baseUrl, villaId, url) ?: return null
+        val req = Request.Builder().url(target).apply {
+            authHeaderValue()?.let { header("Authorization", it) }
+        }.build()
+        return try {
+            val response = previewHttp.newCall(req).execute()
+            val body = response.body
+            if (response.isSuccessful && body != null) {
+                val contentType = body.contentType()
+                val mime = contentType?.let { "${it.type}/${it.subtype}" } ?: "application/octet-stream"
+                val encoding = contentType?.charset(Charsets.UTF_8)?.name() ?: "UTF-8"
+                android.webkit.WebResourceResponse(mime, encoding, body.byteStream())
+            } else {
+                val status = response.code.takeIf { it in 400..599 } ?: 502
+                response.close()
+                previewFailure(status)
+            }
+        } catch (_: java.io.IOException) {
+            previewFailure(503)
+        }
+    }
+
+    private fun previewFailure(status: Int) = android.webkit.WebResourceResponse(
+        "text/plain", "UTF-8", status, "Preview unavailable", mapOf("Cache-Control" to "no-store"),
+        "Vorschau nicht verfügbar.".byteInputStream(Charsets.UTF_8)
+    )
 
     suspend fun messages(villaId: Long, agentId: Long?): List<ChatMessage> {
         val path = if (agentId != null) "/api/villas/$villaId/messages?agentId=$agentId"
