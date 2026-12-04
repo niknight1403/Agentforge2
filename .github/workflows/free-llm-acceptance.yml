@@ -1,18 +1,32 @@
 name: Free LLM acceptance
 on:
-  push:
+  workflow_run:
+    workflows: [Hub-Deploy]
+    types: [completed]
     branches: [main]
-    paths:
-      - 'server/**'
-      - '.github/workflows/free-llm-acceptance.yml'
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
   group: free-llm-acceptance
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
+  deployment:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_branch == 'main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Require successful deployment for automatic acceptance
+        env:
+          EVENT: ${{ github.event_name }}
+          DEPLOY_RESULT: ${{ github.event.workflow_run.conclusion }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = workflow_run ]; then test "$DEPLOY_RESULT" = success; fi
   acceptance:
+    needs: deployment
     runs-on: ubuntu-latest
     timeout-minutes: 12
     env:
@@ -20,6 +34,9 @@ jobs:
       VF_REQUIRE_LIVE_LLM: '1'
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
@@ -49,10 +66,14 @@ jobs:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
   browser:
+    needs: deployment
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
@@ -74,10 +95,17 @@ jobs:
     timeout-minutes: 6
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
       - run: npm ci
+      - name: Ensure proof targets current main
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$(git ls-remote origin refs/heads/main | cut -f1)"
       - run: node scripts/live-llm-smoke.mjs
         env:
           VF_SMOKE_BASE_URL: https://hub.cybersarah-ki.com
