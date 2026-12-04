@@ -692,8 +692,9 @@ class HubClient(context: Context) {
         }
     }
 
-    suspend fun chat(villaId: Long, agentId: Long?, message: String): ChatReply {
+    suspend fun chat(villaId: Long, agentId: Long?, message: String, requestId: String? = null): ChatReply {
         val body = JSONObject().put("message", message)
+        if (requestId != null) body.put("clientRequestId", requestId)
         if (agentId != null) body.put("agentId", agentId)
         val o = JSONObject(execute("POST", "/api/villas/$villaId/chat", body))
         return ChatReply(

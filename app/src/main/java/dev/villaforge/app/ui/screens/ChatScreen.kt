@@ -108,6 +108,9 @@ fun ChatScreen(state: UiState, viewModel: MainViewModel) {
             )
         }
 
+        TextButton(onClick = viewModel::refreshChat, enabled = !state.chatRefreshing && !state.chatSending) {
+            Text(if (state.chatRefreshing) "Verlauf wird geladen …" else "Chat aktualisieren")
+        }
         LazyColumn(
             state = listState,
             modifier = Modifier.weight(1f).fillMaxWidth(),
