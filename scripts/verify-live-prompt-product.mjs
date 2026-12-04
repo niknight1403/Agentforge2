@@ -32,6 +32,24 @@ function summarizeFailure(evidence,product){
  }
  return summary;
 }
+// Only scheduler facts for the proof's own Villa; never log raw payloads, other
+// Villa IDs, task text, credentials, or arbitrary server error strings.
+function summarizeScheduler(scheduler,id){
+ if(!scheduler||!['active','queue','retrying','resuming'].every(key=>Array.isArray(scheduler[key])))return null;
+ const state=scheduler.retrying.includes(id)?'retrying':scheduler.active.includes(id)?'active':scheduler.resuming.includes(id)?'resuming':scheduler.queue.includes(id)?'queued':'not_scheduled';
+ const out={state};
+ if(Number.isSafeInteger(scheduler.slots)&&scheduler.slots>0&&scheduler.slots<=2)out.slots=scheduler.slots;
+ out.activeCount=scheduler.active.length;
+ out.retryingCount=scheduler.retrying.length;
+ const index=scheduler.queue.indexOf(id);
+ if(index>=0)out.queuePosition=index+1;
+ const retry=scheduler.retryDetails?.[id];
+ if(state==='retrying'&&retry){
+  if(['MODEL_UNAVAILABLE','TRANSIENT_FAILURE','PRODUCT_INCOMPLETE'].includes(retry.reason))out.retryReason=retry.reason;
+  if(Number.isSafeInteger(retry.attempt)&&retry.attempt>0)out.retryAttempt=retry.attempt;
+ }
+ return out;
+}
 export async function liveProof({baseUrl='https://hub.cybersarah-ki.com',email,password,expectedVersion,proofAttempt=1,fetchImpl=fetch,sleep=ms=>new Promise(r=>setTimeout(r,ms)),polls=48}={}){
  const report={result:'INCOMPLETE',phase:'PREFLIGHT',projectId:0,villaId:0,blockers:[]};
  let diagnostics=null;
@@ -73,12 +91,28 @@ export async function liveProof({baseUrl='https://hub.cybersarah-ki.com',email,p
   if(development?.pending===true)throw Error('VILLA_HANDOVER_TIMEOUT');
   report.villaId=Number(development?.villaId||0);
   if(!Number.isSafeInteger(report.villaId)||report.villaId<1||development?.ok!==true)throw Error('VILLA_NOT_STARTED_'+String(development?.code||'UNKNOWN').replace(/[^A-Za-z0-9_-]/g,''));
+  report.handover={started:development.started===true,queued:development.queued===true};
   report.phase='WAIT_FOR_PRODUCT';
   let evidence;
   diagnostics=async()=>{
    let product;
    try{product=await api('/api/villas/'+report.villaId+'/product',null,5000);}catch{}
-   return summarizeFailure(evidence,product);
+   const summary=summarizeFailure(evidence,product);
+   try{
+    const scheduler=summarizeScheduler(await api('/api/scheduler',null,5000),report.villaId);
+    if(scheduler)summary.scheduler=scheduler;
+   }catch{}
+   try{
+    const detail=await api('/api/villas/'+report.villaId,null,5000);
+    if(['RUNNING','WAITING_FOR_MODEL','PAUSED','FAILED','COMPLETED','NEW','IDLE'].includes(detail?.villa?.status))summary.villaStatus=detail.villa.status;
+    const counts={};
+    for(const key of ['pending','ready','running','done','failed']){
+     const value=detail?.taskCounts?.[key];
+     if(Number.isSafeInteger(value)&&value>=0)counts[key]=value;
+    }
+    if(Object.keys(counts).length)summary.taskCounts=counts;
+   }catch{}
+   return summary;
   };
   for(let i=0;i<polls;i++){
    evidence=await api('/api/villas/'+report.villaId+'/delivery-evidence',null,60000);
