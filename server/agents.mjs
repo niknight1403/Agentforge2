@@ -1878,6 +1878,21 @@ async function reviewAndExpand(villaId) {
  *  einmal zurueck ins Backlog. Ohne Projekt oder Test-Script wird der Tor
  *  uebersprungen (keine False-Bounces). */
 export async function runQualityGate(villaId, task, answer) {
+  // A software follow-up explicitly asks for a real build, tests and a
+  // user-flow check. A successful unit test alone must not finish that task.
+  if (task?.villa_id === Number(villaId) && softwareDeepFollowUp(task)) {
+    const verification = await verifyProjectRuntime(villaId);
+    if (verification.ok) {
+      return {passed:true,output:'Build, Tests und Smoke bestanden.',annotated:`${answer}\n\n[Qualitaetstor: Build, Tests und Smoke bestanden.]`};
+    }
+    const statuses = ['build','tests','smoke','quality'].flatMap(stage => {
+      const status = verification.checks?.[stage]?.status;
+      return ['passed','environment','missing','failed'].includes(status) ? [`${stage}: ${status}`] : [];
+    });
+    const output = 'DeepAgent-Produktprüfung nicht bestanden ('+(statuses.join(', ')||'kein verifizierbarer Quellstand')+'). '+
+      'Nutze vorhandene Werkzeuge ohne Paketdownloads. Behebe fehlenden Build-Läufer oder fehlenden Prüfbefehl und prüfe Build, Tests und Nutzerfluss am selben Quellstand.';
+    return {passed:false,output,annotated:answer};
+  }
   if (!packEnabled('qualitaetstor')) return { passed: true, annotated: answer, skipped: 'pack' };
 
   // v1.40.0: Das Tor bewertet auch Eigentwicklungen im Villa-Projektordner —

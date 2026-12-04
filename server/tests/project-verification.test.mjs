@@ -122,3 +122,27 @@ test('an exhausted verifier parks an unverified completion run instead of spinni
  assert.equal(db.prepare('SELECT status FROM tasks WHERE id=?').get(task.id).status,'FAILED');
  assert.equal(projectReadiness(id).verified,false);
 });
+
+test('DeepAgent software follow-up needs a verified build and smoke, even with passing tests',async()=>{
+ const id=villa();
+ db.prepare('UPDATE villas SET idea=? WHERE id=?').run('Eine lauffähige To-do-Web-App mit JavaScript entwickeln',id);
+ const p=project(id,{build:'nonexistent-vf-build-runner',test:'node test.mjs'});
+ writeFileSync(join(p,'test.mjs'),'import assert from "node:assert/strict"; import {value} from "./index.mjs"; assert.equal(value,1);');
+ const follow={villa_id:id,title:'[DEEP-FOLLOW-UP 14:42] Projektanforderung umsetzen'};
+ const blocked=await runQualityGate(id,follow,'Fertig');
+ assert.equal(blocked.passed,false);
+ assert.match(blocked.output,/build: environment/);
+ assert.match(blocked.output,/tests: passed/);
+ assert.match(blocked.output,/smoke: missing/);
+ assert.equal(projectReadiness(id).verified,false);
+ writeFileSync(join(p,'package.json'),JSON.stringify({scripts:{build:'node build.mjs',test:'node test.mjs',smoke:'node smoke.mjs'}}));
+ writeFileSync(join(p,'build.mjs'),'import {value} from "./index.mjs"; if(value!==1)throw Error("build");');
+ writeFileSync(join(p,'smoke.mjs'),'throw Error("Nutzerfluss defekt");');
+ const failedSmoke=await runQualityGate(id,follow,'Fertig');
+ assert.equal(failedSmoke.passed,false);
+ assert.match(failedSmoke.output,/smoke: failed/);
+ writeFileSync(join(p,'smoke.mjs'),'import assert from "node:assert/strict"; import {value} from "./index.mjs"; assert.equal(value+1,2);');
+ const accepted=await runQualityGate(id,follow,'Fertig');
+ assert.equal(accepted.passed,true);
+ assert.equal(projectReadiness(id).verified,true);
+});
