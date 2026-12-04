@@ -79,3 +79,30 @@ test('rejects inherited object properties as provider names', () => {
     assert.equal(validateLlmRouteInput({ provider, baseUrl: 'https://api.groq.com/openai/v1', keyEnv: 'GROQ_API_KEY' }).ok, false);
   }
 });
+
+test('configured numbered free provider credentials and legacy Groq routes pass only canonical endpoint policy', () => {
+  for (const keyEnv of ['GROQ_API_KEY_2','GROQ_API_KEY_3','GROQ_API_KEY_4','GROQ_API_KEY_5']) {
+    for (const provider of ['groq','openai-compatible']) {
+      assert.deepEqual(validateLlmRouteInput({provider,baseUrl:'https://api.groq.com/openai/v1',keyEnv}),{
+        ok:true,provider:'groq',baseUrl:'https://api.groq.com/openai/v1',keyEnv
+      });
+    }
+  }
+  for (const keyEnv of ['GEMINI_API_KEY_2','GEMINI_API_KEY_3']) {
+    for (const provider of ['gemini','gemini-openai','openai-compatible']) {
+      assert.equal(validateLlmRouteInput({provider,baseUrl:'https://generativelanguage.googleapis.com/v1beta/openai',keyEnv}).ok,true);
+    }
+  }
+  for (const [provider,baseUrl,keyEnv] of [
+    ['openai-compatible','https://api.groq.com.attacker.example/openai/v1','GROQ_API_KEY_4'],
+    ['openai-compatible','http://api.groq.com/openai/v1','GROQ_API_KEY_4'],
+    ['openai-compatible','https://api.groq.com:8443/openai/v1','GROQ_API_KEY_4'],
+    ['openai-compatible','https://api.groq.com/other','GROQ_API_KEY_4'],
+    ['openai-compatible','https://api.groq.com/openai/v1','GEMINI_API_KEY_2'],
+    ['groq','https://api.groq.com/openai/v1','GROQ_API_KEY_999'],
+    ['groq','https://api.groq.com/openai/v1','DATABASE_URL'],
+    ['gemini','https://generativelanguage.googleapis.com/v1beta/openai','GROQ_API_KEY_5'],
+    ['openai-compatible','https://openrouter.ai/api/v1','OPENROUTER_API_KEY'],
+    ['openai-compatible','https://api.groq.com/openai/v1?x=1','GROQ_API_KEY_4']
+  ]) assert.equal(validateLlmRouteInput({provider,baseUrl,keyEnv}).ok,false);
+});
