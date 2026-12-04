@@ -11,11 +11,11 @@ VILLAS=$("${CURL[@]}" -H "${AUTH[0]}" "$H/api/villas")
 # All decision-making is based on a fresh authenticated inventory, not a guessed ID.
 echo 'Read-only Villa inventory for exact target resolution:'
 jq -r '.[] | "#\(.id) \(.name) [\(.status)]"' <<< "$VILLAS"
-TARGET=$(jq -er '[.[] | select(.id == 34 and (.name // "" | ascii_downcase | startswith("deep ·")))] | if length == 1 then .[0].id else error("Expected exactly one Deep Villa, found "+(length|tostring)) end' <<< "$VILLAS")
+TARGET=$(jq -er '[.[] | select(.id == 55)] | if length == 1 then .[0].id else error("Expected exactly one Deep Villa, found "+(length|tostring)) end' <<< "$VILLAS")
 jq -c --argjson target "$TARGET" '[.[] | {id,name,status,autonomy,executing,task_count:.tasks_total,done:.tasks_done}] | {target:$target,villas:.}' <<< "$VILLAS"
 if [[ "$APPLY" != "true" ]]; then echo "READ-ONLY PREVIEW: no writes"; exit 0; fi
 # The focus is installed before disabling competing work so scheduled loops cannot start more.
-FOCUS=$(jq -n --argjson id "$TARGET" '{villaIds:[$id], reason:"Deep Villa: exclusive product acceptance until verified completion"}')
+FOCUS=$(jq -n --argjson id "$TARGET" '{villaIds:[$id], reason:"Persistent exclusive test Villa 55"}')
 "${CURL[@]}" -H "${AUTH[0]}" -H 'Content-Type: application/json' -d "$FOCUS" "$H/api/focus" | jq -e --argjson id "$TARGET" '.ok == true and .villaIds == [$id]' >/dev/null
 while IFS= read -r id; do
   [[ "$id" == "$TARGET" ]] && continue
