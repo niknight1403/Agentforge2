@@ -343,7 +343,8 @@ export async function approveProposal(id, createVillaFn, options = {}) {
     }
 
     const integration = plan.action === 'create_integration_villa';
-    const villa = await createVillaFn({
+    const savedId = Number(row.villa_id || 0);
+    const villa = savedId > 0 ? db.prepare('SELECT id, name FROM villas WHERE id = ?').get(savedId) : await createVillaFn({
       name: row.proposed_name || row.title,
       idea: row.masterprompt,
       agentCount: row.agent_count || 12,
@@ -352,6 +353,7 @@ export async function approveProposal(id, createVillaFn, options = {}) {
     });
     const createdId = Number(villa?.villaId ?? villa?.id);
     if (!Number.isSafeInteger(createdId) || createdId < 1) throw new Error('Villa-Erstellung lieferte keine gueltige Villa-ID.');
+    db.prepare('UPDATE proposals SET villa_id = ? WHERE id = ?').run(createdId, Number(id));
     if (integration) bindFn(createdId, { repo: plan.repo, branch: plan.branch, path: plan.path });
     db.prepare("UPDATE proposals SET status = ?, villa_id = ?, decided_at = ?, blocked_reason = '' WHERE id = ?")
       .run('approved', createdId, now(), Number(id));
