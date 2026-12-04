@@ -1,0 +1,73 @@
+name: Scoped Villa 54 release proof observation
+on:
+  push:
+    branches: ['diag/release-proof-villa-54']
+    paths: ['.github/workflows/release-proof-villa-54.yml']
+permissions: {}
+jobs:
+  inspect:
+    if: github.ref == 'refs/heads/diag/release-proof-villa-54'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Observe only the existing test project and verify a ready download
+        env:
+          VF_ADMIN_EMAIL: ${{ secrets.VF_ADMIN_EMAIL }}
+          VF_ADMIN_PASSWORD: ${{ secrets.VF_ADMIN_PASSWORD }}
+        run: |
+          node --input-type=module <<'JS'
+          import {createHash} from 'node:crypto';
+          const base='https://hub.cybersarah-ki.com';
+          const villaId=54, projectId=23;
+          const safeStates=new Set(['RUNNING','PENDING','READY','REVIEW','DONE','FAILED','BLOCKED','CANCELLED','PAUSED','WAITING_FOR_MODEL','COMPLETED','QUEUED','STARTING','STOPPED','IDLE']);
+          const safeChecks=new Set(['passed','failed','missing','environment','blocked','stale','running','pending','skipped','unknown']);
+          const enumValue=(set,s)=>set.has(s)?s:null;
+          const count=n=>Number.isSafeInteger(n)&&n>=0?n:null;
+          let token='';
+          const json=async(path,body)=>{
+            try{
+              const r=await fetch(base+path,{method:body?'POST':'GET',headers:{...(token?{Authorization:'Bearer '+token}:{}),...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),redirect:'error',signal:AbortSignal.timeout(20000)});
+              return r.ok?{http:r.status,data:await r.json()}:{http:r.status};
+            }catch(e){return {http:e.name==='TimeoutError'?'TIMEOUT':'UNAVAILABLE'};}
+          };
+          const login=await json('/api/auth/login',{email:process.env.VF_ADMIN_EMAIL,password:process.env.VF_ADMIN_PASSWORD});
+          token=typeof login.data?.token==='string'?login.data.token:'';
+          if(!token){console.log('PROOF_54_PRECHECK',JSON.stringify({login:login.http}));process.exit(1);}
+          const p=await json('/api/deep/projects/'+projectId);
+          const v=await json('/api/villas/'+villaId);
+          if(p.data?.project?.id!==projectId||p.data?.project?.villa_id!==villaId||v.data?.villa?.id!==villaId){
+            console.log('PROOF_54_PRECHECK',JSON.stringify({projectHttp:p.http,villaHttp:v.http,match:false}));process.exit(1);
+          }
+          const [completion,product,delivery,health]=await Promise.all([
+           json('/api/deep/projects/'+projectId+'/completion'),json('/api/villas/'+villaId+'/product'),
+           json('/api/villas/'+villaId+'/delivery-evidence'),json('/api/health')]);
+          const evidence=delivery.data,a=evidence?.artifact;
+          const path='/api/villas/'+villaId+'/build/download';
+          let file=null;
+          if(evidence?.verified===true&&evidence.downloadAvailable===true&&a?.url===path&&Number.isSafeInteger(a.sizeBytes)&&a.sizeBytes>=22&&a.sizeBytes<=64*1024*1024&&/^[a-f0-9]{64}$/i.test(a.sha256||'')){
+           try {
+            const r=await fetch(base+path,{headers:{Authorization:'Bearer '+token},redirect:'error',signal:AbortSignal.timeout(45000)});
+            if(r.ok&&r.body){
+             const h=createHash('sha256');let bytes=0;
+             for await(const chunk of r.body){bytes+=chunk.length;if(bytes>a.sizeBytes)throw new Error('size');h.update(chunk);}
+             const sha256=h.digest('hex');
+             if(bytes===a.sizeBytes&&sha256===a.sha256.toLowerCase())file={bytes,sha256};
+            }
+           }catch{}
+          }
+          const tasks=Array.isArray(v.data?.tasks)?v.data.tasks:[];
+          const checks=Object.fromEntries(['build','tests','smoke','quality'].map(k=>[k,enumValue(safeChecks,product.data?.readiness?.checks?.[k]?.status)]));
+          const kind=s=>/LLM_UNAVAILABLE|Warte auf (?:echte )?Modell/i.test(s)?'LLM_UNAVAILABLE':/Missing script|Cannot find|command not found|Testwerkzeug fehlt/i.test(s)?'DEPENDENCY_OR_SCRIPT':/SyntaxError|Unexpected token/i.test(s)?'SYNTAX_ERROR':/STEP_BUDGET_EXHAUSTED/i.test(s)?'STEP_BUDGET_EXHAUSTED':s?'OTHER':null;
+          console.log('PROOF_54_STATE',JSON.stringify({
+            villaId,projectId,
+            http:[completion.http,product.http,delivery.http,health.http],
+            status:enumValue(safeStates,v.data?.villa?.status),running:v.data?.running===true,
+            taskCounts:Object.fromEntries([...safeStates].map(s=>[s,tasks.filter(t=>t.status===s).length]).filter(([,n])=>n)),
+            activeTaskErrors:tasks.filter(t=>['RUNNING','FAILED'].includes(t.status)).map(t=>kind(String(t.result||''))).filter(Boolean).slice(0,20),
+            development:{running:p.data?.development?.running===true,started:p.data?.development?.started===true,queued:p.data?.development?.queued===true,blocked:p.data?.development?.blocked===true},
+            freeOnly:health.data?.llm?.freeOnly===true,modelState:enumValue(new Set(['recently_verified','unverified','unavailable']),health.data?.llm?.state),
+            verified:product.data?.verified===true,sourceFiles:count(product.data?.readiness?.sourceFiles),checks,
+            build:enumValue(new Set(['none','running','ready','failed','unverified']),evidence?.buildStatus),file
+          }));
+          if([completion.http,product.http,delivery.http,health.http].some(s=>s!==200))process.exitCode=1;
+          JS
