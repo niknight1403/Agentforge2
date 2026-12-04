@@ -67,6 +67,10 @@ jobs:
             development:{running:p.data?.development?.running===true,started:p.data?.development?.started===true,queued:p.data?.development?.queued===true,blocked:p.data?.development?.blocked===true},
             freeOnly:health.data?.llm?.freeOnly===true,modelState:enumValue(new Set(['recently_verified','unverified','unavailable']),health.data?.llm?.state),
             verified:product.data?.verified===true,sourceFiles:count(product.data?.readiness?.sourceFiles),checks,
+          buildRunner:enumValue(new Set(['vite','webpack','parcel','rollup','esbuild','tsc','next','npm','node','python3','vitest','jest','playwright','astro','tsup']),product.data?.readiness?.checks?.build?.runner),
+          buildReason:kind(String(product.data?.readiness?.checks?.build?.reason||'')),
+          smokeReason:kind(String(product.data?.readiness?.checks?.smoke?.reason||'')),
+          deliveryBlockers:(Array.isArray(evidence?.blockers)?evidence.blockers:[]).filter(s=>['PRODUCT_VERIFICATION_INCOMPLETE','NO_VERIFIED_BUILD','PRODUCT_VERIFICATION_MISSING','ARTIFACT_MISSING','ARTIFACT_INVALID_SIZE','ARTIFACT_CHANGED_DURING_READ','ARTIFACT_READ_OR_INTEGRITY_FAILED'].includes(s)),
             build:enumValue(new Set(['none','running','ready','failed','unverified']),evidence?.buildStatus),file
           }));
           if([completion.http,product.http,delivery.http,health.http].some(s=>s!==200))process.exitCode=1;
