@@ -77,7 +77,7 @@ jobs:
             targetQueued:v.data?.queued===true, autostartReason:enumValue(allowedReason,p.data?.development?.reason||p.data?.development?.code),
             reports:(Array.isArray(v.data?.reports)?v.data.reports:[]).filter(x=>allowedReports.has(x.kind)).slice(0,5).map(x=>[x.kind,age(x.created_at)]),
             followTools:(Array.isArray(v.data?.audit)?v.data.audit:[]).filter(x=>follow&&x.agent_id===follow.agent_id&&Number.isSafeInteger(follow.started_at)&&x.ts>=follow.started_at&&x.ts<=follow.updated_at&&['code_write','project_read','project_run','project_write','project_patch','memory_write'].includes(x.tool)).slice(0,20).map(x=>[x.tool,x.allowed===1,kind(String(x.result||''))]),
-  builds:formatReason(product.data?.readiness?.checks?.build),smoke:formatReason(product.data?.readiness?.checks?.smoke)
+            builds:formatReason(product.data?.readiness?.checks?.build),smoke:formatReason(product.data?.readiness?.checks?.smoke)
           }));
           console.log('PROOF_54_STATE',JSON.stringify({
             villaId,projectId,
