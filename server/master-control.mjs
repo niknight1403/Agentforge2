@@ -240,7 +240,7 @@ export function createMasterControl(deps) {
         // the small Ollama host during concurrent villa work.
         const readOnlyMessages=masterAnswerMessages(message);
         const out = await chat(readOnlyMessages||[{role:'system',content:prompt},...history],{json:true,mode:'plan',priority:'interactive',role:'ARCHITECT',strategy:'FALLBACK',maxTokens:1200,totalTimeoutMs:60000,temperature:0.15,preferredModel});
-        if (out.offline) answer = 'Keine aktive KI-Route verfügbar. Direkte Befehle funktionieren weiterhin: „Status“, „Archiviere doppelte Villen“, „Aktiviere Pack council“ oder „Erstelle Villa "Name": Ziel“. Freie Konfiguration benötigt eine erreichbare bestehende KI-Route.';
+        if (out.offline) throw Object.assign(new Error('Kein echtes Sprachmodell erreichbar.'), {code:'LLM_UNAVAILABLE'});
         else {
           const parsed = JSON.parse(String(out.content).replace(/^```(?:json)?\s*|\s*```$/g,''));
           if(readOnlyMessages&&(!Array.isArray(parsed.actions)||parsed.actions.length))throw Error('Eine reine Erklaerung darf keine Aktionen ausfuehren.');
@@ -293,6 +293,7 @@ export function createMasterControl(deps) {
         else if (p === '/api/master/chat' && req.method === 'POST') {
           const body = await readBody(req);
           const out = await turn({...body,requestId:body.requestId || randomUUID()});
+          if (out.pending) { json(res,202,out); return true; }
           const unavailable = out.code === 'LLM_UNAVAILABLE' || (!out.ok && out.steps.some(step => /LLM_UNAVAILABLE|Kein echtes Modell erreichbar|Kein echtes Sprachmodell erreichbar/i.test(step.error || '')));
           const routeAttempts=Array.isArray(out.routeAttempts)?out.routeAttempts:out.steps.flatMap(step=>Array.isArray(step.routeAttempts)?step.routeAttempts:[]);
           json(res,out.pending ? 202 : out.code==='GLOBAL_TOKEN_BUDGET' ? 429 : unavailable ? 503 : 200,{...out,...(unavailable ? {code:'LLM_UNAVAILABLE',retryAfter:out.retryAfter||15,routeAttempts} : {}),reply:out.answer});
