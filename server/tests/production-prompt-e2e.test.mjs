@@ -73,3 +73,20 @@ test('proof refuses to create a Villa against an older deployed version',async()
  assert.deepEqual(result.blockers,['HUB_VERSION_MISMATCH']);
  assert.deepEqual(paths,['/api/health']);
 });
+
+test('independent proof attempts send distinct project prompts',async()=>{
+ const ideas=[];
+ for(const proofAttempt of [1,2]){
+  const result=await liveProof({email:'unit@example.test',password:'fixture',proofAttempt,fetchImpl:async(url,options)=>{
+   const path=new URL(url).pathname;
+   if(path==='/api/health')return Response.json({ok:true});
+   if(path==='/api/auth/login')return Response.json({token:'fixture'});
+   if(path==='/api/llm/status')return Response.json({freeOnly:true,routes:[{eligible:true,isFree:true}]});
+   if(path==='/api/deep/projects'){ideas.push(JSON.parse(options.body).idea);return Response.json({});}
+   throw Error('unexpected path');
+  }});
+  assert.deepEqual(result.blockers,['PROMPT_NOT_AUTO_DISPATCHED']);
+ }
+ assert.equal(ideas.length,2);
+ assert.notEqual(ideas[0],ideas[1]);
+});

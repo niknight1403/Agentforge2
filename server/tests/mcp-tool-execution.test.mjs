@@ -152,3 +152,18 @@ test('client mismatch denial survives an audit storage failure', async () => {
     db.exec('DROP TRIGGER IF EXISTS fail_mcp_identity_audit;');
   }
 });
+
+test('approved arguments have bounded depth and node counts before transport', async () => {
+  const { server, tool } = setup('exec-json-structure-budget');
+  setMcpToolPolicy(tool.id, 'approved', 'reviewed');
+  setMcpServerStatus(server.id, 'active');
+  let calls = 0;
+  const client = { serverId: server.id, async callTool() { calls++; return { content: [] }; } };
+  const nested = (n) => Array.from({ length: n }).reduce(value => ({ value }), 'lookup');
+  const run = (query) => executeApprovedMcpTool({ serverId: server.id, toolName: tool.name, arguments: { query }, client });
+  await run({ filter: nested(8), flags: [true, false, null] });
+  await assert.rejects(run(nested(40)), { code: 'MCP_INVALID_TOOL_ARGUMENTS' });
+  await assert.rejects(run(Array.from({ length: 4200 }, () => null)), { code: 'MCP_INVALID_TOOL_ARGUMENTS' });
+  assert.equal(calls, 1);
+  assert.equal(db.prepare("SELECT COUNT(*) AS count FROM mcp_tool_execution_audit WHERE server_id=? AND outcome='denied'").get(server.id).count, 2);
+});

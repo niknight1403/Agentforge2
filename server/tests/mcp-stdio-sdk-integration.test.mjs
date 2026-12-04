@@ -10,7 +10,8 @@ import { randomBytes } from 'node:crypto';
 
 process.env.MCP_CREDENTIAL_MASTER_KEY = randomBytes(32).toString('base64');
 
-const { registerMcpServer } = await import('../mcp-registry.mjs');
+const { registerMcpServer, replaceMcpServerTools, setMcpServerStatus, setMcpToolPolicy } = await import('../mcp-registry.mjs');
+const { executeApprovedMcpTool } = await import('../mcp-tool-execution.mjs');
 const { connectMcpStdioServer } = await import('../mcp-stdio-runtime-adapter.mjs');
 
 let Client;
@@ -83,7 +84,13 @@ test('official MCP SDK completes a real disposable stdio handshake and tool call
     });
     const discovered = await adapter.listTools();
     assert.deepEqual(discovered.tools.map((tool) => tool.name), ['ping', 'env_probe']);
-    const result = await adapter.callTool({ name: 'ping', arguments: {} });
+    const ping = replaceMcpServerTools(server.id, discovered.tools).find(tool => tool.name === 'ping');
+    assert.ok(ping);
+    setMcpServerStatus(server.id, 'active');
+    const pingRequest = { serverId: server.id, toolName: 'ping', arguments: {}, client: adapter };
+    await assert.rejects(executeApprovedMcpTool(pingRequest), { code: 'MCP_TOOL_NOT_APPROVED' });
+    setMcpToolPolicy(ping.id, 'approved', 'Disposable process; read-only ping');
+    const result = await executeApprovedMcpTool(pingRequest);
     assert.equal(result.content?.[0]?.text, 'pong');
     const envProbe = await adapter.callTool({ name: 'env_probe', arguments: {} });
     assert.equal(envProbe.content?.[0]?.text, 'not-present', 'host-only secrets must not be inherited by MCP child processes');

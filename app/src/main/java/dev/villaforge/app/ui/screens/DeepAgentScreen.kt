@@ -1,5 +1,7 @@
 package dev.villaforge.app.ui.screens
 
+import dev.villaforge.app.core.DeepInventoryStatus
+
 import android.content.Context
 import android.speech.tts.TextToSpeech
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -292,9 +294,12 @@ fun DeepChatScreen(state: UiState, viewModel: MainViewModel, onBack: () -> Unit,
     }
 
     val workspace = state.deepWorkspace
-    val completion = workspace?.optJSONObject("completion")
-    val runtimeTools = workspace?.optJSONArray("capabilities") ?: org.json.JSONArray()
-    val capabilityNote = workspace?.optString("capabilityNote").orEmpty()
+    val completion = workspace.completion
+    val runtimeTools = workspace.inventory?.optJSONArray("capabilities") ?: org.json.JSONArray()
+    val capabilityNote = workspace.inventory?.optString("note").orEmpty()
+    val workspaceError = if (!workspace.refreshFailed) "" else if (completion == null)
+        "Letzter Abruf fehlgeschlagen." else "Letzter bestätigter Stand. Aktualisierung fehlgeschlagen."
+    val freshAcceptance = !workspace.refreshFailed && completion?.optBoolean("ready") == true
     val availableTools = (0 until runtimeTools.length()).count { runtimeTools.optJSONObject(it)?.optString("status") == "available" }
     val livePreview = completion?.optJSONObject("live")
     val entry = livePreview?.optString("entry").orEmpty()
@@ -306,7 +311,8 @@ fun DeepChatScreen(state: UiState, viewModel: MainViewModel, onBack: () -> Unit,
     val compactChat = LocalConfiguration.current.screenHeightDp < 700
     val blockers = completion?.optJSONArray("blockers")?.length() ?: 0
     val acceptanceStatus = when {
-        workspace?.has("error") == true -> "Abnahme: Status nicht erreichbar"
+        workspace.refreshFailed && completion != null -> "Abnahme: letzter bestätigter Stand"
+        workspace.refreshFailed -> "Abnahme: Status nicht erreichbar"
         completion?.optBoolean("ready") == true -> "Abnahme: bereit"
         completion == null -> "Abnahme: noch nicht geprüft"
         blockers > 0 -> "Abnahme: $blockers Prüfungen offen"
@@ -349,7 +355,7 @@ fun DeepChatScreen(state: UiState, viewModel: MainViewModel, onBack: () -> Unit,
                 title = project.title,
                 projectStatus = project.status,
                 completion = completion,
-                error = workspace?.optString("error").orEmpty(),
+                error = workspaceError,
                 villaId = project.villaId,
                 runningTasks = state.villas.find { it.id == project.villaId }?.runningTasks.orEmpty(),
                 preview = {
@@ -383,7 +389,7 @@ fun DeepChatScreen(state: UiState, viewModel: MainViewModel, onBack: () -> Unit,
         if (compactChat && !showPreview && !keyboardOpen && !composerFocused) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Text(acceptanceStatus, modifier = Modifier.weight(1f),
-                    color = if (completion?.optBoolean("ready") == true) Success else Warn,
+                    color = if (freshAcceptance) Success else Warn,
                     style = MaterialTheme.typography.bodySmall)
                 if (project.villaId > 0) {
                     TextButton(onClick = { onOpenVilla(project.villaId) }, modifier = Modifier.heightIn(min = 44.dp)) {
@@ -482,7 +488,7 @@ fun DeepChatScreen(state: UiState, viewModel: MainViewModel, onBack: () -> Unit,
                 Text(
                     acceptanceStatus,
                     modifier = Modifier.weight(1f),
-                    color = if (completion?.optBoolean("ready") == true) Success else Warn,
+                    color = if (freshAcceptance) Success else Warn,
                     style = MaterialTheme.typography.bodyMedium
                 )
                 if (project.villaId > 0) {
@@ -506,13 +512,16 @@ fun DeepChatScreen(state: UiState, viewModel: MainViewModel, onBack: () -> Unit,
                 }
                 Column(Modifier.heightIn(max = 180.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Villa: ${if (project.villaId > 0) "#${project.villaId}" else "noch offen"} · " +
-                        "Admin-Werkzeuge: $availableTools / ${runtimeTools.length()}",
+                    Text("Villa: ${if (project.villaId > 0) "#${project.villaId}" else "noch offen"}",
                         style = MaterialTheme.typography.bodySmall, color = TextMuted)
-                    if (workspace?.optBoolean("capabilitiesRestricted") == true) {
-                        Text("Admin-Werkzeuge sind nur mit Administratorrechten sichtbar.",
-                            style = MaterialTheme.typography.bodySmall, color = TextMuted)
+                    val inventoryLabel = when (workspace.inventoryStatus) {
+                        DeepInventoryStatus.LOADING -> "Admin-Werkzeuge werden geladen …"
+                        DeepInventoryStatus.AVAILABLE -> "Admin-Werkzeuge: $availableTools / ${runtimeTools.length()}"
+                        DeepInventoryStatus.RESTRICTED -> "Admin-Werkzeuge sind nur mit Administratorrechten sichtbar."
+                        DeepInventoryStatus.UNAVAILABLE -> "Admin-Werkzeuge: vorübergehend nicht erreichbar."
                     }
+                    Text(inventoryLabel, style = MaterialTheme.typography.bodySmall,
+                        color = if (workspace.inventoryStatus == DeepInventoryStatus.UNAVAILABLE) Warn else TextMuted)
                     if (capabilityNote.isNotBlank()) Text(capabilityNote,
                         style = MaterialTheme.typography.bodySmall, color = TextMuted)
                     (0 until runtimeTools.length()).forEach { index ->
@@ -521,7 +530,7 @@ fun DeepChatScreen(state: UiState, viewModel: MainViewModel, onBack: () -> Unit,
                                 style = MaterialTheme.typography.bodySmall, color = TextMuted)
                         }
                     }
-                    workspace?.optString("error")?.takeIf { it.isNotBlank() }?.let {
+                    workspaceError.takeIf { it.isNotBlank() }?.let {
                         Text("Live-Status: $it", style = MaterialTheme.typography.bodySmall, color = Warn)
                     }
                     if (projectEvents.isEmpty()) {
@@ -781,10 +790,9 @@ private fun DeepWorkflowPanel(
             }
         }
         Text("WORKFLOW", color = TextMain, fontWeight = FontWeight.Bold)
-        if (error.isNotBlank()) {
-            Text("Workflow-Status nicht erreichbar: $error", color = NeonPink)
-        } else if (completion == null) {
-            Text("Workflow-Status wird geladen …", color = TextMuted)
+        if (error.isNotBlank()) Text(error, color = Warn)
+        if (completion == null) {
+            if (error.isBlank()) Text("Workflow-Status wird geladen …", color = TextMuted)
         } else {
             completion.optJSONObject("computer")?.let { computer ->
                 GlassCard(accent = ElectricBlue, modifier = Modifier.fillMaxWidth()) {
