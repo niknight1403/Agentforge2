@@ -122,6 +122,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Debounce fuer SSE-getriebene Detail-Aktualisierung. */
     private var liveRefreshJob: Job? = null
     private var reconnectJob: Job? = null
+    private val villaOpenRequests = LatestRequest()
+    private val chatSelectionRequests = LatestRequest()
 
     init {
         loadSnapshot()
@@ -321,6 +323,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Besitz- und Servergrenzen gelten auch für noch laufende Antworten. */
     private fun clearDeepAccessState() {
         pendingChat = null
+        villaOpenRequests.next()
+        chatSelectionRequests.next()
         ++deepAccessSequence
         requestedDeepProjectId = null
         ++deepOpenSequence
@@ -712,12 +716,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openVilla(id: Long) = run {
+        val request = villaOpenRequests.next()
+        val access = deepAccessSequence
         val detail = client.villaDetail(id)
         val rootId = detail.agents.firstOrNull { it.isRoot }?.id ?: detail.agents.firstOrNull()?.id
         val msgs = client.messages(id, rootId)
         val prod = fetchProduct(id)
         val build = fetchBuild(id)
         val preview = fetchPreview(id)
+        if (access != deepAccessSequence || !villaOpenRequests.isCurrent(request)) return@run
+        chatSelectionRequests.next()
         _state.update {
             it.copy(detail = detail, messages = msgs, product = prod, chatAgentId = rootId, build = build, preview = preview,
                 previewLoading = false, previewError = null, previewRevision = 0, activity = null,
@@ -728,9 +736,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Wechselt den Chat-Partner und laedt dessen Verlauf nach. */
     fun selectChatAgent(agentId: Long) = run {
         val detail = _state.value.detail ?: return@run
-        _state.update { it.copy(chatAgentId = agentId) }
-        val msgs = client.messages(detail.villa.id, agentId)
-        _state.update { it.copy(messages = msgs) }
+        if (detail.agents.none { it.id == agentId }) return@run
+        val request = chatSelectionRequests.next()
+        val access = deepAccessSequence
+        val villaId = detail.villa.id
+        _state.update { it.copy(chatAgentId = agentId, messages = emptyList()) }
+        val msgs = client.messages(villaId, agentId)
+        _state.update {
+            if (access == deepAccessSequence && chatSelectionRequests.isCurrent(request) &&
+                it.detail?.villa?.id == villaId && it.chatAgentId == agentId) it.copy(messages = msgs) else it
+        }
     }
 
     private data class PendingChat(val villaId: Long, val agentId: Long?, val draft: String, val requestId: String)
@@ -741,13 +756,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val villaId = current.detail?.villa?.id ?: return
         val agentId = current.chatAgentId
         val access = deepAccessSequence
+        val selection = chatSelectionRequests.current
         if (current.chatRefreshing || current.chatSending) return
         _state.update { it.copy(chatRefreshing = true) }
         run {
             try {
                 val messages = client.messages(villaId, agentId)
                 _state.update {
-                    if (access == deepAccessSequence && it.detail?.villa?.id == villaId && it.chatAgentId == agentId)
+                    if (access == deepAccessSequence && chatSelectionRequests.isCurrent(selection) &&
+                        it.detail?.villa?.id == villaId && it.chatAgentId == agentId)
                         it.copy(messages = messages) else it
                 }
             } finally {
@@ -1116,7 +1133,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(routes = routes) }
     }
 
-    fun closeDetail() = _state.update { it.copy(detail = null, messages = emptyList(), product = null, chatAgentId = null, build = null, preview = null) }
+    fun closeDetail() {
+        villaOpenRequests.next()
+        chatSelectionRequests.next()
+        _state.update { it.copy(detail = null, messages = emptyList(), product = null, chatAgentId = null, build = null, preview = null) }
+    }
 
     /** Leert den Live-Ereignis-Feed. */
     fun clearEvents() = _state.update { it.copy(events = emptyList()) }
