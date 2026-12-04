@@ -308,3 +308,24 @@ test('hunter retains provider identity and honors rate-limit cooldown', async ()
     assert.ok(db.prepare('SELECT cooldown_until FROM routes WHERE id=?').get(id).cooldown_until>=before+600000);
   } finally { if(previous===undefined)delete process.env.GROQ_API_KEY;else process.env.GROQ_API_KEY=previous; }
 });
+
+
+test('OpenRouter probe requires explicit zero cost and rejects refusal', async () => {
+  const id = Number(db.prepare("INSERT INTO routes(name,provider,base_url,model,key_env,is_free,enabled,priority,weight,status,ok,fail,last_used) VALUES ('OpenRouter cost proof','openrouter','https://openrouter.ai/api/v1','test/proof:free','',1,1,1,1,'NEW',0,0,0)").run().lastInsertRowid);
+  const route = db.prepare('SELECT * FROM routes WHERE id=?').get(id);
+  for (const [payload, expected] of [
+    [completion, 'INVALID_RESPONSE'],
+    [{...completion, usage:{cost:0.01}}, 'INVALID_RESPONSE'],
+    [{choices:[{message:{content:'pong',refusal:'denied'}}],usage:{cost:0}}, 'INVALID_RESPONSE'],
+    [{...completion, usage:{cost:0}}, 'OK']
+  ]) {
+    const result = await probeRoute(route,{fetchImpl:async (_url,opts)=>{
+      const policy=JSON.parse(opts.body).provider;
+      assert.equal(policy.allow_fallbacks,false);
+      assert.equal(policy.max_price.prompt,0);
+      assert.equal(policy.max_price.completion,0);
+      return jsonRes(payload);
+    }});
+    assert.equal(result.state,expected);
+  }
+});

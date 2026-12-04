@@ -210,7 +210,7 @@ export async function probeRoute(route, { fetchImpl = fetch, timeoutMs = 15_000 
       redirect: 'error',
       headers,
       signal: ctrl.signal,
-      body: JSON.stringify({ model: route.model, messages: [{ role: 'user', content: 'Reply with the single word: pong' }], max_tokens: 8 })
+      body: JSON.stringify({ model: route.model, messages: [{ role: 'user', content: 'Reply with the single word: pong' }], max_tokens: 8, ...(route.provider === 'openrouter' ? { provider: { max_price: { prompt: 0, completion: 0, request: 0, image: 0, audio: 0 }, allow_fallbacks: false } } : {}) })
     });
     status = res.status;
     if (status === 429 || status === 503) retryAfter = providerRetryDelay(res.headers?.get?.('retry-after'));
@@ -220,8 +220,9 @@ export async function probeRoute(route, { fetchImpl = fetch, timeoutMs = 15_000 
         const message = payload?.choices?.[0]?.message;
         responseValid = message !== null
           && typeof message === 'object'
-          && ((typeof message.content === 'string' && message.content.trim().length > 0)
-            || (typeof message.refusal === 'string' && message.refusal.trim().length > 0));
+          && typeof message.content === 'string' && message.content.trim().length > 0
+          && !message.refusal && !payload.error
+          && (route.provider !== 'openrouter' || payload.usage?.cost === 0);
       } catch { responseValid = false; }
     }
   } catch {
