@@ -6,6 +6,7 @@ on:
       - "server/**"
       - "app/**"
       - "scripts/deepagent-emulator-smoke.py"
+      - "scripts/deepagent-emulator-run.sh"
       - "scripts/seed-deepagent-emulator.mjs"
       - ".github/workflows/deepagent-workspace-ci.yml"
   workflow_dispatch:
@@ -107,19 +108,7 @@ jobs:
           target: default
           arch: x86_64
           profile: pixel_3a
-          script: |
-            set -euo pipefail
-            adb reverse tcp:12222 tcp:12222
-            adb install -r app/build/outputs/apk/debug/app-debug.apk
-            adb shell run-as dev.villaforge.app mkdir -p shared_prefs
-            umask 077
-            local_session="$(cat "$RUNNER_TEMP/emulator-session")"
-            printf '%s%s%s\n' '<?xml version="1.0" encoding="utf-8" standalone="yes" ?><map><string name="base_url">http://127.0.0.1:12222</string><string name="api_token">' "$local_session" '</string></map>' > /tmp/vf_settings.xml
-            adb push /tmp/vf_settings.xml /data/local/tmp/vf_settings.xml
-            adb shell run-as dev.villaforge.app cp /data/local/tmp/vf_settings.xml shared_prefs/vf_settings.xml
-            adb shell am start -W -n dev.villaforge.app/.ui.MainActivity
-            python3 scripts/deepagent-emulator-smoke.py
-            curl -fsS -H "Authorization: Bearer $local_session" http://127.0.0.1:12222/api/deep/projects/1 | grep -q 'E2E-Chatcheck-2026'
+          script: bash scripts/deepagent-emulator-run.sh
       - name: Preserve screenshots and UI tree
         if: always()
         uses: actions/upload-artifact@v7
