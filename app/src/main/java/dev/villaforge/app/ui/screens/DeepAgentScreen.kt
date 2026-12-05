@@ -13,6 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -60,6 +61,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -105,6 +107,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import org.json.JSONObject
 
 /*
  * DEEP AGENT (v1.37.0): Eigener Entwicklungs-Bereich ABSEITS der Villen.
@@ -261,6 +265,7 @@ fun DeepChatScreen(state: UiState, viewModel: MainViewModel, onBack: () -> Unit,
     var showRepoDialog by remember { mutableStateOf(false) }
     var showPreview by rememberSaveable(project.id) { mutableStateOf(false) }
     var showWorkflow by rememberSaveable(project.id) { mutableStateOf(true) }
+    var showComputer by rememberSaveable(project.id) { mutableStateOf(false) }
     var showWorkspaceDetails by rememberSaveable(project.id) { mutableStateOf(false) }
     var repoUrl by rememberSaveable(project.id) { mutableStateOf("") }
     val listState = rememberLazyListState()
@@ -273,6 +278,7 @@ fun DeepChatScreen(state: UiState, viewModel: MainViewModel, onBack: () -> Unit,
         onDispose { speechEngine.stop(); speechEngine.shutdown() }
     }
     val projectId = project.id
+    val workspaceScope = rememberCoroutineScope()
 
     /* Nativer Android-Picker: Fotos/Videos und beliebige Dateien */
     val mediaPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -282,8 +288,8 @@ fun DeepChatScreen(state: UiState, viewModel: MainViewModel, onBack: () -> Unit,
         if (uri != null) viewModel.addDeepAttachmentFromUri(context, projectId, uri)
     }
 
-    LaunchedEffect(state.deepMessages.size, showPreview) {
-        if (!showPreview && state.deepMessages.isNotEmpty()) listState.animateScrollToItem(state.deepMessages.size - 1)
+    LaunchedEffect(state.deepMessages.size, showPreview, showComputer) {
+        if (!showComputer && !showPreview && state.deepMessages.isNotEmpty()) listState.animateScrollToItem(state.deepMessages.size - 1)
     }
     LaunchedEffect(projectId) {
         while (true) {
@@ -295,6 +301,13 @@ fun DeepChatScreen(state: UiState, viewModel: MainViewModel, onBack: () -> Unit,
 
     val workspace = state.deepWorkspace
     val completion = workspace.completion
+    val dotComputer = completion?.optJSONObject("computer")
+    LaunchedEffect(dotComputer != null) {
+        if (dotComputer == null && showComputer) {
+            showComputer = false
+            showWorkflow = true
+        }
+    }
     val runtimeTools = workspace.inventory?.optJSONArray("capabilities") ?: org.json.JSONArray()
     val capabilityNote = workspace.inventory?.optString("note").orEmpty()
     val workspaceError = if (!workspace.refreshFailed) "" else if (completion == null)
@@ -334,22 +347,47 @@ fun DeepChatScreen(state: UiState, viewModel: MainViewModel, onBack: () -> Unit,
                 .background(Surface1).border(1.dp, Border, RoundedCornerShape(16.dp)).padding(4.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            listOf("Workflow", "Chat", "Vorschau").forEachIndexed { index, label ->
-                val selected = if (index == 0) showWorkflow else !showWorkflow && showPreview == (index == 2)
+            val tabs = listOf("Workflow", "Chat", "Vorschau") + if (dotComputer != null || showComputer) listOf("Computer") else emptyList()
+            tabs.forEachIndexed { index, label ->
+                val selected = when (index) {
+                    0 -> showWorkflow
+                    3 -> showComputer
+                    else -> !showComputer && !showWorkflow && showPreview == (index == 2)
+                }
                 TextButton(
-                    onClick = { showWorkflow = index == 0; showPreview = index == 2; showWorkspaceDetails = false },
+                    onClick = {
+                        showWorkflow = index == 0
+                        showPreview = index == 2
+                        showComputer = index == 3
+                        showWorkspaceDetails = false
+                    },
+                    contentPadding = PaddingValues(horizontal = 3.dp, vertical = 6.dp),
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                         .semantics { this.selected = selected }
                         .clip(RoundedCornerShape(12.dp))
                         .background(if (selected) NeonCyan else Surface1)
                 ) {
-                    Text(label, color = if (selected) Ink else TextMain, fontWeight = FontWeight.Bold)
+                    Text(label, color = if (selected) Ink else TextMain, fontWeight = FontWeight.Bold, maxLines = 1, style = MaterialTheme.typography.labelSmall)
                 }
             }
         }
         Spacer(Modifier.height(12.dp))
 
-        if (showWorkflow) {
+        if (showComputer) {
+            DotComputerPanel(
+                modifier = Modifier.weight(1f),
+                computer = dotComputer,
+                refreshFailed = workspace.refreshFailed,
+                previewAvailable = !workspace.refreshFailed &&
+                    completion?.optBoolean("liveViewAvailable") == true && entry.isNotBlank(),
+                onRefresh = { workspaceScope.launch { viewModel.refreshDeepWorkspace(projectId) } },
+                onPreview = {
+                    showComputer = false
+                    showWorkflow = false
+                    showPreview = true
+                }
+            )
+        } else if (showWorkflow) {
             DeepWorkflowPanel(
                 modifier = Modifier.weight(1f),
                 title = project.title,
@@ -756,6 +794,55 @@ private fun DeepPreview(previewUrl: String, previewReloadKey: String, serverUrl:
 }
 
 @Composable
+private fun DotComputerPanel(
+    modifier: Modifier,
+    computer: JSONObject?,
+    refreshFailed: Boolean,
+    previewAvailable: Boolean,
+    onRefresh: () -> Unit,
+    onPreview: () -> Unit
+) {
+    val runtime = when (computer?.optString("reason")) {
+        "DISABLED" -> "Der isolierte Computer ist nicht freigeschaltet."
+        "NOT_CONFIGURED" -> "Der isolierte Computer ist nicht eingerichtet."
+        "WORKER_NOT_CONNECTED" -> "Der geprüfte Runner ist nicht mit diesem Hub verbunden."
+        else -> "Der Computer-Status ist nicht verfügbar."
+    }
+    val recorded = when (computer?.optString("recordedState")) {
+        "STOPPED" -> "Gestoppt"
+        "STARTING" -> "Start angefordert"
+        "RUNNING" -> "Als laufend erfasst"
+        "PAUSING" -> "Pause angefordert"
+        "PAUSED" -> "Pausiert"
+        "STOPPING" -> "Stopp angefordert"
+        "RESETTING" -> "Zurücksetzen angefordert"
+        "DESTROYING" -> "Bereinigung angefordert"
+        "ERROR" -> "Fehler erfasst"
+        else -> null
+    }
+    Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("DOT-ENTWICKLUNGSBEREICH", color = NeonCyan, style = MaterialTheme.typography.labelSmall)
+        Text("Isolierter Computer", color = TextMain, style = MaterialTheme.typography.headlineSmall)
+        GlassCard(accent = ElectricBlue, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (refreshFailed) Text("Aktualisierung fehlgeschlagen.", color = Warn)
+                if (computer != null || !refreshFailed) Text(runtime, color = TextMain)
+                recorded?.let {
+                    Text("Letzter gespeicherter Zustand: $it. Kein Live-Signal.", color = TextMuted)
+                    computer?.optLong("recordedAt", 0)?.takeIf { at -> at > 0 }?.let { at ->
+                        Text(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(at)), color = TextMuted)
+                    }
+                }
+                TextButton(onClick = onRefresh) { Text("Computer-Status aktualisieren", color = NeonCyan) }
+            }
+        }
+        Text("Terminal und Workspace-Dateien benötigen einen verbundenen, geprüften Runner.", color = TextMuted)
+        Text("Die isolierte Projektvorschau ist kein Computer-Desktop.", color = TextMuted)
+        if (previewAvailable) TextButton(onClick = onPreview) { Text("Projektvorschau öffnen", color = NeonCyan) }
+    }
+}
+
+@Composable
 private fun DeepWorkflowPanel(
     modifier: Modifier = Modifier,
     title: String,
@@ -794,20 +881,6 @@ private fun DeepWorkflowPanel(
         if (completion == null) {
             if (error.isBlank()) Text("Workflow-Status wird geladen …", color = TextMuted)
         } else {
-            completion.optJSONObject("computer")?.let { computer ->
-                GlassCard(accent = ElectricBlue, modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                        Text("Dot-Computer", color = TextMain, fontWeight = FontWeight.Bold)
-                        val message = when (computer.optString("reason")) {
-                            "DISABLED" -> "Der isolierte Computer ist noch nicht freigeschaltet."
-                            "NOT_CONFIGURED" -> "Der isolierte Computer ist noch nicht eingerichtet."
-                            "WORKER_NOT_CONNECTED" -> "Der geprüfte Runner ist noch nicht mit diesem Hub verbunden."
-                            else -> "Der Computer-Status ist unbekannt."
-                        }
-                        Text(message, color = TextMuted)
-                    }
-                }
-            }
             val workflow = completion.optJSONObject("workflow")
             if (workflow != null) {
                 val handoff = when {

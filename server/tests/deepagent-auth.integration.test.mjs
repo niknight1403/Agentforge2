@@ -367,9 +367,15 @@ test('DeepAgent endpoints require login and isolate projects, chat and files by 
   const owningStudio = await fetch(base + '/api/studio/villas/' + villaId, {headers: auth(tokenA)});
   assert.equal(owningStudio.status, 200);
   assert.deepEqual((await owningStudio.json()).computer,computer);
+  const studioComputer=await fetch(base+'/api/studio/villas/'+villaId+'/computer',{headers:auth(tokenA)});
+  assert.equal(studioComputer.status,200);
+  assert.equal(studioComputer.headers.get('cache-control'),'no-store');
+  assert.deepEqual(await studioComputer.json(),computer);
+
 
   for (const [method, path, body] of [
     ['GET', '/api/deep/projects/' + projectId + '/computer'],
+    ['GET', '/api/studio/villas/' + villaId + '/computer'],
     ['GET', `/api/deep/projects/${projectId}`],
     ['GET', `/api/deep/projects/${projectId}/completion`],
     ['POST', `/api/deep/projects/${projectId}/develop`, {}],

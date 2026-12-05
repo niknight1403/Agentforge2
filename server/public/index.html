@@ -274,11 +274,15 @@
           <p class="hint">Planstatus aus den zugeordneten Aufgaben</p><div id="studioPhases" class="studio-phases"></div>
           <p id="studioWorkflowSummary" class="hint" role="status" aria-live="polite">Workflow wird geladen …</p>
           <details><summary>Aufgaben und Fehler anzeigen</summary><div id="studioWorkflowTasks" class="studio-workflow-tasks"></div></details>
-          <section id="studioComputer" aria-labelledby="studioComputerTitle" hidden>
-            <h4 id="studioComputerTitle">Dot-Computer</h4>
-            <p id="studioComputerStatus" class="hint"></p>
-          </section>
         </div>
+        <section id="studioComputer" aria-labelledby="studioComputerTitle" hidden>
+          <div class="section-head"><h3 id="studioComputerTitle">Dot-Entwicklungsbereich · Computer</h3>
+            <button type="button" class="icon-button" id="studioComputerRefresh" aria-label="Computer-Status aktualisieren">↻</button>
+          </div>
+          <p id="studioComputerStatus" class="hint" role="status"></p>
+          <p id="studioComputerRecorded" class="hint" hidden></p>
+          <p class="hint">Terminal und Workspace-Dateien benötigen einen verbundenen, geprüften Runner. Die Projektvorschau ist kein Computer-Desktop.</p>
+        </section>
       </section>
       <section class="studio-live-panel"><div class="section-head"><h3>▣ Live-Vorschau</h3><button id="studioRefresh" class="icon-button" aria-label="Vorschau aktualisieren">↻</button></div><label class="studio-live-toggle"><input id="studioLive" type="checkbox" checked> Automatisch aktualisieren</label><p id="studioPreviewHint" class="hint"></p><iframe id="studioPreview" title="Isolierte Projektvorschau" sandbox="allow-scripts" referrerpolicy="no-referrer" hidden></iframe></section>
       <section class="studio-current-panel"><p class="studio-card-label">✧ DeepAgent – Aktuelle Aufgabe</p><h3 id="studioCurrentTask">Aufgaben werden geladen …</h3><p id="studioCurrentTaskStatus" class="hint"></p><div class="studio-meter"><span id="studioMeterFill"></span></div><p class="hint">Anteil erledigter Aufgaben</p><p id="studioDownloadHint" class="hint">Prüfe Download …</p><button id="studioDownload" type="button" class="studio-download" hidden>Verifiziertes Ergebnis herunterladen</button></section>

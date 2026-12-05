@@ -9,7 +9,7 @@ import { createUser } from '../auth.mjs';
 import { TMP } from './_env.mjs';
 
 process.env.DEEP_DIR = join(TMP, 'deep-files');
-const { createDeepProject, deepChat, enqueueDeepFollowUp, addDeepFile, deepPreviewFile, deleteDeepProject, listDeepProjects, deepProjectDetail, deepProjectDevelopmentStatus, linkDeepProjectVilla, runDeepProjectDevelopmentOnce, isDeepProjectDeveloping, waitForInitialPlan, prepareDeepProjectHandover, isInitialPlanPending, latestDeepMission, getDeepMission, transitionDeepMission } = await import('../deepagent.mjs');
+const { createDeepProject, deepChat, enqueueDeepFollowUp, addDeepFile, deepFileById, deepPreviewFile, deleteDeepProject, listDeepProjects, deepProjectDetail, deepProjectDevelopmentStatus, linkDeepProjectVilla, runDeepProjectDevelopmentOnce, isDeepProjectDeveloping, waitForInitialPlan, prepareDeepProjectHandover, isInitialPlanPending, latestDeepMission, getDeepMission, transitionDeepMission } = await import('../deepagent.mjs');
 const { insertVillaRecord, selectSequentialTaskBatch } = await import('../agents.mjs');
 const reply = async () => ({ content: 'Bauplan: MVP, Tests und Startanleitung.' });
 
@@ -472,4 +472,25 @@ test('DeepAgent retries a transient thrown LLM_UNAVAILABLE and returns a real pl
   assert.equal(calls, 2);
   assert.equal(result.offline, false);
   assert.match(result.reply, /Bauplan: MVP/);
+});
+
+test('DeepAgent keeps project, chat and files while a Dot workspace is retained', async () => {
+  const {createDotComputerLedger}=await import('../dot-computer-ledger.mjs');
+  const owner=createUser({email:'dot-guard@example.invalid',password:'test-only-password'});
+  const project=await createDeepProject('Lokaler Test der Workspace-Aufbewahrung',{ownerUserId:owner.id,chatFn:reply});
+  const ledger=createDotComputerLedger(db);
+  const own=ledger.ensure(project.id,owner.id);
+  assert.equal(own.session?.state,'STOPPED');
+  const file=addDeepFile(project.id,'fixture.txt','text/plain',Buffer.from('local fixture').toString('base64'));
+  const before=deepProjectDetail(project.id);
+  assert.throws(()=>deleteDeepProject(project.id),{code:'DOT_COMPUTER_WORKSPACE_RETAINED'});
+  assert.equal(readFileSync(deepFileById(file.id).file,'utf8'),'local fixture');
+  assert.deepEqual(deepProjectDetail(project.id),before);
+  // Only a worker-completed destruction clears protection. The local test
+  // confirms the ledger outcome contract; it does not perform runtime cleanup.
+  const destroy=ledger.request(project.id,owner.id,'destroy',{confirmDestructive:true});
+  assert.equal(destroy.session.state,'DESTROYING');
+  assert.throws(()=>deleteDeepProject(project.id),{code:'DOT_COMPUTER_WORKSPACE_RETAINED'});
+  assert.equal(ledger.workerOutcome(project.id,owner.id,own.session.id,destroy.session.generation,'success').session.state,'DESTROYED');
+  assert.equal(deleteDeepProject(project.id),true);
 });

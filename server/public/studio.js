@@ -3,15 +3,31 @@
 const el=s=>document.querySelector(s),safe=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let villaId=null,state=null,session=null,revision=null,timer=null,loading=false,previewRequested=false,viewEpoch=0,downloadEvidence=null,lastDeliveryCheck=0;
 const msg=(text,error=false)=>{el('#studioMessage').textContent=text;el('#studioMessage').style.color=error?'#ff9bab':'var(--muted)';};
+const computerStates={
+ STOPPED:'Gestoppt',STARTING:'Start angefordert',RUNNING:'Als laufend erfasst',
+ PAUSING:'Pause angefordert',PAUSED:'Pausiert',STOPPING:'Stopp angefordert',
+ RESETTING:'Zurücksetzen angefordert',DESTROYING:'Bereinigung angefordert',ERROR:'Fehler erfasst'
+};
+function renderComputer(computer){
+ el('#studioComputer').hidden=!computer;
+ const reason=({
+  DISABLED:'Der isolierte Computer ist nicht freigeschaltet.',
+  NOT_CONFIGURED:'Der isolierte Computer ist nicht eingerichtet.',
+  WORKER_NOT_CONNECTED:'Der geprüfte Runner ist nicht mit diesem Hub verbunden.'
+ })[computer?.reason];
+ const status=el('#studioComputerStatus');
+ const next=typeof reason==='string'?reason:'Computer-Status nicht verfügbar.';
+ if(status.textContent!==next)status.textContent=next;
+ const recorded=el('#studioComputerRecorded');
+ const label=computerStates[computer?.recordedState];
+ const time=Number.isSafeInteger(computer?.recordedAt)&&computer.recordedAt>0&&computer.recordedAt<=8640000000000000
+  ?new Date(computer.recordedAt).toISOString().replace('T',' ').slice(0,19)+' UTC':'';
+ recorded.hidden=typeof label!=='string';
+ recorded.textContent=recorded.hidden?'':`Letzter gespeicherter Zustand: ${label}${time?' · '+time:''}. Kein Live-Signal.`;
+}
 function render(){
  el('#studioProjectName').textContent=state.villa.name;
- const computer=state.computer;
- el('#studioComputer').hidden=!computer;
- el('#studioComputerStatus').textContent=({
-  DISABLED:'Der isolierte Computer ist noch nicht freigeschaltet.',
-  NOT_CONFIGURED:'Der isolierte Computer ist noch nicht eingerichtet.',
-  WORKER_NOT_CONNECTED:'Der geprüfte Runner ist noch nicht mit diesem Hub verbunden.'
- })[computer?.reason]||'';
+ renderComputer(state.computer);
  const projectRunning=['RUNNING','WAITING_FOR_MODEL'].includes(state.villa.status);
  el('#studioProjectStatus').textContent=projectRunning?'● DeepAgent aktiv':`● ${state.villa.status||'Status unbekannt'}`;
  el('#studioContinue').disabled=projectRunning;el('#studioContinue').textContent=projectRunning?'Entwicklung läuft':'▶ Autonome Entwicklung fortsetzen';
@@ -116,7 +132,7 @@ function refreshVisible(){if(!document.hidden&&el('#studioLive').checked)void re
 async function open(){
  if(!currentVilla?.villa?.id||villaId)return;
  ++viewEpoch;villaId=currentVilla.villa.id;session=null;revision=null;lastDeliveryCheck=0;downloadEvidence=null;
- el('#studioComputer').hidden=true;el('#studioComputerStatus').textContent='';
+ renderComputer(null);el('#studioComputerRefresh').disabled=false;
  el('#studioDownload').hidden=true;el('#studioDownloadHint').textContent='Prüfe Download …';el('#studioWorkflowSummary').textContent='Workflow wird geladen …';el('#studioWorkflowTasks').textContent='';
  el('#studioDialog').showModal();timer=setInterval(refreshVisible,3000);await refresh(true);
 }
@@ -125,9 +141,27 @@ el('#studioCloseBtn').onclick=()=>el('#studioDialog').close();
 el('#studioDialog').addEventListener('close',()=>{
  ++viewEpoch;clearInterval(timer);timer=null;loading=false;previewRequested=false;
  const frame=el('#studioPreview');frame.hidden=true;frame.removeAttribute('src');
- villaId=null;session=null;downloadEvidence=null;lastDeliveryCheck=0;
+ villaId=null;session=null;downloadEvidence=null;lastDeliveryCheck=0;renderComputer(null);
 });
 el('#studioRefresh').onclick=()=>refresh(true);
+el('#studioComputerRefresh').onclick=async()=>{
+ const id=villaId,epoch=viewEpoch,button=el('#studioComputerRefresh');
+ if(!id||button.disabled)return;
+ button.disabled=true;
+ try{
+  const snapshot=await api(`/api/studio/villas/${id}/computer`);
+  if(viewEpoch!==epoch)return;
+  if(snapshot.error)throw Error(snapshot.error);
+  renderComputer(snapshot);
+ }catch{
+  if(viewEpoch===epoch){
+   el('#studioComputerStatus').textContent='Computer-Status konnte nicht aktualisiert werden.';
+   el('#studioComputerRecorded').hidden=true;
+   el('#studioComputerRecorded').textContent='';
+  }
+ }finally{if(viewEpoch===epoch)button.disabled=false;}
+};
+
 document.addEventListener?.('visibilitychange',refreshVisible);
 el('#studioWorkflowRefresh').onclick=()=>{refreshWorkflow();refreshDelivery(villaId,true);};
 el('#studioContinue').onclick=async()=>{const id=villaId,b=el('#studioContinue');if(!id)return;b.disabled=true;try{const out=await api(`/api/villas/${id}/orchestrate`,{method:'POST',body:{concurrency:0,runToCompletion:true}});if(out.error)throw Error(out.error);msg(out.queued?'Entwicklung vorgemerkt.':'Entwicklung gestartet.');await refresh();}catch(e){msg(e.message||String(e),true);b.disabled=false;}};

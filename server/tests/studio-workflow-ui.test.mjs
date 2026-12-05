@@ -84,3 +84,48 @@ test('manual preview works with auto off and hidden documents do not poll', asyn
   assert.equal(frame.hidden, true);
   assert.equal(frame.previewSrc, null);
 });
+
+test('Studio Computer refresh is owner-bound, no recorded state masquerades as live, and close clears it', async () => {
+  const handlers=new Map(),nodes=new Map(),calls=[];
+  let response={reason:'WORKER_NOT_CONNECTED',available:false,recordedState:'RUNNING',recordedAt:1000};
+  let delayed;
+  const node=selector=>{
+    if(!nodes.has(selector))nodes.set(selector,{
+      dataset:{},style:{},checked:false,textContent:'',addEventListener(k,f){handlers.set(selector+':'+k,f);},
+      showModal(){},removeAttribute(){},querySelectorAll(){return [];}
+    });
+    return nodes.get(selector);
+  };
+  const doc={querySelector:node};
+  const api=async (path,options)=>{
+    calls.push({path,options});
+    if(path==='/api/studio/villas/12'){
+      if(delayed)await delayed;
+      return {villa:{name:'Projekt'},maturity:{blockers:[]},nextSteps:[],preview:{type:'none'},computer:response};
+    }
+    if(path==='/api/studio/villas/12/computer'){if(delayed)await delayed;return response;}
+    return {};
+  };
+  runInNewContext(readFileSync(new URL('../public/studio.js',import.meta.url),'utf8'),{
+    document:doc,api,currentVilla:{villa:{id:12}},setInterval:()=>1,clearInterval(){},fetch(){},Date,Number,String,Array,Error
+  });
+  await node('#studioOpenBtn').onclick();
+  assert.equal(node('#studioComputer').hidden,false);
+  assert.match(node('#studioComputerStatus').textContent,/nicht mit diesem Hub verbunden/);
+  assert.match(node('#studioComputerRecorded').textContent,/Als laufend erfasst.*Kein Live-Signal/);
+  response={reason:'DISABLED',available:false};
+  const before=calls.length;
+  await node('#studioComputerRefresh').onclick();
+  assert.deepEqual(calls.slice(before),[{path:'/api/studio/villas/12/computer',options:undefined}]);
+  assert.match(node('#studioComputerStatus').textContent,/nicht freigeschaltet/);
+  assert.equal(node('#studioComputerRecorded').hidden,true);
+  let release;
+  delayed=new Promise(resolve=>{release=resolve;});
+  response={reason:'WORKER_NOT_CONNECTED',recordedState:'RUNNING'};
+  const pending=node('#studioComputerRefresh').onclick();
+  handlers.get('#studioDialog:close')();
+  release();
+  await pending;
+  assert.equal(node('#studioComputer').hidden,true);
+  assert.equal(node('#studioComputerRecorded').textContent,'');
+});

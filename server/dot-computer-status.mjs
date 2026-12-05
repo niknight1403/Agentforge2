@@ -3,6 +3,17 @@ import {configuredDotComputerProfile} from './dot-computer-policy.mjs';
 const states = new Set(['STOPPED','STARTING','RUNNING','PAUSING','PAUSED','STOPPING','RESETTING','DESTROYING','ERROR']);
 const validId = id => Number.isSafeInteger(id) && id > 0;
 
+const hasSessionTable = db => Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='dot_computer_sessions'").get());
+
+/** A workspace survives stop/pause. Delete only after the private worker has completed destruction.
+ * Call under the same BEGIN IMMEDIATE that removes the project.
+ */
+export function dotComputerProjectDeletionBlocked(db, projectId) {
+  return validId(projectId) && hasSessionTable(db) && Boolean(db.prepare(
+    "SELECT 1 FROM dot_computer_sessions WHERE project_id=? AND state <> 'DESTROYED' LIMIT 1"
+  ).get(projectId));
+}
+
 /** Presentation snapshot. No migrations, sessions created, or subprocesses. */
 export function dotComputerProjectStatus(db,{projectId,villaId,ownerId,env=process.env}={}) {
   if(!validId(ownerId) || (validId(projectId)===validId(villaId)))return null;
@@ -12,8 +23,7 @@ export function dotComputerProjectStatus(db,{projectId,villaId,ownerId,env=proce
   if(!project)return null;
   const config=configuredDotComputerProfile(env);
   const reason=config.ok?'WORKER_NOT_CONNECTED':config.code==='DOT_COMPUTER_DISABLED'?'DISABLED':'NOT_CONFIGURED';
-  const table=db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='dot_computer_sessions'").get();
-  const last=table?db.prepare("SELECT state,updated_at AS updatedAt FROM dot_computer_sessions WHERE project_id=? AND owner_user_id=? AND state <> 'DESTROYED'").get(project.id,ownerId):null;
+  const last=hasSessionTable(db)?db.prepare("SELECT state,updated_at AS updatedAt FROM dot_computer_sessions WHERE project_id=? AND owner_user_id=? AND state <> 'DESTROYED'").get(project.id,ownerId):null;
   // A durable row is not a heartbeat. Don't advertise a live desktop, and
   // don't serialize runtime handles, paths, command output or image details.
   return {

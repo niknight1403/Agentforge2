@@ -83,6 +83,14 @@ try:
     wait("Chat")
     wait("Vorschau")
     wait("Workflow")
+    tap("Computer")
+    wait("Dot-Entwicklungsbereich".upper())
+    wait("Isolierter Computer")
+    wait("Der isolierte Computer ist nicht freigeschaltet.")
+    wait("Computer-Status aktualisieren")
+    wait("Projektvorschau öffnen")
+    capture("01-dot-computer")
+    tap("Workflow")
     # PR #250 moves the live preview into the Workflow panel (default tab).
     # The old Chat tab no longer shows the preview heading, so the check must
     # run while Workflow is selected; scrolling is required because the
