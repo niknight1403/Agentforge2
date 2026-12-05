@@ -791,6 +791,11 @@ async function api(req, res, url) {
       const computer=dotComputerProjectStatus(db,{villaId:id,ownerId:user?.id});
       return json(res,200,{...studioStatus(id),...(computer?{computer}:{})});
     }
+    if(parts.length===5&&parts[4]==='computer'&&m==='GET'){
+      const computer=dotComputerProjectStatus(db,{villaId:id,ownerId:user?.id});
+      return computer?json(res,200,computer):json(res,404,{error:'Computer-Status nicht verfügbar.'});
+    }
+
     if(parts[4]==='designs'&&m==='POST')return json(res,200,await proposeDesigns(id));
     if(parts[4]==='design-selection'&&m==='POST'){const body=await readBody(req);return json(res,200,selectDesign(id,Number(body.designId),Number(body.index)));}
     if(parts[4]==='preview-session'&&m==='POST')return json(res,200,createPreviewSession(id));
@@ -1551,9 +1556,14 @@ async function api(req, res, url) {
     const projectId = Number(parts[3]);
     if (!canAccessDeepProject(projectId)) return json(res, 404, { error: 'Projekt nicht gefunden' });
     if (isDeepProjectDeveloping(projectId) || isInitialPlanPending(projectId)) return json(res, 409, { error: 'Projekt wird gerade geplant oder an die Entwicklungs-Villa übergeben.' });
-    return deleteDeepProject(projectId)
-      ? json(res, 200, { ok: true, deleted: true })
-      : json(res, 404, { error: 'Projekt nicht gefunden' });
+    try {
+      return deleteDeepProject(projectId)
+        ? json(res, 200, { ok: true, deleted: true })
+        : json(res, 404, { error: 'Projekt nicht gefunden' });
+    } catch (error) {
+      if (error?.code !== 'DOT_COMPUTER_WORKSPACE_RETAINED') throw error;
+      return json(res,409,{code:error.code,error:'Der isolierte Workspace muss vor dem Löschen nachweislich bereinigt sein.'});
+    }
   }
   if (parts[0] === 'api' && parts[1] === 'deep' && parts[2] === 'projects' && parts.length === 5 && parts[4] === 'computer' && m === 'GET') {
     const computer=dotComputerProjectStatus(db,{projectId:Number(parts[3]),ownerId:user?.id});

@@ -51,3 +51,26 @@ The standard CI VM also runs a dedicated systemd user fixture with a worker and 
 ### Private dispatch inventory
 
 The lease store can list a small batch of unclaimed start and stop transitions for a future deployment-owned dispatcher. The query checks current project ownership, excludes every previously claimed transition until its lease is cleared, and returns only the exact identifiers and generation the worker needs to claim it. An expired or quarantined lease is not a retry signal. Discovery does not grant authorization or launch a worker, and the worker still has to claim the exact transition atomically. There is no public dispatch route or production scheduler.
+
+### Entwicklungsbereich, Projektgrenze und nächster Laufzeitschritt
+
+Der Computer hat einen eigenen Bereich im Web-Studio und einen projektgebundenen Android-Tab.
+Beide verwenden den vorhandenen eigentümergebundenen Status und können ihn neu abrufen. Ein
+gespeicherter Zustand wird ausdrücklich nicht als Live-Signal behandelt. Die bestehende
+isolierte Projektvorschau bleibt separat; keine Oberfläche zeigt freigeschaltete Terminal-,
+Datei- oder Startfunktionen ohne eine angeschlossene Laufzeit.
+
+Der interne Dispatch-Tick verbindet das auffindbare Start-/Stopp-Inventar mit dem privaten
+Worker-Adapter. Er verarbeitet eine begrenzte Menge seriell, erwartet das bestätigte Ergebnis
+für die exakte Generation und führt abgelaufene Leases nicht erneut aus. Die Rootless-CI-Fixture
+verwendet diesen Tick für echten Container-Start und -Stopp. Sie startet keinen Produktionsdienst.
+
+Die Projektlöschung prüft in derselben SQLite-Transaktion, ob noch ein Computer-Workspace
+reserviert ist. Auch ein gestoppter oder pausierter Container kann ein persistentes Volume
+haben. HTTP antwortet dann mit 409 und lässt Projekt, Verlauf und Anhänge unverändert.
+Erst ein bestätigter privater Abschluss der Bereinigung hebt die Sperre auf.
+
+Für den produktiven Computer fehlen weiter ein dediziert installierter Runner samt
+Workspace-Provisionierung, die Live-Anbindung an den Hub, ein begrenztes Command-/Datei-Protokoll
+und die Abnahme dieser Pfade auf der Zielumgebung. Diese Teillieferung startet nichts auf dem
+Hub und ersetzt keine dieser Anforderungen durch Host-Ausführung.

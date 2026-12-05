@@ -5,6 +5,7 @@ import {once} from 'node:events';
 import {createDotComputerLedger} from '../../../dot-computer-ledger.mjs';
 import {createDotComputerLeases} from '../../../dot-computer-leases.mjs';
 import {createDotComputerPodmanWorker} from '../../../dot-computer-podman-worker.mjs';
+import {createDotComputerDispatcher} from '../../../dot-computer-dispatcher.mjs';
 import {configuredDotComputerProfile, admitDotComputer, DOT_COMPUTER_LIMITS} from '../../../dot-computer-policy.mjs';
 
 const [workspaceRoot,id,image] = process.argv.slice(2);
@@ -37,18 +38,19 @@ try{
       return {workerId,generation,sessionId,terminated:code!==null||signal!==null};
     }
   });
+  const dispatcher=createDotComputerDispatcher({leases,worker});
   try{
   assert.equal(ledger.request(1,10,'start',{admission}).ok,true);
   const request={projectId:1,ownerId:10,sessionId:id,generation:1};
   assert.equal((await worker.start({...request,ownerId:20})).code,'DOT_COMPUTER_STALE_OPERATION');
   assert.deepEqual(leases.listPendingDispatch(),[{...request,state:'STARTING'}]);
-  const started=await worker.start(leases.listPendingDispatch(1)[0]);
-  assert.equal(started.session?.state,'RUNNING',JSON.stringify(started));
+  assert.deepEqual(await dispatcher.tick(),{expired:0,considered:1,completed:1,deferred:0,failed:0});
+  assert.equal(ledger.get(1,10).session?.state,'RUNNING');
   assert.equal(ledger.request(1,10,'stop').ok,true);
   assert.equal((await worker.stop(request)).code,'DOT_COMPUTER_STALE_OPERATION');
   assert.deepEqual(leases.listPendingDispatch(),[{...request,generation:2,state:'STOPPING'}]);
-  const stopped=await worker.stop(leases.listPendingDispatch(1)[0]);
-  assert.equal(stopped.session?.state,'STOPPED',JSON.stringify(stopped));
+  assert.deepEqual(await dispatcher.tick(),{expired:0,considered:1,completed:1,deferred:0,failed:0});
+  assert.equal(ledger.get(1,10).session?.state,'STOPPED');
   console.log('OWNER_BOUND_WORKER_START_STOP_CONFIRMED');
 
   // Run a real container, then have a test worker claim stop without

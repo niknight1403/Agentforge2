@@ -1,3 +1,4 @@
+import {dotComputerProjectDeletionBlocked} from './dot-computer-status.mjs';
 /**
  * DEEP AGENT (v1.37.0, Nutzerwunsch 2026-10-18): Ein separater
  * Entwicklungs-Bereich ABSEITS der Villen. Der Nutzer setzt hier neue
@@ -504,6 +505,9 @@ export function deleteDeepProject(projectId) {
   if (!exists) return false;
   db.exec('BEGIN IMMEDIATE');
   try {
+    if (dotComputerProjectDeletionBlocked(db,id)) {
+      throw Object.assign(new Error('Der isolierte Workspace muss vor dem Löschen nachweislich bereinigt sein.'),{code:'DOT_COMPUTER_WORKSPACE_RETAINED'});
+    }
     db.prepare('DELETE FROM deep_messages WHERE project_id=?').run(id);
     db.prepare('DELETE FROM deep_files WHERE project_id=?').run(id);
     db.prepare('DELETE FROM deep_project_villas WHERE project_id=?').run(id);

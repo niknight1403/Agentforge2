@@ -60,7 +60,7 @@ jobs:
     timeout-minutes: 55
     env:
       VF_TEST: '1'
-      VF_OPEN_MODE: '1'
+      VF_OPEN_MODE: '0'
       VF_RESUME: '0'
       VF_DB: /tmp/villaforge-android-e2e.sqlite
       VF_WORKSPACE: /tmp/villaforge-android-workspace
@@ -79,14 +79,15 @@ jobs:
       - run: npm ci
       - name: Prepare isolated Hub fixture
         run: |
-          node scripts/seed-deepagent-emulator.mjs
+          VF_EMULATOR_SESSION_FILE="$RUNNER_TEMP/emulator-session" node scripts/seed-deepagent-emulator.mjs
           nohup node server/server.mjs > "$RUNNER_TEMP/villaforge-android-hub.log" 2>&1 &
           for i in {1..40}; do
             if curl -fsS http://127.0.0.1:12222/api/health > /dev/null; then break; fi
             sleep 1
           done
-          curl -fsS http://127.0.0.1:12222/api/deep/projects/1/completion | node -e 'let s="";process.stdin.on("data",x=>s+=x).on("end",()=>{const r=JSON.parse(s);if(!r.liveViewAvailable||!r.villaLinked)process.exit(1);console.log("Preview and linked Villa: OK")})'
-          curl -fsS http://127.0.0.1:12222/api/deep/projects/1/preview/dist/index.html | grep -q 'LIVE VORSCHAU TEST'
+          auth_header="Authorization: Bearer $(cat "$RUNNER_TEMP/emulator-session")"
+          curl -fsS -H "$auth_header" http://127.0.0.1:12222/api/deep/projects/1/completion | node -e 'let s="";process.stdin.on("data",x=>s+=x).on("end",()=>{const r=JSON.parse(s);if(!r.liveViewAvailable||!r.villaLinked||r.computer?.reason!=="DISABLED")process.exit(1);console.log("Preview and linked Villa: OK")})'
+          curl -fsS -H "$auth_header" http://127.0.0.1:12222/api/deep/projects/1/preview/dist/index.html | grep -q 'LIVE VORSCHAU TEST'
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -111,12 +112,14 @@ jobs:
             adb reverse tcp:12222 tcp:12222
             adb install -r app/build/outputs/apk/debug/app-debug.apk
             adb shell run-as dev.villaforge.app mkdir -p shared_prefs
-            printf '%s\n' '<?xml version="1.0" encoding="utf-8" standalone="yes" ?><map><string name="base_url">http://127.0.0.1:12222</string></map>' > /tmp/vf_settings.xml
+            umask 077
+            local_session="$(cat "$RUNNER_TEMP/emulator-session")"
+            printf '%s%s%s\n' '<?xml version="1.0" encoding="utf-8" standalone="yes" ?><map><string name="base_url">http://127.0.0.1:12222</string><string name="api_token">' "$local_session" '</string></map>' > /tmp/vf_settings.xml
             adb push /tmp/vf_settings.xml /data/local/tmp/vf_settings.xml
             adb shell run-as dev.villaforge.app cp /data/local/tmp/vf_settings.xml shared_prefs/vf_settings.xml
             adb shell am start -W -n dev.villaforge.app/.ui.MainActivity
             python3 scripts/deepagent-emulator-smoke.py
-            curl -fsS http://127.0.0.1:12222/api/deep/projects/1 | grep -q 'E2E-Chatcheck-2026'
+            curl -fsS -H "Authorization: Bearer $local_session" http://127.0.0.1:12222/api/deep/projects/1 | grep -q 'E2E-Chatcheck-2026'
       - name: Preserve screenshots and UI tree
         if: always()
         uses: actions/upload-artifact@v7
