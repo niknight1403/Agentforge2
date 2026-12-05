@@ -3,6 +3,7 @@ import {realpath,stat,statfs} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {promisify} from 'node:util';
 import {DOT_COMPUTER_LIMITS, configuredDotComputerProfile} from './dot-computer-policy.mjs';
+import {createDotComputerSessionProbe} from './dot-computer-probe.mjs';
 
 const runFile=promisify(execFile);
 const sessionId=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
@@ -173,5 +174,24 @@ export function createDotComputerPodmanWorker({ledger,leases,workerId,workspaceR
       return {ok:false,code:'DOT_COMPUTER_CLEANUP_UNVERIFIED'};
     }
   }
-  return Object.freeze({start:request=>handle(request,'start'),stop:request=>handle(request,'stop'),recover});
+  const probe=createDotComputerSessionProbe({
+    ledger,configuration,
+    unprivileged:()=>Number.isSafeInteger(process.getuid?.())&&process.getuid()>0&&
+      Number.isSafeInteger(process.getgid?.())&&process.getgid()>0,
+    checkRuntime:async()=>{
+      const info=JSON.parse(await run(['info','--format','json']));
+      return info.host?.security?.rootless===true&&info.host?.cgroupVersion==='v2';
+    },
+    checkWorkspace:id=>verifyDotWorkspace(workspaceRoot,id),
+    inspect:async name=>{
+      const fields=(await run(['inspect','--type','container','--format',
+        '{{json .Id}} {{json .State.Running}} {{json .Config.Labels}}',name]))
+        .match(/^("[a-f0-9]{64}") (true|false) (.*)$/);
+      if(!fields)return null;
+      const labels=JSON.parse(fields[3]);
+      return {id:JSON.parse(fields[1]),running:fields[2]==='true',session:labels?.[managedLabel],generation:labels?.[generationLabel]};
+    },
+    checkContainer:async id=>await run(['exec',id,init,'worker-check'])==='DOT_COMPUTER_WORKER_LIMITS_OK'
+  });
+  return Object.freeze({start:request=>handle(request,'start'),stop:request=>handle(request,'stop'),recover,probe});
 }
