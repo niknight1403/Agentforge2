@@ -22,19 +22,23 @@ jobs:
           DB = "/opt/villaforge/server/data/villaforge.db"
           SRC = "/opt/villaforge/workspace/free-route-hunter"
           IDEA = "\n".join([
-              "MISSION: FREE ROUTE HUNTER - AUTONOME GRATIS-ROUTEN-SCHMIEDE FUER DAUERHAFT KOSTENLOSE ENTWICKLUNG",
+              "## 1. Mission & Systemziel",
+              "Free Route Hunter hält kostenlose Modellrouten für die VillaForge-Softwareentwicklung verfügbar. Nutzer sind Betreiber des Hubs und Agenten mit Free-only-Policy. Liefere belegte Kapazität statt einer bloßen Anbieterliste. Nutze Hub-Auth, Providerregister und Observability; Billing meldet nur Nullkosten, nie Abrechnung auslösen.",
               "",
-              "ZIEL: Ein sich selbst erweiterndes, voll autonomes Routen-Netzwerk, das ALLE kostenlosen LLM-, API-, Tool- und Werkzeug-Routen findet, integriert, ueberwacht und optimiert - als dauerhafte Entwicklungsgrundlage fuer einen eigenen Agenten-Schwarm, der ausschliesslich mit Gratis-Routen Software entwickelt.",
+              "## 2. Verbindliche Architektur & Tech-Stack",
+              "Arbeite im konfigurierten Repository %s. Trenne integrations/ (Anbieteradapter), docs/ (Quoten und Vertragsquellen), reports/ (redigierte Nachweise) und tests/ (Adapter- und Ausfalltests). Bestehenden Hub mit Node.js, SQLite-Routenregister und OpenAI-kompatiblem REST-Vertrag wiederverwenden. Implementiere GET /healthz für Liveness und GET /readyz für mindestens eine nutzbare kostenlose Route; Readiness ohne bestätigte Route meldet 503." % SRC,
               "",
-              "KERNAUFGABEN:",
-              "1. DISCOVERY (kontinuierlich): Neue kostenlose Routen finden - OpenRouter-Free-Modelle (Live-Katalog), Groq free tier, Google Gemini free, Hugging Face Inference, GitHub Models, Together free, weitere no-key-APIs, freie Tool-/Werkzeug-Routen (Open-Source-APIs, MCP-Server, freie Entwickler-Werkzeuge). Jede Route mit Quelle, Rate-Limit und Quoten-Regeln dokumentieren.",
-              "2. INTEGRATION: Gefundene Routen als Hub-Routen in der Routen-DB registrieren (Tabelle routes, is_free=1, Prioritaet nach Qualitaet), inkl. gratis API-Key-Beschaffung und -Rotation via Keyforge, mit Fallback-Kette hinter der lokellen Ollama-Kaskade.",
-              "3. SELBSTWACHSTUM + SELBSTOPTIMIERUNG: Metrik-gesteuert arbeiten - Latenz, Verfuegbarkeit, Quoten-Auslastung und Antwortqualitaet messen; tote Routen automatisch deaktivieren (401/403 = 24h-Parken, Dead-Zaehler), bessere Gratis-Routen hoeher priorisieren; die Anzahl aktiver Anbindungen waechst mit jeder gefundenen Route (Ziel: monatlich messbarer Zuwachs aktiver Gratis-Routen).",
-              "4. AGENTEN-SCHWARM: Eigene spezialisierte Agenten (Scout, Integrator, Waechter, Optimierer) bearbeiten die Warteschlange selbststaendig und entwickeln damit dauerhaft kostenlos Software - jede Entwicklungsaufgabe dieser Villa laeuft ausschliesslich ueber Gratis-Routen.",
+              "## 3. Kernfunktionen & Domain-Logik",
+              "Input: offizielles Modellverzeichnis, Anbieterbedingungen, bereits freigegebene Konten, eigene Ollama-Instanzen. Erfasse pro Kandidat Modell-ID, Quell-URL, Prüfzeit, kostenlose Quote, Datenklasse und bestätigte Fähigkeiten. Schlüssel bleiben im vorhandenen Vault. Zustände: DISCOVERED → ELIGIBILITY_CHECKED → VERIFIED → ACTIVE; Wechsel nach QUARANTINED bei Defekt, EXCLUDED bei Kosten/Genehmigungslücke. Erst verifizierte Routen idempotent am bestehenden Registry-Vertrag vorschlagen; lokale Routen vor kostenlosen Cloud-Tiers, nie Paid-Fallback. 429 mit Retry-After, 401/403 als isolierter Auth-Fehler, 5xx mit begrenzter Quarantäne. Wöchentlicher Bericht trennt bestätigte Routen, Quote, Verfügbarkeit und abgelehnte Kandidaten.",
               "",
-              "ABNAHMEKRITERIEN: Jede neue Route ist in der Hub-Routen-DB registriert, im Health-Check sichtbar und beantwortet einen Testprompt; keine Route mit Kostenpflicht wird integriert; woechentlicher Zuwachs-Bericht als Proposal.",
-              "ARBEITSWEISE: Echtes Repository patchen (%s), niemals Platzhalter, niemals erfundene Keys oder Werte." % SRC,
-              "SCHUTZREGELN: Keine Secrets im Code; ausschliesslich kostenlose Dienste; Rate-Limits respektieren; alle Quellen dokumentieren.",
+              "## 4. Sicherheits-, Fehler- & LLM-Routing-Regeln",
+              "Nur dokumentierte Schnittstellen und eigene oder ausdrücklich autorisierte Instanzen; keine Zugangsbeschaffung, Rate-Limit-Umgehung oder unautorisierte Prüfung. Nur Platzhalternamen in .env.example, echte Secrets via freigegebener Umgebung oder Vault. Verwende Allowlist, TLS, Eingabeschema, 10 s Timeout, maximal zwei Wiederholungen mit exponentiellem Backoff und Jitter. Persistiere Cursor und Auditstatus ohne Secrets. Bei ungeklärtem Preis nicht aufrufen. Nach Quoten- oder Route-Ausfall kostenlos ausweichen oder konkret blockieren.",
+              "",
+              "## 5. Autonomer Ausführungsplan (Phasen 1–6)",
+              "1. Registry-Vertrag und Kostenpolicy inventarisieren; lokale Testumgebung aufsetzen. 2. Adapter, Zustandsautomat, persistente Quoten- und Idempotenzlogik bauen. 3. Admin-Auth und REST-Contracts prüfen; keine Tarifänderungen. 4. Dark-Mode-Dashboard mit Hochkontrast für Quoten und Quarantäne ergänzen. 5. Reproduzierbaren Container, kostenlose CI und redigierte Metriken einrichten; Deploy nur als genehmigter Testlauf. 6. Sandbox-E2E mit 429, 503 und Paid-Kandidat prüfen und verbleibende Blocker dokumentieren.",
+              "",
+              "## 6. Definition of Done (Technische Abnahmekriterien)",
+              "Container startet; /healthz liefert 200, /readyz ist abhängig vom Nachweis. Mindestens 90 % Branch-Coverage in Routing- und Zustandslogik. E2E deckt Discovery, deduplizierte Registrierung, tatsächliche Antwort über genehmigte Gratis-Route, Ausweichroute und Kostenablehnung ab. Ohne echten Nachweis keine Freigabe. README.md beschreibt Betrieb, Rollback und Messung; .env.example enthält keine echten Kennungen.",
           ])
           con = sqlite3.connect(DB)
           cur = con.cursor()

@@ -7,6 +7,7 @@ import { duplicateGroups, archiveDuplicates, restoreVilla } from '../duplicates.
 import { suggestions } from '../suggestions.mjs';
 import { skillInstructions, publicAddress, validEndpoint, getSetting } from '../control-store.mjs';
 import { packState, setPackEnabled, canUseTool } from '../packs.mjs';
+import { parseVillaMasterprompt, VILLA_MASTERPROMPT_SECTIONS } from '../villa-masterprompt-contract.mjs';
 
 beforeEach(() => { for (const t of ['control_messages','control_turns','control_archives','control_settings','control_skills','control_connectors','control_tools','control_dismissals','packs','tasks','agents','memories','reports','villas']) db.prepare(`DELETE FROM ${t}`).run(); });
 function villa(name='Studio', idea='Musik produzieren', source='') {
@@ -50,12 +51,42 @@ test('Gleichzeitiges Anlegen derselben Villa ist idempotent und erzeugt keinen z
   assert.equal((await service.createUniqueVilla(args)).existing,true);
 });
 test('Master-Turn wird bei Retry nicht erneut ausgeführt und behält einen Projektauftrag', async () => {
-  const {service,calls}=control([{type:'create_villa',args:{name:'Studio',idea:'Audio',prompt:'Echte Latenz prüfen',agentCount:3}}]);
+  const prompt = VILLA_MASTERPROMPT_SECTIONS.map(section => section+'\nEchte Latenz in der Audio-Pipeline messen.').join('\n\n');
+  const {service,calls}=control([{type:'create_villa',args:{name:'Studio',idea:'Audio',prompt,agentCount:3}}]);
   const input={message:'Baue mein Audio-Projekt',requestId:'turn-idempotent-1'};
   const first=await service.turn(input), second=await service.turn(input);
   assert.deepEqual(first,second);assert.equal(calls(),1);assert.equal(first.ok,true);
   assert.match(db.prepare("SELECT content FROM memories WHERE kind='CONSTRAINT'").get().content,/Latenz/);
   await assert.rejects(service.turn({...input,message:'Anderer Inhalt'}),/andere/);
+});
+test('Direktes Anlegen ohne Chat-Modell speichert einen sechsteiligen Masterprompt mit Projektziel', async () => {
+  const idea = 'Spurimport für Mehrkanalaufnahmen';
+  const {service,calls}=control();
+  const result=await service.turn({message:`Erstelle Villa "Studio": ${idea}`,requestId:'direct-villa-masterprompt'});
+  assert.equal(result.ok,true);
+  assert.equal(calls(),1);
+  const {content}=db.prepare("SELECT content FROM memories WHERE kind='CONSTRAINT'").get();
+  assert.equal(parseVillaMasterprompt(content),content);
+  assert.ok(content.includes(idea));
+  assert.equal(db.prepare('SELECT idea FROM villas').get().idea,idea);
+});
+test('Unstrukturierter KI-Auftrag scheitert vor jeder Aktion; bestehende API-Verträge bleiben erhalten', async () => {
+  const id=villa();
+  const {service,calls}=control([{type:'create_villa',args:{name:'Neu',idea:'Audio',prompt:'Unvollständig'}}]);
+  const result=await service.turn({message:'Lege ein neues Projekt zur Musikproduktion an',requestId:'malformed-masterprompt'});
+  assert.equal(result.ok,false);
+  assert.equal(calls(),0);
+  assert.deepEqual(result.steps,[]);
+  assert.equal(db.prepare('SELECT COUNT(*) c FROM memories').get().c,0);
+  assert.equal(validateAction({type:'update_villa',args:{villaId:id,prompt:'Freier Projektauftrag'}}).args.prompt,'Freier Projektauftrag');
+});
+test('Erkennbare Zugangsdaten gelangen weder in den Master-Turn noch in die Villa', async () => {
+  const {service,calls}=control();
+  const fakeToken = ['ghp', 'zy'.repeat(14)].join('_');
+  await assert.rejects(service.turn({message:`Erstelle Villa "Studio": Audio ${fakeToken}`,requestId:'blocked-credential'}),/keine Schlüsselwerte/);
+  assert.equal(calls(),0);
+  assert.equal(db.prepare('SELECT COUNT(*) c FROM control_turns').get().c,0);
+  assert.equal(db.prepare('SELECT COUNT(*) c FROM control_messages').get().c,0);
 });
 test('Unterbrochener Master-Turn nach Neustart zeigt die ID und wird nicht wiederholt', async () => {
   const requestId='interrupted-master-turn-1';
