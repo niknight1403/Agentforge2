@@ -38,6 +38,7 @@ import { cmdGateStatus } from './fs-tools.mjs';
 import { bus, emit } from './events.mjs';
 import { runCouncil, listCouncil, autoCouncil } from './council.mjs';
 import { runScout, listProposals, approveProposal, rejectProposal, explainVilla, clarifyProposal } from './scout.mjs';
+import { claimVillaChat, finishVillaChat, isChatRequestId } from './villa-chat-turns.mjs';
 import { maturity, developCycle, PHASES, proposalsToTasks } from './product.mjs';
 import { evolutionState, proposeForVilla, evolveAll, listVillaProposals, listAllPending, approveVillaProposal, rejectVillaProposal, KINDS as EVOLVE_KINDS } from './evolve.mjs';
 import { systemAudit, healTick, healActions } from './heal.mjs';
@@ -1338,26 +1339,37 @@ async function api(req, res, url) {
     if (!message || message.length > 32_000) {
       return json(res, 400, { error: 'Nachricht muss 1 bis 32000 Zeichen enthalten.', code: 'INVALID_CHAT_MESSAGE' });
     }
+    const requestId = b.clientRequestId ?? null;
+    if (requestId !== null && !isChatRequestId(requestId)) {
+      return json(res, 400, { error: 'Ungültige Sende-ID.', code: 'INVALID_CHAT_REQUEST_ID' });
+    }
     const agent = b.agentId
       ? db.prepare('SELECT * FROM agents WHERE id = ?').get(Number(b.agentId))
       : db.prepare('SELECT * FROM agents WHERE villa_id = ? AND is_root = 1').get(id);
     if (!agent || Number(agent.villa_id) !== id) return json(res, 404, { error: 'Agent nicht gefunden' });
-    db.prepare('INSERT INTO messages (villa_id, agent_id, role, content, created_at) VALUES (?,?,?,?,?)').run(id, agent.id, 'user', message, now());
+    const turn = { villaId: id, userId: Number(user?.id ?? 0), requestId, agentId: agent.id };
+    const claim = claimVillaChat({ ...turn, message });
+    if (!claim.claimed) return json(res, claim.status, claim.body);
     const result = await runAgent(agent, message, { maxSteps: 6, villaId: id, priority: 'interactive' }).catch(() => null);
     if (!result?.answer) {
       const rateLimited = result?.code === 'QUOTA_EXCEEDED' || String(result?.error || '').includes('QUOTA_EXCEEDED');
       const unavailable = result?.code === 'LLM_UNAVAILABLE';
       const exhausted = result?.code === 'STEP_BUDGET_EXHAUSTED' || result?.code === 'AGENT_LOOP';
       const code = rateLimited ? 'QUOTA_EXCEEDED' : unavailable || exhausted ? result.code : 'CHAT_RESPONSE_FAILED';
-      return json(res, rateLimited ? 429 : unavailable ? 503 : exhausted ? 409 : 502, {
+      const status = rateLimited ? 429 : unavailable ? 503 : exhausted ? 409 : 502;
+      const body = {
         error: rateLimited ? 'Nachricht gespeichert. Tageskontingent aufgebraucht.'
           : 'Nachricht gespeichert, aber keine Modellantwort erhalten.',
         code, messageStored: true, ...(unavailable ? { retryAfter: 15 } : {})
-      });
+      };
+      finishVillaChat({ ...turn, status, body });
+      return json(res, status, body);
     }
-    const answer = result.answer;
-    db.prepare('INSERT INTO messages (villa_id, agent_id, role, content, created_at) VALUES (?,?,?,?,?)').run(id, agent.id, 'assistant', answer, now());
-    return json(res, 200, { agentId: agent.id, answer, route: result.route, model: result.model, trace: result.trace, offline: result.offline });
+    const body = { agentId: agent.id, answer: result.answer, route: result.route, model: result.model, trace: result.trace, offline: result.offline };
+    if (!finishVillaChat({ ...turn, status: 200, body })) {
+      return json(res, 410, { code: 'CHAT_RESPONSE_EXPIRED', error: 'Die Antwort konnte nicht mehr gespeichert werden.' });
+    }
+    return json(res, 200, body);
   }
 
   // ---- Direktchat mit einem Agenten (ohne Villa) ----
