@@ -302,16 +302,26 @@ function integrateIntoVilla(row, plan) {
   return { villaId: villa.id, villaName: villa.name, taskId, repo: binding.repo, branch: binding.branch, path: binding.path };
 }
 
+function proposalStateError(id) {
+  const exists = Number.isSafeInteger(id) && id > 0 && db.prepare('SELECT 1 FROM proposals WHERE id = ?').get(id);
+  return Object.assign(new Error(exists ? 'Vorschlag nicht (mehr) offen.' : 'Vorschlag nicht gefunden.'), {
+    statusCode: exists ? 409 : 404,
+    code: exists ? 'PROPOSAL_NOT_PENDING' : 'PROPOSAL_NOT_FOUND'
+  });
+}
+
 /**
  * Besitzer bestaetigt: je nach Projektart wird eine eigenstaendige Villa
  * gegruendet oder die vorhandene, repository-gebundene Villa erweitert.
  */
 export async function approveProposal(id, createVillaFn, options = {}) {
+  id = Number(id);
+  if (!Number.isSafeInteger(id) || id < 1) throw proposalStateError(id);
   const { integrateFn = integrateIntoVilla, map = villaRepoMap(), bindFn = bindVillaRepo } = options;
   // Atomarer Claim: erst Status drehen, dann gruenden — verhindert doppelte
   // Villen, wenn der Besitzer mehrfach bestaetigt, waehrend createVilla laeuft.
   const claim = db.prepare("UPDATE proposals SET status = 'approving' WHERE id = ? AND status = 'pending'").run(Number(id));
-  if (claim.changes === 0) throw new Error('Vorschlag nicht (mehr) offen.');
+  if (claim.changes === 0) throw proposalStateError(id);
   const row = db.prepare('SELECT * FROM proposals WHERE id = ?').get(Number(id));
   const plan = approvalPlan(row, { map });
 
@@ -372,8 +382,10 @@ export async function approveProposal(id, createVillaFn, options = {}) {
 }
 
 export function rejectProposal(id) {
+  id = Number(id);
+  if (!Number.isSafeInteger(id) || id < 1) throw proposalStateError(id);
   const info = db.prepare("UPDATE proposals SET status = 'rejected', decided_at = ? WHERE id = ? AND status = 'pending'").run(now(), Number(id));
-  if (info.changes === 0) throw new Error('Vorschlag nicht (mehr) offen.');
+  if (info.changes === 0) throw proposalStateError(id);
   return { ok: true };
 }
 
