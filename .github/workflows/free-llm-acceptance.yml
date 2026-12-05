@@ -105,9 +105,24 @@ jobs:
       - name: Ensure proof targets current main
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$(git ls-remote origin refs/heads/main | cut -f1)"
+          tested="$(git rev-parse HEAD)"
+          current="$(git ls-remote --exit-code origin refs/heads/main | cut -f1)"
+          if [ "$tested" != "$current" ]; then
+            echo "::error::Stale deployment proof: tested $tested, current main $current. A fresh Hub deployment is required."
+            exit 1
+          fi
       - run: node scripts/live-llm-smoke.mjs --llm-only
         env:
           VF_SMOKE_BASE_URL: https://hub.cybersarah-ki.com
           VF_ADMIN_EMAIL: ${{ secrets.VF_ADMIN_EMAIL }}
           VF_ADMIN_PASSWORD: ${{ secrets.VF_ADMIN_PASSWORD }}
+
+      - name: Recheck main after live proof
+        run: |
+          set -euo pipefail
+          tested="$(git rev-parse HEAD)"
+          current="$(git ls-remote --exit-code origin refs/heads/main | cut -f1)"
+          if [ "$tested" != "$current" ]; then
+            echo "::error::Stale deployment proof: tested $tested, current main $current. A fresh Hub deployment is required."
+            exit 1
+          fi
