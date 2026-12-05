@@ -184,8 +184,9 @@ export function createDotComputerPodmanWorker({ledger,leases,workerId,workspaceR
     },
     checkWorkspace:id=>verifyDotWorkspace(workspaceRoot,id),
     inspect:async name=>{
+      // Podman Go templates use .ID; "Id" is the JSON field name.
       const fields=(await run(['inspect','--type','container','--format',
-        '{{json .Id}} {{json .State.Running}} {{json .Config.Labels}}',name]))
+        '{{json .ID}} {{json .State.Running}} {{json .Config.Labels}}',name]))
         .match(/^("[a-f0-9]{64}") (true|false) (.*)$/);
       if(!fields)return null;
       const labels=JSON.parse(fields[3]);
