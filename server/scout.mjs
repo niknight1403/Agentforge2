@@ -302,16 +302,26 @@ function integrateIntoVilla(row, plan) {
   return { villaId: villa.id, villaName: villa.name, taskId, repo: binding.repo, branch: binding.branch, path: binding.path };
 }
 
+function proposalStateError(id) {
+  const exists = Number.isSafeInteger(id) && id > 0 && db.prepare('SELECT 1 FROM proposals WHERE id = ?').get(id);
+  return Object.assign(new Error(exists ? 'Vorschlag nicht (mehr) offen.' : 'Vorschlag nicht gefunden.'), {
+    statusCode: exists ? 409 : 404,
+    code: exists ? 'PROPOSAL_NOT_PENDING' : 'PROPOSAL_NOT_FOUND'
+  });
+}
+
 /**
  * Besitzer bestaetigt: je nach Projektart wird eine eigenstaendige Villa
  * gegruendet oder die vorhandene, repository-gebundene Villa erweitert.
  */
 export async function approveProposal(id, createVillaFn, options = {}) {
+  id = Number(id);
+  if (!Number.isSafeInteger(id) || id < 1) throw proposalStateError(id);
   const { integrateFn = integrateIntoVilla, map = villaRepoMap(), bindFn = bindVillaRepo } = options;
   // Atomarer Claim: erst Status drehen, dann gruenden — verhindert doppelte
   // Villen, wenn der Besitzer mehrfach bestaetigt, waehrend createVilla laeuft.
   const claim = db.prepare("UPDATE proposals SET status = 'approving' WHERE id = ? AND status = 'pending'").run(Number(id));
-  if (claim.changes === 0) throw new Error('Vorschlag nicht (mehr) offen.');
+  if (claim.changes === 0) throw proposalStateError(id);
   const row = db.prepare('SELECT * FROM proposals WHERE id = ?').get(Number(id));
   const plan = approvalPlan(row, { map });
 
@@ -343,7 +353,8 @@ export async function approveProposal(id, createVillaFn, options = {}) {
     }
 
     const integration = plan.action === 'create_integration_villa';
-    const villa = await createVillaFn({
+    const savedId = Number(row.villa_id || 0);
+    const villa = savedId > 0 ? db.prepare('SELECT id, name FROM villas WHERE id = ?').get(savedId) : await createVillaFn({
       name: row.proposed_name || row.title,
       idea: row.masterprompt,
       agentCount: row.agent_count || 12,
@@ -352,6 +363,8 @@ export async function approveProposal(id, createVillaFn, options = {}) {
     });
     const createdId = Number(villa?.villaId ?? villa?.id);
     if (!Number.isSafeInteger(createdId) || createdId < 1) throw new Error('Villa-Erstellung lieferte keine gueltige Villa-ID.');
+    // Persist the created villa before binding so a failed binding cannot cause a second creation on retry.
+    db.prepare('UPDATE proposals SET villa_id = ? WHERE id = ?').run(createdId, Number(id));
     if (integration) bindFn(createdId, { repo: plan.repo, branch: plan.branch, path: plan.path });
     db.prepare("UPDATE proposals SET status = ?, villa_id = ?, decided_at = ?, blocked_reason = '' WHERE id = ?")
       .run('approved', createdId, now(), Number(id));
@@ -372,8 +385,10 @@ export async function approveProposal(id, createVillaFn, options = {}) {
 }
 
 export function rejectProposal(id) {
+  id = Number(id);
+  if (!Number.isSafeInteger(id) || id < 1) throw proposalStateError(id);
   const info = db.prepare("UPDATE proposals SET status = 'rejected', decided_at = ? WHERE id = ? AND status = 'pending'").run(now(), Number(id));
-  if (info.changes === 0) throw new Error('Vorschlag nicht (mehr) offen.');
+  if (info.changes === 0) throw proposalStateError(id);
   return { ok: true };
 }
 
