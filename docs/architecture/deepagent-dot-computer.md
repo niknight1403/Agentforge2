@@ -74,3 +74,19 @@ Für den produktiven Computer fehlen weiter ein dediziert installierter Runner s
 Workspace-Provisionierung, die Live-Anbindung an den Hub, ein begrenztes Command-/Datei-Protokoll
 und die Abnahme dieser Pfade auf der Zielumgebung. Diese Teillieferung startet nichts auf dem
 Hub und ersetzt keine dieser Anforderungen durch Host-Ausführung.
+
+### Private Laufzeitprüfung einer bestehenden Sitzung
+
+Der separate Rootless-Worker kann eine laufende Sitzung jetzt zu einem bestimmten
+Zeitpunkt prüfen. Er akzeptiert nur die exakte Eigentümer-, Projekt-, Sitzungs-
+und Generationszuordnung. Er kontrolliert Rootless/cgroup v2, das begrenzte Volume
+und den gestarteten Container, nutzt dessen unveränderliche Container-ID für
+das feste Diagnoseprogramm und gleicht Container und Zuordnung danach erneut ab.
+Gestoppte, ersetzte oder nicht verifizierbare Instanzen liefern keinen positiven
+Nachweis. Es werden weder Benutzerdaten gelesen noch Sitzungszustände geändert.
+
+Die Rootless-CI-Fixture prüft die Routine an einer echten privaten Testsitzung.
+Der Nachweis ist keine dauerhafte Verbindung und kein öffentliches Signal. Für
+die Live-Anbindung muss dieser Worker unter einer dedizierten Dienstidentität
+mit begrenztem Volume und geprüftem Image installiert sein. Der Hub
+veröffentlicht durch dieses Modul kein Terminal und keine Workspace-Dateien.

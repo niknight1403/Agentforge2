@@ -46,11 +46,17 @@ try{
   assert.deepEqual(leases.listPendingDispatch(),[{...request,state:'STARTING'}]);
   assert.deepEqual(await dispatcher.tick(),{expired:0,considered:1,completed:1,deferred:0,failed:0});
   assert.equal(ledger.get(1,10).session?.state,'RUNNING');
+  assert.deepEqual(await worker.probe({...request,ownerId:20}),{ok:false,code:'DOT_COMPUTER_STALE_OPERATION'});
+  assert.deepEqual(await worker.probe({...request,generation:2}),{ok:false,code:'DOT_COMPUTER_STALE_OPERATION'});
+  assert.deepEqual(await worker.probe(request),{ok:true,isolated:true});
+  console.log('RUNNING_WORKER_PROBE_CONFIRMED');
+
   assert.equal(ledger.request(1,10,'stop').ok,true);
   assert.equal((await worker.stop(request)).code,'DOT_COMPUTER_STALE_OPERATION');
   assert.deepEqual(leases.listPendingDispatch(),[{...request,generation:2,state:'STOPPING'}]);
   assert.deepEqual(await dispatcher.tick(),{expired:0,considered:1,completed:1,deferred:0,failed:0});
   assert.equal(ledger.get(1,10).session?.state,'STOPPED');
+  assert.deepEqual(await worker.probe({...request,generation:2}),{ok:false,code:'DOT_COMPUTER_STALE_OPERATION'});
   console.log('OWNER_BOUND_WORKER_START_STOP_CONFIRMED');
 
   // Run a real container, then have a test worker claim stop without
