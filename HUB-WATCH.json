@@ -1,5 +1,5 @@
 {
-  "checked_at": "2026-12-05T21:25:56.361021+00:00",
+  "checked_at": "2026-12-06T02:38:43.061637+00:00",
   "hub": {
     "state": "UP",
     "version": "1.70.0",
@@ -9,27 +9,27 @@
     "agents": 570,
     "executing": 0,
     "queued": 0,
-    "open_tasks": 1652
+    "open_tasks": 1679
   },
   "activity": {
-    "generatedAt": 1796505958010,
-    "activityAt": 1796504136309,
-    "activityAgeMs": 1821701,
+    "generatedAt": 1796524724779,
+    "activityAt": 1796524075321,
+    "activityAgeMs": 649458,
     "activityState": "ACTIVE",
     "sources": {
       "tasks": 1796391597480,
       "agents": 1796355428345,
       "messages": 1796442699036,
-      "audit": 1796504136309
+      "audit": 1796524075321
     },
     "counts": {
       "runningTasks": 0,
-      "queuedTasks": 1652,
+      "queuedTasks": 1679,
       "activeAgents": 0,
       "runningVillas": 0
     }
   },
   "activity_state": "ACTIVE",
-  "activity_age_min": 30,
+  "activity_age_min": 10,
   "state": "UP"
 }
