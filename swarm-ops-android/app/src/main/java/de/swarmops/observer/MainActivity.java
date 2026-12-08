@@ -64,7 +64,7 @@ public final class MainActivity extends Activity {
                 String mime;
                 if ("/index.html".equals(path)) mime = "text/html";
                 else if ("/style.css".equals(path)) mime = "text/css";
-                else if ("/app.mjs".equals(path) || "/model.mjs".equals(path)) mime = "text/javascript";
+                else if ("/app.mjs".equals(path) || "/model.mjs".equals(path) || "/jobs.mjs".equals(path)) mime = "text/javascript";
                 else return error(404, "Not Found");
                 try {
                     return response(mime, 200, "OK", getAssets().open(path.substring(1)));

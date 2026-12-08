@@ -15,3 +15,10 @@ dl{margin:.5rem 0 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(mi
 dl>div{border:1px solid #35516b;border-radius:.5rem;padding:.55rem .65rem}
 dt{color:#bdcee1;font-size:.86rem}
 dd{font-size:1.22rem;font-weight:750;margin:0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+select{display:block;width:100%;margin:.3rem 0 0;padding:.6rem;min-height:3rem;color:#f1f7ff;background:#081321;border:1px solid #6f899e;border-radius:.5rem;font:inherit}
+button.secondary{color:#f1f7ff;background:#263b50;margin-top:0}
+[hidden]{display:none!important}
+summary{cursor:pointer;min-height:2.5rem;padding-block:.45rem;color:#80f4cb;font-weight:700}
+ol{padding-left:1.35rem;margin:.5rem 0;color:#d4e5f4}
+li+li{margin-top:.55rem}
+#job-result{font-weight:700}

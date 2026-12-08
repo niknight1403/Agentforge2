@@ -8,11 +8,26 @@ der Stand als veraltet ausgewiesen. Fehlende Werte werden nicht ergänzt.
 Das Relay-Ergebnis sagt nichts über die Aktualität der Kennzahlen aus.
 
 Die Vorschau enthält keine Beispiel-Leads, keinen Umsatz und keine
-Anlage/Ausführung von Aufträgen. Sie speichert keine Zugangsdaten, verwendet
+Ausführung von Agentenaufträgen. Sie speichert keine Zugangsdaten, verwendet
 keinen Base44-Fallback und sendet weder Token noch Cookies an die
 Datenquellen. Die Android-Webansicht lädt nur mitgelieferte Ressourcen und
 die fest vorgegebenen öffentlichen Snapshots; kein JavaScript-Native-Bridge-Objekt
 wird freigegeben.
+
+## Prüfaufträge auf dem Gerät
+
+Unter **Aufträge** lässt sich ein echter, lesender Prüfauftrag für beide
+öffentlichen Snapshots oder nur das Provider-Relay starten. Der klappbare
+**Prüfverlauf** zeigt pro Schritt Ablauf, Zustandsprüfung und belegten
+Datenstand. Ein veralteter Stand, ein fehlerhaftes Relay oder null
+erfolgreiche Routen erscheinen nicht als bestanden. Netzwerk- und
+Schemafehler werden ohne Rohdaten oder Zugangsinformationen angezeigt.
+
+Die App hält das letzte Ergebnis im laufenden Bildschirm. Abbrechen beendet
+die Anzeige des laufenden Abrufs, startet keine weiteren Schritte und
+speichert keine Daten. Ein bereits an den nativen WebView-Interceptor
+übergebener GET kann bis zum dortigen Zeitlimit auslaufen. Der Auftrag
+startet keine Agents, verändert keine Villen und benötigt keine Anmeldung.
 
 ## Reproduzierbarer Buildweg
 
