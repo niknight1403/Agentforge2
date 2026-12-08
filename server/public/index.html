@@ -161,6 +161,7 @@
     </section>
     <section class="section-block"><div class="section-head"><div><p class="eyebrow">FÄHIGKEITEN</p><h2>Werkzeug- & Integrations-Packs</h2></div><span class="section-pill">Live</span></div>
       <p class="hint">Packs steuern echte Agentenwerkzeuge und freigeschaltete App-Funktionen.</p>
+      <details><summary>Werkzeug-Schmiede</summary><villa-projekt-check></villa-projekt-check></details>
       <h3 class="subsection-title">Werkzeug-Packs</h3><div id="toolPackList" class="pack-grid"><p class="hint">Packs werden geladen …</p></div>
       <h3 class="subsection-title">Funktions-Packs</h3><div id="featurePackList" class="pack-grid"></div>
     </section>
@@ -268,6 +269,7 @@
     <div class="studio-layout">
       <section class="studio-project-panel" aria-labelledby="studioProjectName">
         <div class="studio-project-heading"><div><p class="studio-card-label">▱ Projekt-Workspace</p><h3 id="studioProjectName">Projekt</h3></div><span class="studio-pill" id="studioProjectStatus">Status lädt …</span></div>
+        <p id="studioProjectCheck" class="hint" hidden></p>
         <p id="studioEvidence" role="status" class="hint"></p>
         <div class="studio-workflow" aria-labelledby="studioWorkflowTitle">
           <div class="section-head"><h3 id="studioWorkflowTitle">Workflow <span class="hint">(DeepAgent)</span></h3><button id="studioWorkflowRefresh" class="icon-button" type="button" aria-label="Workflow aktualisieren">↻</button></div>
@@ -295,6 +297,7 @@
 
   <script src="/runtime-ui.js"></script>
   <script src="/app.js"></script>
+  <script type="module" src="/werkzeug-schmiede/projekt-check.mjs"></script>
   <script src="/studio.js"></script>
   <dialog id="masterDialog" class="master-dialog" aria-labelledby="masterTitle">
     <div class="master-shell">

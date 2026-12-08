@@ -1,3 +1,4 @@
+import {inspectManifest} from './public/werkzeug-schmiede/manifest.mjs';
 import {validStageArtifacts} from './project-stage.mjs';
 import {existsSync,readdirSync,readFileSync,lstatSync,realpathSync} from 'node:fs';
 import {resolve,join,extname} from 'node:path';
@@ -49,7 +50,7 @@ db.exec(`CREATE TABLE IF NOT EXISTS project_verifications(villa_id INTEGER PRIMA
 const ignored=new Set(['.vf-builds','node_modules','.git','.gradle','.next','.venv','venv','__pycache__','dist','build','out','coverage','backups']);
 const textExtensions=/\.(?:[cm]?js|jsx|tsx?|py|kt|kts|java|dart|go|rs|html|css|json|md|ya?ml|toml|txt|lock|xml|properties|gradle)$/i;
 export function inspectProject(id){
- const root=projectDirectory(id),hash=createHash('sha256'),files=[];let bytes=0,sourceFiles=0;
+ const root=projectDirectory(id),hash=createHash('sha256'),files=[];let bytes=0,sourceFiles=0,projectCheck=null;
  try {
   const canonical=realpathSync(root);
   function walk(dir,depth=0){
@@ -61,11 +62,18 @@ export function inspectProject(id){
     if(st.isDirectory()){walk(file,depth+1);continue;}
     if(!st.isFile()||!(textExtensions.test(name)||name==='gradlew'))continue;
     if(files.length>=2000||bytes+st.size>32*1024*1024)throw Error('Projektumfang überschreitet die automatische Prüfbudget-Grenze');
-    const rel=file.slice(root.length+1);files.push(rel);bytes+=st.size;hash.update(rel+'\0').update(readFileSync(file));
+    const rel=file.slice(root.length+1);files.push(rel);bytes+=st.size;const content=readFileSync(file);
+    hash.update(rel+'\0').update(content);
+    if(rel==='package.json'){
+     if(content.length>1024*1024)projectCheck={ok:false,error:'package.json überschreitet 1 MiB'};
+     else try {
+      projectCheck={ok:true,scripts:Object.keys(inspectManifest(content.toString('utf8'),'Projekt').scripts)};
+     } catch { projectCheck={ok:false,error:'Ungültige package.json'}; }
+    }
     if(/\.(?:[cm]?js|jsx|tsx?|py|kt|java|dart|go|rs|html)$/i.test(name)&&!/(^|\/)(tests?|__tests__)\/|\.(test|spec)\./.test(rel))sourceFiles++;
    }
   }
-  walk(root);return {root:canonical,files,sourceFiles,fingerprint:hash.update(canonical).digest('hex')};
+  walk(root);return {root:canonical,files,sourceFiles,projectCheck,fingerprint:hash.update(canonical).digest('hex')};
  }catch(e){return {root,files,sourceFiles:0,fingerprint:'',error:existsSync(root)?e.message:'Projektordner fehlt'};}
 }
 export function projectReadiness(id){
@@ -79,7 +87,7 @@ export function projectReadiness(id){
  for(const kind of ['build','tests','smoke'])if(checks[kind]?.status!=='passed')blockers.push(`${kind}: ${checks[kind]?.reason||'kein aktueller erfolgreicher Nachweis'}`);
  if(checks.build?.artifacts&&!validStageArtifacts(project.root,checks.build.artifacts))blockers.push('build: Sandbox-Artefakt oder Quellstand veraendert; erneut pruefen');
  const verified=blockers.length===0;
- return {verified,status:verified?'verified':fresh?'blocked':'unverified',blockers,checks,verifiedAt:fresh?row.verified_at:null,fingerprint:project.fingerprint,sourceFiles:project.sourceFiles};
+ return {verified,projectCheck:project.projectCheck??null,status:verified?'verified':fresh?'blocked':'unverified',blockers,checks,verifiedAt:fresh?row.verified_at:null,fingerprint:project.fingerprint,sourceFiles:project.sourceFiles};
 }
 const noOp=/^\s*(?:echo\b|exit\s+0\b|(?:true|:)\s*$)/i;
 function isNoOp(binary,args=[]){

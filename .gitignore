@@ -37,3 +37,5 @@ __pycache__/
 
 # Explicit local preview fixture opt-in (never production)
 .vf-preview-fixture
+
+/scripts/.projekt-check.json*

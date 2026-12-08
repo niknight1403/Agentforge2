@@ -146,3 +146,12 @@ test('DeepAgent software follow-up needs a verified build and smoke, even with p
  assert.equal(accepted.passed,true);
  assert.equal(projectReadiness(id).verified,true);
 });
+
+test('Projekt-Check listet deklarierte Skripte und erteilt keine Abnahme', () => {
+ const id=villa(), root=project(id,{build:'node build.mjs','test:ui':'node ui.mjs',dev:'node index.mjs'});
+ const ready=projectReadiness(id);
+ assert.deepEqual(ready.projectCheck,{ok:true,scripts:['build','test:ui']});
+ assert.equal(ready.verified,false);
+ writeFileSync(join(root,'package.json'),'{');
+ assert.equal(projectReadiness(id).projectCheck.ok,false);
+});

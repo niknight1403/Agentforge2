@@ -765,3 +765,7 @@ Admin-API je Villa:
 - `POST /api/villas/:id/neural-network/deactivate` — stoppt bzw. entfernt nur diese Villa aus der Warteschlange.
 
 Der Netzwerk-Layer erzeugt keinen zweiten Worker-Pool. Bestehende Rechtepruefungen, LLM-Free-Only-Routing, Checkpoints, Retry-/DLQ-Mechanismen und Produkt-Quality-Gates bleiben verbindlich. Eine Aktivierung wird zurueckgerollt, wenn der Scheduler sie ablehnt. Laufzeitbetrieb muss auf dem Zielhost separat nachgewiesen werden.
+
+## VillaForge Werkzeug-Schmiede
+
+Im Hub unter Werkzeug- und Integrations-Packs zeigt der Projekt-Check die Build- und Testskripte einer lokal ausgewählten `package.json`. Die Datei bleibt im Browser. Für automatisierte Läufe: `node scripts/projekt-check.mjs [Projektordner]`. Das CLI gibt JSON aus, speichert den letzten Lauf in `scripts/.projekt-check.json` und liefert bei einem Lesefehler Exitcode 1.

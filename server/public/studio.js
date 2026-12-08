@@ -32,6 +32,10 @@ function render(){
  el('#studioProjectStatus').textContent=projectRunning?'● DeepAgent aktiv':`● ${state.villa.status||'Status unbekannt'}`;
  el('#studioContinue').disabled=projectRunning;el('#studioContinue').textContent=projectRunning?'Entwicklung läuft':'▶ Autonome Entwicklung fortsetzen';
  const m=state.maturity;
+ const check=m.readiness?.projectCheck;
+ const checkView=el('#studioProjectCheck');
+ checkView.hidden=!check;
+ checkView.textContent=check?'Projekt-Check · '+(check.ok?(check.scripts.join(', ')||'Keine Build- oder Testskripte gefunden.'):check.error):'';
  const phases=Array.isArray(m.phases)?m.phases.slice(0,4):[];
  el('#studioPhases').innerHTML=phases.map((p,i)=>{const ratio=Math.max(0,Math.min(1,Number(p.ratio)||0));return `<div class="studio-phase"><span class="studio-phase-icon">${['◇','▱','⌘','✓'][i]}</span><strong>${safe(p.title)}</strong><small>${ratio===1?'✓ Erledigt':ratio>0?`${Math.round(ratio*100)} % geplant`:'Offen'}</small></div>`;}).join('')||'<p class="hint">Noch keine Phasen vorhanden.</p>';
  el('#studioEvidence').textContent=`${m.score}/100 · ${m.verified?'Technisch verifiziert':'Abnahme offen'} · Aufgabenplan ${m.planScore}/100`;

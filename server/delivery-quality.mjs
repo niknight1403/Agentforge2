@@ -211,7 +211,7 @@ export function deliveryReadiness(villaId, ideaOverride, validatedArtifact = nul
   const profile=deliveryProfile(villaId, ideaOverride);
   if(profile.id==='software') {
     const readiness=projectReadiness(Number(villaId));
-    return {domain:profile.id,label:profile.label,verified:readiness.verified,status:readiness.status,blockers:readiness.blockers,checks:readiness.checks,artifacts:[],sourceFiles:readiness.sourceFiles};
+    return {domain:profile.id,label:profile.label,verified:readiness.verified,status:readiness.status,blockers:readiness.blockers,checks:readiness.checks,artifacts:[],projectCheck:readiness.projectCheck,sourceFiles:readiness.sourceFiles};
   }
   const artifacts=outputs(Number(villaId),profile);
   if (validatedArtifact &&
