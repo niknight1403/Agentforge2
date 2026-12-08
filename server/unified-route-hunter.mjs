@@ -1,4 +1,6 @@
 // Optional, deployment-owned bridge to the central OpenAI-compatible router.
+import { createHash } from 'node:crypto';
+import { inspectCapabilities } from './hunter-capability-sync.mjs';
 export const HUNTER_PROVIDER = 'free-route-hunter';
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
 const strictYes = value => String(value || '').toLowerCase() === '1';
@@ -54,7 +56,7 @@ export async function inspectHunter({ config = hunterConfig(), freeOnly = true, 
   fetchImpl = fetch, clock = Date.now, cachedReads = fetchImpl === fetch } = {}) {
   if (!config) return null;
   const prepaidRequested = config.prepaid && !freeOnly && budgetAllowsPaid;
-  const pendingKey = config.baseUrl + '|' + prepaidRequested;
+  const pendingKey = createHash('sha256').update(JSON.stringify([config.baseUrl, config.key, prepaidRequested])).digest('hex');
   if (cachedReads && cached?.key === pendingKey && cached.until > clock()) return cached.value;
   if (cachedReads && pending?.key === pendingKey) return pending.promise;
   const run = async () => {
@@ -68,10 +70,11 @@ export async function inspectHunter({ config = hunterConfig(), freeOnly = true, 
       } catch { return null; }
     }));
     const [health, models] = data;
+    const capabilities = await inspectCapabilities(config, { fetchImpl, clock, cachedReads });
     const prepaidEnabled = prepaidRequested && health?.prepaidEnabled === true;
     const safeModels = Array.isArray(models?.data)
       ? [...new Set(models.data.slice(0, 100).map(row => safeModel(row?.id)).filter(Boolean))] : [];
-    return { available: health?.ok === true, prepaidEnabled,
+    return { available: health?.ok === true, prepaidEnabled, capabilities,
       activeRoute: activeRoute(health?.activeRoute),
       stages: stages.map(item => ({ ...item,
         ready: (item.stage < 3 || prepaidEnabled) && Array.isArray(health?.stages) &&
