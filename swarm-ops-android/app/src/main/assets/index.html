@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>Swarm Ops</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.mjs"></script>
+</head>
+<body>
+  <main>
+    <p class="kicker">SWARM OPS / MONITOR</p>
+    <h1>Swarm Ops</h1>
+    <p>Öffentliche Momentaufnahmen. Diese App startet keine Aufträge und zeigt keine Live-Daten an.</p>
+    <button id="refresh" type="button">Snapshots abrufen</button>
+    <p id="request" role="status" aria-live="polite">Noch nicht geladen.</p>
+    <section aria-labelledby="metrics">
+      <h2 id="metrics">Kennzahlen</h2>
+      <p class="source" id="metrics-source">GitHub Pages · noch nicht geladen</p>
+      <dl id="values"></dl>
+    </section>
+    <section aria-labelledby="relay">
+      <h2 id="relay">Provider-Relay</h2>
+      <p class="source" id="relay-source">GitHub Pages · noch nicht geladen</p>
+      <p id="relay-detail"></p>
+    </section>
+  </main>
+</body>
+</html>

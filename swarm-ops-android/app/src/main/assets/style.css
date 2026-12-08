@@ -1,0 +1,17 @@
+:root{color-scheme:dark;font:100%/1.5 system-ui,sans-serif;background:#081321;color:#f1f7ff}
+*{box-sizing:border-box}
+body{margin:0}
+main{width:min(100%,44rem);margin-inline:auto;padding:1.15rem}
+h1,h2,p{margin:0 0 .65rem}
+h1{font-size:clamp(1.9rem,8vw,3rem);line-height:1.1}
+h2{font-size:1.15rem}
+.kicker{font-size:.76rem;letter-spacing:.12em;font-weight:800;color:#80f4cb}
+button{color:#082119;background:#80f4cb;border:0;border-radius:.75rem;font:inherit;font-weight:800;min-height:3rem;padding:.65rem 1rem;margin:.5rem 0;width:100%}
+button:disabled{opacity:.68}
+button:focus-visible{outline:2px solid #fff;outline-offset:3px}
+section{margin-top:1rem;padding:1rem;background:#11243a;border:1px solid #35516b;border-radius:.85rem}
+.source,#request{color:#bdd2e5;font-size:.88rem}
+dl{margin:.5rem 0 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,8.6rem),1fr));gap:.5rem}
+dl>div{border:1px solid #35516b;border-radius:.5rem;padding:.55rem .65rem}
+dt{color:#bdcee1;font-size:.86rem}
+dd{font-size:1.22rem;font-weight:750;margin:0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
