@@ -158,7 +158,7 @@ test('Vercel AI Gateway is catalogued only when explicitly enabled and remains b
  }
 });
 
-test('Vercel AI Gateway stays paid and requires explicit opt-in in free-only mode', async () => {
+test('Vercel AI Gateway stays blocked in free-only mode even with explicit opt-in', async () => {
  const previous=process.env.VF_VERCEL_AI_GATEWAY;
  const gateway=route(13,'vercel-ai-gateway');
  const run=createCascade({freeOnly:true,routes:()=>[gateway],key:()=>'',call:async()=>answer});
@@ -168,8 +168,9 @@ test('Vercel AI Gateway stays paid and requires explicit opt-in in free-only mod
   assert.equal(routeAllowedByCostPolicy(gateway,{freeOnlyMode:true}),false);
   await assert.rejects(run([]),e=>e.code==='LLM_UNAVAILABLE');
   process.env.VF_VERCEL_AI_GATEWAY='1';
-  assert.equal(routeAllowedByCostPolicy(gateway,{freeOnlyMode:true}),true);
-  assert.equal((await run([])).content,answer.content);
+  assert.equal(routeAllowedByCostPolicy(gateway,{freeOnlyMode:true}),false);
+  await assert.rejects(run([]),e=>e.code==='LLM_UNAVAILABLE');
+  assert.equal(routeAllowedByCostPolicy(gateway,{freeOnlyMode:false}),true);
  } finally {
   if(previous===undefined)delete process.env.VF_VERCEL_AI_GATEWAY;
   else process.env.VF_VERCEL_AI_GATEWAY=previous;
