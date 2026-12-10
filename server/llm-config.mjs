@@ -64,7 +64,7 @@ export function syncCascadeRoutes() {
    continue;
   }
   const free = Number(isFreeRoute(r));
-  const enabled = free || (r.provider === 'vercel-ai-gateway' && isVercelAiGatewayEnabled());
+  const enabled = routeAllowedByCostPolicy(r) && (free || (r.provider === 'vercel-ai-gateway' && isVercelAiGatewayEnabled()));
   db.prepare('INSERT INTO routes(name,provider,base_url,model,key_env,is_free,enabled,priority,weight,status,ok,fail,last_used) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)')
    .run(r.name,r.provider,r.base_url,r.model,r.key_env,free,Number(enabled),r.priority,1,'NEW',0,0,0);
   added++;
@@ -136,7 +136,7 @@ export function isFreeRoute(r) {
 }
 export function routeAllowedByCostPolicy(r,{freeOnlyMode=freeOnlyEnabled()}={}) {
  if(r?.provider===HUNTER_PROVIDER)return isManagedHunterRoute(r);
- if(routeProvider(r)==='vercel-ai-gateway') return isVercelAiGatewayEnabled();
+ if(routeProvider(r)==='vercel-ai-gateway') return !freeOnlyMode && isVercelAiGatewayEnabled();
  return !freeOnlyMode||isFreeRoute(r);
 }
 export function freeOnlyEnabled() {return !['0','false','off','no'].includes(String(process.env.VF_LLM_FREE_ONLY||'1').toLowerCase());}
