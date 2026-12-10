@@ -1,0 +1,51 @@
+name: Central Toolsmith
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '19 3 * * 1'
+  pull_request:
+    paths:
+      - '.github/workflows/central-toolsmith.yml'
+permissions:
+  contents: read
+concurrency:
+  group: central-toolsmith-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  toolsmith:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: project
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: niknight1403/villaforge-werkzeug-schmiede
+          ref: main
+          path: toolsmith
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify central tools
+        working-directory: toolsmith
+        run: |
+          git rev-parse HEAD
+          npm run build
+          npm test
+      - name: Run tools against this repository
+        shell: bash
+        run: |
+          set -euo pipefail
+          node toolsmith/src/toolsmith.js catalog
+          node toolsmith/src/toolsmith.js all project | tee toolsmith-report.json
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: central-toolsmith-report
+          path: toolsmith-report.json
+          if-no-files-found: warn
+          retention-days: 7
