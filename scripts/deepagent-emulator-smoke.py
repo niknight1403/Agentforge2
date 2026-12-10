@@ -1,4 +1,5 @@
 """Drive the real Android APK against the isolated VillaForge Hub in CI."""
+import json
 import os
 import re
 import subprocess
@@ -6,6 +7,7 @@ import time
 import xml.etree.ElementTree as ET
 from contextlib import suppress
 from pathlib import Path
+from urllib.request import urlopen
 
 ARTIFACTS = Path(os.environ.get("E2E_ARTIFACTS", "emulator-evidence"))
 ARTIFACTS.mkdir(parents=True, exist_ok=True)
@@ -141,8 +143,20 @@ try:
     wait("noch nicht gebaut")
     capture("06-compact-download-status")
     tap("Alternativen und Scout anzeigen", scroll=True)
-    wait("Jetzt nach besserer Alternative suchen", scroll=True)
-    tap("Alternativen ausblenden", scroll=True)
+    tap("Masterprompt ansehen", scroll=True)
+    wait("Isolierter Scout-Masterprompt")
+    capture("07-compact-scout-masterprompt")
+    tap("Masterprompt verbergen")
+    if matches(hierarchy(), "Isolierter Scout-Masterprompt"):
+        raise AssertionError("Masterprompt remains visible after hiding")
+    tap("Ablehnen", scroll=True)
+    wait("Vorschlag abgelehnt")
+    wait("Noch keine Vorschläge. Du kannst eine neue Scout-Analyse anfordern.", scroll=True)
+    # Confirm the real Hub persisted the decision, rather than only hiding the card.
+    with urlopen(f"http://127.0.0.1:{int(os.environ.get('PORT', '12222'))}/api/proposals", timeout=10) as response:
+        if response.status != 200 or any(row["proposedName"] == "E2E-Scout-Projekt" for row in json.load(response)):
+            raise AssertionError("Rejected proposal still appears in the live test inbox")
+    capture("08-compact-scout-rejected")
     print("ANDROID_DEEPAGENT_E2E_PASSED", flush=True)
 except Exception:
     with suppress(ET.ParseError, subprocess.SubprocessError):

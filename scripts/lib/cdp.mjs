@@ -8,7 +8,8 @@
  * die eingebaute WebSocket-Implementierung von Node (>= 22).
  */
 import { spawn } from 'node:child_process';
-import { request as httpRequest } from 'node:http';
+import { Agent, request as httpRequest } from 'node:http';
+import { performance } from 'node:perf_hooks';
 import { existsSync, mkdtempSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
@@ -30,10 +31,13 @@ const delay = (ms) => new Promise((r) => setTimeout(r, ms));
 /** Direkter HTTP-Zugriff auf den lokalen DevTools-Endpunkt, ohne Proxy-Konfiguration. */
 function requestJson(url, { method = 'GET', timeout = 1000 } = {}) {
   return new Promise((resolve, reject) => {
-    const req = httpRequest(url, { method, agent: false }, (res) => {
+    // Explicit direct loopback agent: do not inherit Node's global proxy agent.
+    const agent = new Agent({ keepAlive: false });
+    const req = httpRequest(url, { method, agent, signal: AbortSignal.timeout(timeout) }, (res) => {
       let body = '';
       res.setEncoding('utf8');
       res.on('data', (chunk) => { body += chunk; });
+      res.once('error', reject);
       res.on('end', () => {
         let json = null;
         if (body) {
@@ -42,6 +46,7 @@ function requestJson(url, { method = 'GET', timeout = 1000 } = {}) {
         resolve({ ok: res.statusCode >= 200 && res.statusCode < 300, status: res.statusCode, json });
       });
     });
+    req.once('close', () => agent.destroy());
     req.setTimeout(timeout, () => req.destroy(new Error(`HTTP timeout after ${timeout}ms`)));
     req.once('error', reject);
     req.end();
@@ -99,26 +104,46 @@ export async function launchChrome({ port = 0, width = 1440, height = 960, chrom
   const proc = spawn(chrome, args, { stdio: ['ignore', 'ignore', 'pipe'] });
   let stderr = '', spawnError=null;
   proc.once('error',error=>{spawnError=error;});
-  proc.stderr.on('data', (d) => { stderr += String(d); });
+  proc.stderr.on('data', (d) => { stderr = (stderr + String(d)).slice(-16_384); });
   proc.once('exit', () => { try { rmSync(profileDir, { recursive: true, force: true }); } catch {} });
 
   let base = port?`http://127.0.0.1:${port}`:null;
-  const deadline = Date.now() + 45_000;
-  let version = null;
-  while (Date.now() < deadline) {
+  // A loaded CI runner can start DevTools close to the old 45s limit.
+  // Allow a bounded startup window, never relax any audit assertions.
+  const started = performance.now();
+  const deadline = started + 120_000;
+  let version = null, lastProbe = 'not attempted';
+  while (performance.now() < deadline) {
     if(spawnError){try{rmSync(profileDir,{recursive:true,force:true});}catch{}throw new Error('Chrome konnte nicht gestartet werden: '+spawnError.code);}
-    if(!base){try{const selected=Number(readFileSync(join(profileDir,'DevToolsActivePort'),'utf8').split('\n')[0]);if(Number.isInteger(selected)&&selected>0&&selected<65536){port=selected;base=`http://127.0.0.1:${port}`;}}catch{}}
-    if (proc.exitCode != null) throw new Error(`Chrome beendet (Code ${proc.exitCode}): ${stderr.slice(-400)}`);
+    let profileSocket = null;
+    try {
+      const [rawPort, socketPath] = readFileSync(join(profileDir, 'DevToolsActivePort'), 'utf8').trim().split(/\r?\n/);
+      const selected = Number(rawPort);
+      if (Number.isInteger(selected) && selected > 0 && selected < 65536 && /^\/devtools\/browser\/[\w-]+$/.test(socketPath || '')) {
+        if (!base) { port = selected; base = `http://127.0.0.1:${port}`; }
+        if (selected === port) profileSocket = `ws://127.0.0.1:${port}${socketPath}`;
+      }
+    } catch { /* Chrome may not yet have written its profile marker. */ }
+    if (proc.exitCode != null || proc.signalCode != null) throw new Error(`Chrome beendet (Code ${proc.exitCode}, Signal ${proc.signalCode}): ${stderr.slice(-400)}`);
+    // Chrome reports the browser-specific debugger socket on stderr. It also
+    // provides the selected port when DevToolsActivePort is not written.
+    const advertised = /DevTools listening on (ws:\/\/127\.0\.0\.1:(\d+)\/devtools\/browser\/[\w-]+)/.exec(stderr);
+    if (!base && advertised) { port = Number(advertised[2]); base = `http://127.0.0.1:${port}`; }
     try {
       if(!base){await delay(120);continue;}
-      const res = await requestJson(`${base}/json/version`);
-      if (res.ok && res.json) { version = res.json; break; }
-    } catch { /* noch nicht bereit */ }
-    await delay(120);
+      const res = await requestJson(`${base}/json/version`, { timeout: Math.max(1, Math.min(3000, Math.ceil(deadline - performance.now()))) });
+      const socket = res.json?.webSocketDebuggerUrl;
+      lastProbe = `HTTP ${res.status}`;
+      // A random service on the chosen port must not satisfy the readiness gate.
+      if (res.ok && typeof res.json?.Browser === 'string' && typeof socket === 'string' &&
+          socket.startsWith(`ws://127.0.0.1:${port}/devtools/browser/`) &&
+          (socket === advertised?.[1] || socket === profileSocket)) { version = res.json; break; }
+    } catch (error) { lastProbe = error?.code || error?.name || 'request failed'; }
+    await delay(250);
   }
   if (!version) {
     proc.kill('SIGKILL');
-    throw new Error(`Chrome DevTools nicht erreichbar auf Port ${port}. ${stderr.slice(-400)}`);
+    throw new Error(`Chrome DevTools nicht erreichbar auf Port ${port} nach ${Math.round(performance.now()-started)}ms (letzte Prüfung: ${lastProbe}). ${stderr.slice(-400)}`);
   }
 
   return {
