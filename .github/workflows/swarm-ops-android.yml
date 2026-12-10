@@ -1,0 +1,97 @@
+name: Swarm Ops Android preview
+
+on:
+  pull_request:
+    paths:
+      - 'swarm-ops-android/**'
+      - '.github/workflows/swarm-ops-android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: swarm-ops-preview-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '8.11.1'
+      - name: Test snapshot handling
+        run: node --test swarm-ops-android/tests/*.test.mjs
+      - name: Build and lint the test APK
+        run: gradle -p swarm-ops-android --no-daemon :app:lintDebug :app:assembleDebug
+      - name: Verify the test APK and write checksum
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:?}"
+          tools="$(find "$sdk/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          mkdir -p output
+          cp swarm-ops-android/app/build/outputs/apk/debug/app-debug.apk output/Swarm-Ops-preview.apk
+          "$tools/apksigner" verify --print-certs output/Swarm-Ops-preview.apk
+          "$tools/aapt" dump badging output/Swarm-Ops-preview.apk > output/badging.txt
+          grep -F "package: name='de.swarmops.observer.preview'" output/badging.txt
+          cd output
+          sha256sum Swarm-Ops-preview.apk > SHA256SUMS
+      - uses: actions/upload-artifact@v7
+        with:
+          name: swarm-ops-android-preview
+          path: output/
+          if-no-files-found: error
+          retention-days: 14
+  emulator:
+    needs: preview
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: swarm-ops-android-preview
+          path: apk
+      - name: Enable the Android emulator accelerator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install and open the preview APK
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: |
+            adb install apk/Swarm-Ops-preview.apk
+            adb logcat -c
+            adb shell am start -W -n de.swarmops.observer.preview/de.swarmops.observer.MainActivity | tee launch.txt
+            grep -q 'Status: ok' launch.txt || exit 1
+            adb shell uiautomator dump /sdcard/swarm-ops.xml
+            adb pull /sdcard/swarm-ops.xml window.xml
+            grep -q 'Swarm Ops' window.xml || exit 1
+            grep -q 'Kennzahlen' window.xml || exit 1
+            grep -q 'Prüfung starten' window.xml || exit 1
+            adb logcat -d -b crash > crash.txt
+            if grep -q 'de.swarmops.observer.preview' crash.txt; then exit 1; fi
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: swarm-ops-preview-smoke
+          path: |
+            launch.txt
+            window.xml
+            crash.txt
+          if-no-files-found: warn
+          retention-days: 7
