@@ -319,6 +319,20 @@ test('Villa insert rolls back when the private owner mapping cannot be written',
   }
 });
 
+test('DeepAgent keeps ownerless project memory local to the current project', async () => {
+  await createDeepProject('Privates Altprojekt ohne zugeordneten Besitzer', {chatFn: reply});
+  const project = await createDeepProject('Eigenes Altprojekt mit lokalem Kontext', {chatFn: reply});
+  let context;
+  await deepChat(project.id, 'Weiter', [], {
+    chatFn: async ([system]) => {
+      context = system.content;
+      return reply();
+    }
+  });
+  assert.match(context, /Eigenes Altprojekt mit lokalem Kontext/);
+  assert.doesNotMatch(context, /Privates Altprojekt ohne zugeordneten Besitzer/);
+});
+
 test('DeepAgent memory never mixes project titles across owners', async () => {
   const suffix = process.pid;
   const ownerAUser = createUser({ email: `deepagent-memory-a-${suffix}@example.invalid`, password: 'test-only-password-a', role: 'user' });
