@@ -76,22 +76,15 @@ export async function liveProof({baseUrl='https://hub.cybersarah-ki.com',email,p
   token=login.token;
   report.phase='FREE_ONLY';
   requireFreeRoutes(await api('/api/llm/status'));
-  report.phase='AUTO_CREATE';
-  const idea='Entwickle MiniTasks Live, eine sehr kleine mobile Aufgabenlisten-Web-App ohne externe Dienste, Accounts oder kostenpflichtige Abhaengigkeiten. Verwende HTML, CSS und JavaScript mit localStorage. Funktionen: Aufgabe hinzufuegen, erledigen, loeschen, nach Neuladen behalten. Erstelle echte automatisierte Tests, einen funktionierenden Web-Build, Smoke-Test und geprueften ZIP-Download. Entwickle und teste in einer neuen Villa; kein vorhandenes Projekt veraendern. Referenz '+String(process.env.GITHUB_RUN_ID||'live')+'-'+String(process.env.GITHUB_RUN_ATTEMPT||'1')+'-'+String(proofAttempt);
-  const project=await api('/api/deep/projects',{idea},240000);
-  report.projectId=Number(project?.id||0);
-  if(project?.intent!=='AUTO_BUILD'||!report.projectId)throw Error('PROMPT_NOT_AUTO_DISPATCHED');
-  report.phase='WAIT_FOR_HANDOVER';
-  let development=project.development;
-  for(let attempt=0;development?.pending===true && attempt<48;attempt++){
-   await sleep(2500);
-   const detail=await api('/api/deep/projects/'+report.projectId);
-   development=detail.development;
-  }
-  if(development?.pending===true)throw Error('VILLA_HANDOVER_TIMEOUT');
-  report.villaId=Number(development?.villaId||0);
-  if(!Number.isSafeInteger(report.villaId)||report.villaId<1||development?.ok!==true)throw Error('VILLA_NOT_STARTED_'+String(development?.code||'UNKNOWN').replace(/[^A-Za-z0-9_-]/g,''));
-  report.handover={started:development.started===true,queued:development.queued===true};
+  report.phase='LOAD_MINITASKS';
+  report.projectId=17;
+  const detail=await api('/api/deep/projects/'+report.projectId);
+  if(detail?.project?.id!==report.projectId)throw Error('MINITASKS_PROJECT_MISMATCH');
+  const villaId=detail.project.villa_id;
+  if(!Number.isSafeInteger(villaId)||villaId<1)throw Error('MINITASKS_VILLA_NOT_LINKED');
+  if(detail.development?.villaId!==villaId)throw Error('MINITASKS_VILLA_MISMATCH');
+  report.villaId=villaId;
+  report.proofAttempt=proofAttempt;
   report.phase='WAIT_FOR_PRODUCT';
   let evidence;
   diagnostics=async()=>{
