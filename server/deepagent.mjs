@@ -243,7 +243,7 @@ export function deepProjectDir(id) {
 /** Projekt-Kontext fuer den Deep Agent: Idee, Anhaenge, Verlauf, Gedaechtnis. */
 function buildContext(project, files) {
   const recent = db.prepare(
-    "SELECT id, title, status, datetime(updated_at / 1000, 'unixepoch', 'localtime') updated FROM deep_projects WHERE id != ? AND owner_user_id IS ? ORDER BY updated_at DESC LIMIT 5"
+    "SELECT id, title, status, datetime(updated_at / 1000, 'unixepoch', 'localtime') updated FROM deep_projects WHERE id != ? AND owner_user_id = ? ORDER BY updated_at DESC, id DESC LIMIT 5"
   ).all(project.id, project.owner_user_id ?? null);
   const lines = [
     `AKTUELLES PROJEKT: "${project.title}" (Status ${project.status})`,
