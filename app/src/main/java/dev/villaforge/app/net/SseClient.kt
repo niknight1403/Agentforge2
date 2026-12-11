@@ -35,7 +35,9 @@ class SseClient(
 
     private val http = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(0, TimeUnit.SECONDS) // SSE: Verbindung bleibt offen
+        .readTimeout(40, TimeUnit.SECONDS)
+        .followRedirects(false)
+        .followSslRedirects(false)
         .retryOnConnectionFailure(true)
         .build()
 
@@ -83,12 +85,9 @@ class SseClient(
      */
     private fun connect(handle: (VillaEvent) -> Unit) {
         val base = urlProvider().trimEnd('/')
-        // Token per Query-Parameter: EventSource-artige Streams tragen keine Header.
-        val url = if (tokenProvider().isNotBlank())
-            "$base/api/events?token=${java.net.URLEncoder.encode(tokenProvider(), "UTF-8")}"
-        else "$base/api/events"
-        val builder = Request.Builder().url(url).header("Accept", "text/event-stream")
-        if (tokenProvider().isNotBlank()) builder.header("Authorization", "Bearer ${tokenProvider()}")
+        val builder = Request.Builder().url("$base/api/events").header("Accept", "text/event-stream")
+        val token = tokenProvider()
+        if (token.isNotBlank()) builder.header("Authorization", "Bearer $token")
         val request = builder.build()
         val call = http.newCall(request)
         activeCall = call
