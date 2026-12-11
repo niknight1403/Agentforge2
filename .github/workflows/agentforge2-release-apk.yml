@@ -49,13 +49,44 @@ jobs:
         run: |
           set -euo pipefail
           required='["Hub-Tests","CodeQL Security Analysis","Secret hygiene","APEX Omega CI","Agentforge2 Verify and Android Debug APK"]'
+          # Pfadgefilterte Workflows (Hub-Tests laeuft nur bei server/**,
+          # scripts/**, runtime/**) haben fuer einen reinen Workflow-Commit gar
+          # keinen Lauf. Dann gilt der letzte main-Lauf desselben Workflows; der
+          # Code selbst ist ueber die PR-Laeufe abgedeckt, die ohne Pfadfilter
+          # auf jedem Pull Request laufen. Ein roter Lauf blockiert weiterhin.
+          state_of() {
+            jq -r --arg n "$1" '[.[] | .workflow_runs[]] | map(select(.name == $n)) | sort_by(.id) | last
+              | if . == null then "missing" else (.conclusion // "pending") end' "$2"
+          }
+          sha_of() {
+            jq -r --arg n "$1" '[.[] | .workflow_runs[]] | map(select(.name == $n)) | sort_by(.id) | last | .head_sha // "none"' "$2"
+          }
           for attempt in $(seq 1 60); do
-            runs="$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$GITHUB_SHA&event=push&per_page=100")"
-            if jq -e --argjson required "$required" '
-              [.[].workflow_runs[]] as $runs |
-              all($required[]; . as $name |
-                ([$runs[] | select(.name == $name)] | sort_by(.id) | last | .conclusion) == "success")
-            ' <<< "$runs" >/dev/null; then
+            gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$GITHUB_SHA&event=push&per_page=100" > head.json
+            gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs?branch=main&event=push&per_page=100" > main.json
+            failed=0
+            pending=0
+            while IFS= read -r name; do
+              [ -n "$name" ] || continue
+              state="$(state_of "$name" head.json)"
+              if [ "$state" = "missing" ]; then
+                fallback_sha="$(sha_of "$name" main.json)"
+                state="$(state_of "$name" main.json)"
+                echo "::notice::$name hat fuer ${GITHUB_SHA:0:7} keinen Lauf (Pfadfilter); letzter main-Lauf ${fallback_sha:0:7}: $state"
+              fi
+              case "$state" in
+                success) : ;;
+                failure|cancelled|timed_out|action_required|startup_failure|stale|missing)
+                  echo "::error::$name ist auf main rot oder fehlt: $state"; failed=1 ;;
+                *) echo "$name wartet noch: $state"; pending=1 ;;
+              esac
+            done < <(jq -r '.[]' <<< "$required")
+            if [ "$failed" -eq 1 ]; then
+              echo "Required main CI is red"
+              exit 1
+            fi
+            if [ "$pending" -eq 0 ]; then
+              echo "Required main CI confirmed for ${GITHUB_SHA:0:7}"
               exit 0
             fi
             sleep 30
