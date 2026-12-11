@@ -72,6 +72,11 @@ jobs:
           apk=app/build/outputs/apk/release/app-release.apk
           signer="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
           actual="$("$signer" verify --print-certs "$apk" | sed -nE 's/^Signer #1 certificate SHA-256 digest: ([0-9a-fA-F]{64})$/\1/p' | tr '[:upper:]' '[:lower:]')"
+          # Der Zertifikats-Digest ist oeffentlich (kein Secret) und wird auch im
+          # Fehlerfall ausgegeben, damit ein abweichender Keystore sofort
+          # diagnostizierbar ist, statt nur "mismatch" zu melden.
+          "$signer" verify --print-certs "$apk" | sed -nE 's/^Signer #1 certificate (DN|SHA-256 digest): (.*)$/APK \1: \2/p'
+          echo "Pinned production certificate: $expected"
           [[ "$actual" == "$expected" ]] || { echo 'Production certificate mismatch'; exit 1; }
           sha256sum "$apk" > "$apk.sha256"
       - uses: actions/upload-artifact@v7
