@@ -90,3 +90,59 @@ test('both acceptance attempts read project 17 and fail closed on missing or inc
   }
  }
 });
+
+test('rejects fixture health before authentication',async()=>{
+ const paths=[];
+ const report=await liveProof({email:'unit@example.test',password:'fixture',fetchImpl:async url=>{
+  paths.push(new URL(url).pathname);
+  return Response.json({ok:true,testFixture:true});
+ }});
+ assert.deepEqual(paths,['/api/health']);
+ assert.deepEqual(report.blockers,['HUB_FIXTURE_NOT_ALLOWED']);
+});
+
+test('existing delivery is never a release proof and oversized streaming is stopped',async()=>{
+ const {createHash}=await import('node:crypto');
+ const bytes=new Uint8Array(32).fill(7);
+ const digest=createHash('sha256').update(bytes).digest('hex');
+ const path='/api/villas/8/build/download';
+ const data={
+  '/api/health':{ok:true,version:'1.70.0'},
+  '/api/auth/login':{token:'test-token'},
+  '/api/llm/status':{freeOnly:true,routes:[{eligible:true,isFree:true}]},
+  '/api/deep/projects/17':{project:{id:17,villa_id:8},development:{villaId:8}},
+  '/api/villas/8/delivery-evidence':{verified:true,downloadAvailable:true,artifact:{name:'untrusted name',url:path,sizeBytes:32,sha256:digest}},
+ };
+ const run=body=>liveProof({email:'unit@example.test',password:'fixture',expectedVersion:'1.70.0',fetchImpl:async(url,options)=>{
+  const p=new URL(url).pathname;
+  assert.equal(options.method==='POST',p==='/api/auth/login');
+  return p===path?new Response(body):Response.json(data[p]);
+ }});
+ const success=await run(bytes);
+ assert.equal(success.result,'AUDIT_PASSED');
+ assert.equal(success.phase,'EXISTING_ARTIFACT_VERIFIED');
+ assert.equal(success.newExecution,false);
+ assert.equal(success.releaseEligible,false);
+ assert.deepEqual(success.artifact,{sizeBytes:32,sha256:digest,url:path});
+ let cancelled=false;
+ let pulls=0;
+ const stream=new ReadableStream({
+  pull(controller){pulls++;controller.enqueue(new Uint8Array(33));},
+  cancel(){cancelled=true;},
+ });
+ const failure=await run(stream);
+ assert.deepEqual(failure.blockers,['OVERSIZE_DOWNLOAD']);
+ assert.equal(cancelled,true);
+ assert.ok(pulls<=2);
+});
+
+test('same version on the wrong running commit does not get credentials',async()=>{
+ const paths=[];
+ const report=await liveProof({email:'unit@example.test',password:'fixture',expectedVersion:'1.70.0',
+  expectedRevision:'a'.repeat(40),fetchImpl:async url=>{
+   paths.push(new URL(url).pathname);
+   return Response.json({ok:true,version:'1.70.0',revision:'b'.repeat(40)});
+  }});
+ assert.deepEqual(paths,['/api/health']);
+ assert.deepEqual(report.blockers,['HUB_REVISION_MISMATCH']);
+});
