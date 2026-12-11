@@ -93,8 +93,12 @@ class SseClient(
         activeCall = call
         try {
             call.execute().use { response ->
-                if (!response.isSuccessful) throw HubException(response.code, "SSE nicht verfuegbar")
+                if (response.code != 200) throw HubException(response.code, "SSE nicht verfuegbar")
                 val source = response.body ?: throw HubException(response.code, "SSE-Body leer")
+                val mediaType = source.contentType()
+                if (mediaType?.type != "text" || mediaType.subtype != "event-stream") {
+                    throw HubException(response.code, "Unerwarteter Inhalt für den Ereignisstrom")
+                }
                 onConnectionChange(true) // Stream steht: jetzt ist der Hub live
                 val reader = BufferedReader(InputStreamReader(source.byteStream(), Charsets.UTF_8))
                 val dataLines = StringBuilder()
