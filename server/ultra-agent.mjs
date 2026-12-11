@@ -122,7 +122,14 @@ export function createUltraAgent({isRunning=()=>false,startVilla=async()=>({star
     let started=false,error='';
     try {
       if (['HEAL','EXECUTE','PLAN','IMPROVE','VERIFY_RELEASE'].includes(decision.action) && !isRunning(Number(villaId))) {
-        await startVilla(Number(villaId)); started=true;
+        const id=Number(villaId);
+        const dispatch=await startVilla(id);
+        if (dispatch?.refused === id) {
+          error=dispatch.refusedCode || 'SCHEDULER_REFUSED';
+        } else {
+          started=dispatch?.started === true || dispatch?.started === id ||
+            (Array.isArray(dispatch?.active) && dispatch.active.includes(id));
+        }
       }
     } catch (e) { error=String(e?.message||e); }
     const score=qualityScore(villaId);
