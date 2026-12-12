@@ -51,3 +51,24 @@ test('Deaktivieren stoppt nur laufende eigene Villa und nimmt Autonomie weg',()=
   ultra.setEnabled(id,true);ultra.setEnabled(id,false);
   assert.equal(stopped,1);assert.equal(db.prepare('SELECT autonomy FROM villas WHERE id=?').get(id).autonomy,0);
 });
+
+test('Tick protokolliert nur vom Scheduler bestätigte Starts der eigenen Villa',async()=>{
+  const id=makeVilla();
+  let dispatch;
+  const ultra=createUltraAgent({startVilla:async()=>dispatch});
+  ultra.setEnabled(id,true);
+  for (const [result,expected,error] of [
+    [{active:[id], queue:[]},true,''],
+    [{active:[id+1], queue:[id]},false,''],
+    [{retrying:[id]},false,''],
+    [{refused:id, refusedCode:'FOCUS_ACTIVE', active:[id]},false,'FOCUS_ACTIVE'],
+    [{started:false},false,'']
+  ]) {
+    dispatch=result;
+    const out=await ultra.tick(id);
+    assert.equal(out.started,expected);
+    assert.equal(out.error,error);
+    const audit=db.prepare("SELECT result FROM audit WHERE villa_id=? AND tool='ultra:tick' ORDER BY id DESC LIMIT 1").get(id);
+    assert.equal(JSON.parse(audit.result).started,expected);
+  }
+});

@@ -70,6 +70,7 @@ export class QuotaLedger {
     this.clock = clock;
     this.file = file;
     this.routes = new Map();
+    this.pendingRouteState = new Map();
     // Konto-Sperren liegen ueber den Routen: ein 429 gehoert dem Schluessel,
     // auch wenn eine Schwesterroute erst spaeter registriert wird.
     this.accountCooldowns = new Map();
@@ -109,7 +110,9 @@ export class QuotaLedger {
       successes: 0,
       breakerMs: 0
     });
-    return this.routes.get(route.id);
+    const registered = this.routes.get(route.id);
+    this.#applySavedState(registered);
+    return registered;
   }
 
   get(routeId) {
@@ -366,7 +369,7 @@ export class QuotaLedger {
   }
 
   toJSON() {
-    const routes = {};
+    const routes = Object.fromEntries(this.pendingRouteState);
     for (const route of this.routes.values()) {
       routes[route.id] = {
         events: route.events,
@@ -388,18 +391,22 @@ export class QuotaLedger {
         this.accountCooldowns.set(account, { until: Number(entry.until), reason: entry.reason || '' });
       }
     }
-    const saved = snapshot.routes || {};
-    for (const route of this.routes.values()) {
-      const entry = saved[route.id];
-      if (!entry) continue;
-      route.events = Array.isArray(entry.events) ? entry.events.filter((e) => Number.isFinite(e?.ts)) : [];
-      route.cooldownUntil = Number(entry.cooldownUntil) || 0;
-      route.lastCooldownReason = entry.lastCooldownReason || '';
-      route.failures = Number(entry.failures) || 0;
-      route.successes = Number(entry.successes) || 0;
-      route.breakerMs = Number(entry.breakerMs) || 0;
-    }
+    this.pendingRouteState = new Map(Object.entries(snapshot.routes || {}));
+    for (const route of this.routes.values()) this.#applySavedState(route);
     return this;
+  }
+
+  #applySavedState(route) {
+    const key = String(route.id);
+    const entry = this.pendingRouteState.get(key);
+    if (!entry) return;
+    this.pendingRouteState.delete(key);
+    route.events = Array.isArray(entry.events) ? entry.events.filter((e) => Number.isFinite(e?.ts)) : [];
+    route.cooldownUntil = Math.max(route.cooldownUntil, Number(entry.cooldownUntil) || 0);
+    route.lastCooldownReason = entry.lastCooldownReason || '';
+    route.failures = Number(entry.failures) || 0;
+    route.successes = Number(entry.successes) || 0;
+    route.breakerMs = Number(entry.breakerMs) || 0;
   }
 }
 
