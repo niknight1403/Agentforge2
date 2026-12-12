@@ -1,8 +1,8 @@
 {
   "ok": true,
-  "checked_at": "2026-12-12T07:35:42Z",
+  "checked_at": "2026-12-12T23:57:03Z",
   "provider": "openrouter",
   "model": "openai/gpt-4o-mini",
-  "latency_ms": 567,
+  "latency_ms": 1012,
   "ok_count": 1
 }
