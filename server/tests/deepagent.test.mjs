@@ -275,6 +275,28 @@ test('DeepAgent requires explicit recovery rather than ordinary chat', async () 
   assert.match(handover.idea, /Bauplan: MVP/);
 });
 
+test('Initial plan evidence survives independent process restarts and remains project scoped', async () => {
+  const valid = await createDeepProject('Restart regression valid initial plan', {chatFn: reply});
+  const missing = await createDeepProject('Restart regression missing initial plan', {chatFn: reply});
+  db.prepare('DELETE FROM deep_initial_plans WHERE project_id=?').run(missing.id);
+  await deepChat(missing.id, 'Ordinary chat must not restore evidence', [], {chatFn: reply});
+  const script = `
+    import assert from 'node:assert/strict';
+    import { waitForInitialPlan, prepareDeepProjectHandover } from './server/deepagent.mjs';
+    const [valid, missing] = process.argv.slice(1).map(Number);
+    assert.equal((await waitForInitialPlan(valid)).offline, false);
+    assert.equal((await prepareDeepProjectHandover(valid)).ok, true);
+    assert.equal((await waitForInitialPlan(missing)).offline, true);
+    assert.equal((await prepareDeepProjectHandover(missing)).code, 'INITIAL_PLAN_UNAVAILABLE');
+    process.exit(0);
+  `;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    execFileSync(process.execPath, ['--input-type=module', '-e', script, String(valid.id), String(missing.id)], {
+      cwd: new URL('../../', import.meta.url), env: {...process.env}, timeout: 30000
+    });
+  }
+});
+
 test('DeepAgent Villa ownership cannot be reassigned to another project owner', async () => {
   const suffix = process.pid;
   const ownerA = createUser({email: `deepagent-villa-a-${suffix}@example.invalid`, password: 'test-only-password-a', role: 'user'});
