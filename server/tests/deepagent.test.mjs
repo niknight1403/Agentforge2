@@ -9,7 +9,7 @@ import { createUser } from '../auth.mjs';
 import { TMP } from './_env.mjs';
 
 process.env.DEEP_DIR = join(TMP, 'deep-files');
-const { createDeepProject, deepChat, enqueueDeepFollowUp, addDeepFile, deepFileById, deepPreviewFile, deleteDeepProject, listDeepProjects, deepProjectDetail, deepProjectDevelopmentStatus, linkDeepProjectVilla, runDeepProjectDevelopmentOnce, isDeepProjectDeveloping, waitForInitialPlan, prepareDeepProjectHandover, isInitialPlanPending, latestDeepMission, getDeepMission, transitionDeepMission } = await import('../deepagent.mjs');
+const { createDeepProject, deepChat, enqueueDeepFollowUp, addDeepFile, deepFileById, deepPreviewFile, deleteDeepProject, listDeepProjects, deepProjectDetail, deepProjectDevelopmentStatus, linkDeepProjectVilla, runDeepProjectDevelopmentOnce, isDeepProjectDeveloping, waitForInitialPlan, retryInitialPlan, prepareDeepProjectHandover, isInitialPlanPending, latestDeepMission, getDeepMission, transitionDeepMission } = await import('../deepagent.mjs');
 const { insertVillaRecord, selectSequentialTaskBatch } = await import('../agents.mjs');
 const reply = async () => ({ content: 'Bauplan: MVP, Tests und Startanleitung.' });
 
@@ -254,15 +254,22 @@ test('Deep-Projekt-Vorschau erlaubt nur Dateien aus freigegebenen Build-Verzeich
 });
 
 
-test('DeepAgent can recover from an offline initial plan after a successful chat', async () => {
+test('DeepAgent requires explicit recovery rather than ordinary chat', async () => {
   const unavailable = Object.assign(new Error('Keine Route erreichbar'), {code: 'LLM_UNAVAILABLE'});
   const project = await createDeepProject('Eine App, deren erster Plan zunächst offline ist', {
     deferInitialPlan: true,
     chatFn: async () => { throw unavailable; }
   });
   assert.equal((await waitForInitialPlan(project.id)).offline, true);
-  const recovery = await deepChat(project.id, 'Erstelle jetzt den konkreten Bauplan.', [], {chatFn: reply});
-  assert.equal(recovery.offline, false);
+  const chat = await deepChat(project.id, 'Erstelle jetzt den konkreten Bauplan.', [], {chatFn: reply});
+  assert.equal(chat.offline, false);
+  assert.equal((await waitForInitialPlan(project.id)).offline, true);
+  assert.equal((await prepareDeepProjectHandover(project.id)).code, 'INITIAL_PLAN_UNAVAILABLE');
+  const first = retryInitialPlan(project.id, {chatFn: reply});
+  const second = retryInitialPlan(project.id, {chatFn: reply});
+  assert.equal(first, second, 'concurrent recovery must share one job');
+  assert.equal((await first).offline, false);
+  assert.equal((await waitForInitialPlan(project.id)).offline, false);
   const handover = await prepareDeepProjectHandover(project.id);
   assert.equal(handover.ok, true);
   assert.match(handover.idea, /Bauplan: MVP/);
