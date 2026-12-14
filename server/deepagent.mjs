@@ -134,6 +134,34 @@ export async function waitForInitialPlan(projectId) {
   return { pending: false, offline: !row || row.offline !== 0 || !row.reply.trim(), reply: row?.reply || '' };
 }
 
+/** Explicit recovery only; ordinary chat never updates plan evidence. */
+export function retryInitialPlan(projectId, { chatFn = realChat } = {}) {
+  const id = Number(projectId);
+  if (initialPlanJobs.has(id)) return initialPlanJobs.get(id);
+  if (!db.prepare('SELECT 1 FROM deep_projects WHERE id=?').get(id)) {
+    return Promise.resolve({ offline: true, reply: '', cancelled: true });
+  }
+  initialPlanPending.add(id);
+  const job = Promise.resolve().then(() => deepChat(id,
+    'Erstelle den initialen Bauplan erneut: 1) Verstaendnis der Idee, 2) Tech-Stack, 3) Meilensteine M1-M3 mit Akzeptanzkriterien, 4) erster Umsetzungsschritt.',
+    [], { chatFn }))
+    .then(result => {
+      persistInitialPlan(id, result);
+      return { ...result, pending: false };
+    })
+    .catch(() => {
+      const result = { offline: true, reply: '', pending: false };
+      persistInitialPlan(id, result);
+      return result;
+    })
+    .finally(() => {
+      initialPlanPending.delete(id);
+      initialPlanJobs.delete(id);
+    });
+  initialPlanJobs.set(id, job);
+  return job;
+}
+
 /** Wait for a usable initial plan and build the exact context handed to a new Villa. */
 export async function prepareDeepProjectHandover(projectId) {
   const id = Number(projectId);
@@ -154,6 +182,7 @@ export async function prepareDeepProjectHandover(projectId) {
     .join('\\n');
   const idea = [
     detail.project.idea,
+    'Persistierter Initialplan:\\n' + initialPlan.reply.slice(0, 4000),
     deepMissionBrief(detail.project.idea),
     villaLessonsContext({ownerUserId:db.prepare('SELECT owner_user_id FROM deep_projects WHERE id=?').get(id)?.owner_user_id,excludeVillaId:detail.project.villa_id}),
     'Projektanforderungen und DeepAgent-Plan:\\n' + context
