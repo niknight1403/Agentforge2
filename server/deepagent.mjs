@@ -95,7 +95,18 @@ const MAX_FILE_BYTES = 12 * 1024 * 1024; // 12 MB pro Anhang
 
 const deepDevelopmentJobs = new Map();
 const initialPlanJobs = new Map();
-const initialPlanResults = new Map();
+db.exec(`CREATE TABLE IF NOT EXISTS deep_initial_plans (
+  project_id INTEGER PRIMARY KEY REFERENCES deep_projects(id) ON DELETE CASCADE,
+  offline INTEGER NOT NULL CHECK(offline IN (0,1)),
+  reply TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+)`);
+function persistInitialPlan(id, result) {
+  if (result.cancelled || !db.prepare('SELECT 1 FROM deep_projects WHERE id=?').get(id)) return;
+  const reply = String(result.reply || '');
+  db.prepare('INSERT INTO deep_initial_plans(project_id,offline,reply,updated_at) VALUES (?,?,?,?) ON CONFLICT(project_id) DO UPDATE SET offline=excluded.offline,reply=excluded.reply,updated_at=excluded.updated_at')
+    .run(id, result.offline !== false || !reply.trim() ? 1 : 0, reply, now());
+}
 const initialPlanPending = new Set();
 const MISSION_TRANSITIONS = Object.freeze({
   CREATED: ['RUNNING', 'FAILED'],
@@ -119,14 +130,15 @@ export async function waitForInitialPlan(projectId) {
   const id = Number(projectId);
   const pending = initialPlanJobs.get(id);
   if (pending) return pending;
-  return initialPlanResults.get(id) || { pending: false, offline: false, reply: '' };
+  const row = db.prepare('SELECT offline,reply FROM deep_initial_plans WHERE project_id=?').get(id);
+  return { pending: false, offline: !row || row.offline !== 0 || !row.reply.trim(), reply: row?.reply || '' };
 }
 
 /** Wait for a usable initial plan and build the exact context handed to a new Villa. */
 export async function prepareDeepProjectHandover(projectId) {
   const id = Number(projectId);
   const initialPlan = await waitForInitialPlan(id);
-  if (initialPlan.offline) {
+  if (initialPlan.offline !== false || initialPlan.cancelled || !initialPlan.reply?.trim()) {
     return {
       ok: false,
       code: 'INITIAL_PLAN_UNAVAILABLE',
@@ -357,7 +369,6 @@ export async function deepChat(projectId, userMessage, attachments = [], { chatF
   db.prepare('INSERT INTO deep_messages (project_id, role, content, attachments, created_at) VALUES (?, ?, ?, ?, ?)')
     .run(project.id, 'assistant', reply, null, now());
   db.prepare('UPDATE deep_projects SET updated_at = ? WHERE id = ?').run(now(), project.id);
-  if (!offline && initialPlanResults.get(project.id)?.offline) initialPlanResults.delete(project.id);
   return { reply, offline, userMessageId };
 }
 
@@ -409,7 +420,7 @@ export async function createDeepProject(idea, { chatFn = realChat, deferInitialP
         }
         db.prepare('DELETE FROM deep_messages WHERE id = ? AND project_id = ?').run(messageId, id);
         const completed = { ...result, pending: false };
-        initialPlanResults.set(id, completed);
+        persistInitialPlan(id, completed);
         return completed;
       })
       .catch((error) => {
@@ -419,7 +430,7 @@ export async function createDeepProject(idea, { chatFn = realChat, deferInitialP
         }
         db.prepare('UPDATE deep_messages SET content = ? WHERE id = ? AND project_id = ?').run(reply, messageId, id);
         const failed = { reply, offline: true, pending: false, error: String(error?.message || error).slice(0, 220) };
-        initialPlanResults.set(id, failed);
+        persistInitialPlan(id, failed);
         return failed;
       })
       .finally(() => {
@@ -432,6 +443,7 @@ export async function createDeepProject(idea, { chatFn = realChat, deferInitialP
   const first = await deepChat(id,
     'Neues Projekt gestartet. Erstelle den initialen Bauplan: 1) Verstaendnis der Idee in 2 Saetzen, 2) Empfohlener Tech-Stack mit Begruendung, 3) Meilensteine M1-M3 mit Akzeptanzkriterien, 4) Der allererste konkrete Umsetzungsschritt.',
     [], { chatFn });
+  persistInitialPlan(id, first);
   return { id, title, status: 'ACTIVE', reply: first.reply, offline: first.offline, initialPending: false };
 }
 
@@ -512,6 +524,7 @@ export function deleteDeepProject(projectId) {
     db.prepare('DELETE FROM deep_files WHERE project_id=?').run(id);
     db.prepare('DELETE FROM deep_project_villas WHERE project_id=?').run(id);
     db.prepare('DELETE FROM deep_missions WHERE project_id=?').run(id);
+    db.prepare('DELETE FROM deep_initial_plans WHERE project_id=?').run(id);
     db.prepare('DELETE FROM deep_projects WHERE id=?').run(id);
     db.exec('COMMIT');
   } catch (error) {
@@ -519,7 +532,6 @@ export function deleteDeepProject(projectId) {
     throw error;
   }
   initialPlanPending.delete(id);
-  initialPlanResults.delete(id);
   try { rmSync(projectDir(id), { recursive: true, force: true }); } catch { /* database deletion is authoritative */ }
   return true;
 }
