@@ -14,6 +14,35 @@ export function dotComputerProjectDeletionBlocked(db, projectId) {
   ).get(projectId));
 }
 
+// Chat references are not attached Git worktrees. Never resolve a reference,
+// read local paths, or present the submitted commit as verified runtime state.
+const githubReference = /^https:\/\/github\.com\/([A-Za-z0-9][A-Za-z0-9-]{0,38})\/([A-Za-z0-9_.-]{1,100})(?:\/commit\/([A-Fa-f0-9]{40}))?\/?$/;
+
+function projectSourceReferences(db, projectId) {
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='deep_messages'").get()) return [];
+  const rows = db.prepare(`SELECT attachments FROM deep_messages WHERE project_id=? AND role='user'
+    AND attachments IS NOT NULL AND length(attachments)<=16384 ORDER BY id DESC LIMIT 20`).all(projectId);
+  const references = [];
+  const seen = new Set();
+  for (const {attachments} of rows) {
+    let list;
+    try { list = JSON.parse(attachments); } catch { continue; }
+    if (!Array.isArray(list)) continue;
+    for (const item of list.slice(0, 20)) {
+      if (item?.kind !== 'repo' || typeof item.url !== 'string') continue;
+      const match = githubReference.exec(item.url);
+      if (!match || ['.', '..', '.git'].includes(match[2].toLowerCase())) continue;
+      const repository = `${match[1]}/${match[2].replace(/\.git$/i, '')}`;
+      const key = repository.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      references.push({repository, referencedCommit: match[3]?.toLowerCase() || null});
+      if (references.length === 3) return references;
+    }
+  }
+  return references;
+}
+
 /** Presentation snapshot. No migrations, sessions created, or subprocesses. */
 export function dotComputerProjectStatus(db,{projectId,villaId,ownerId,env=process.env}={}) {
   if(!validId(ownerId) || (validId(projectId)===validId(villaId)))return null;
@@ -28,6 +57,11 @@ export function dotComputerProjectStatus(db,{projectId,villaId,ownerId,env=proce
   // don't serialize runtime handles, paths, command output or image details.
   return {
     available:false,
+    projectScope: {
+      projectId: project.id,
+      checkoutConfirmed: false,
+      references: projectSourceReferences(db, project.id)
+    },
     reason,
     recordedState: states.has(last?.state)?last.state:null,
     recordedAt:Number.isSafeInteger(last?.updatedAt)&&last.updatedAt>0 ? last.updatedAt : null
