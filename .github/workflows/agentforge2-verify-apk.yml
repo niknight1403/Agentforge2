@@ -99,6 +99,17 @@ jobs:
       # attempts to install the removed legacy `tools` package on this image.
       - name: Verify and build
         run: bash scripts/verify-and-build.sh
+      - name: Record debug APK identity
+        run: |
+          set -euo pipefail
+          python3 -B -m unittest discover -s scripts/tests -p test_android_debug_provenance.py
+          python3 -B scripts/android_debug_provenance.py app/build/outputs/apk/debug/app-debug.apk "$GITHUB_SHA" > debug-apk-evidence.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: agentforge2-debug-apk-provenance
+          path: debug-apk-evidence.json
+          if-no-files-found: error
+          retention-days: 14
       - uses: actions/upload-artifact@v7
         with:
           name: agentforge2-android-debug-apk
@@ -111,10 +122,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
           name: agentforge2-android-debug-apk
           path: apk
+      - uses: actions/download-artifact@v8
+        with:
+          name: agentforge2-debug-apk-provenance
+          path: apk-evidence
+      - name: Verify the downloaded APK against the build receipt
+        run: python3 -B scripts/android_debug_provenance.py apk/app-debug.apk "$GITHUB_SHA" apk-evidence/debug-apk-evidence.json
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -129,7 +149,12 @@ jobs:
           disable-animations: true
           script: |
             set -eu
-            adb install -r apk/app-debug.apk
+            test -z "$(adb shell pm list packages dev.villaforge.app | tr -d '\r')"
+            adb install apk/app-debug.apk
+            installed="$(adb shell pm path dev.villaforge.app | tr -d '\r')"
+            printf '%s\n' "$installed" | grep -Eq '^package:/data/app/.+/base\.apk$'
+            adb pull "${installed#package:}" installed-debug.apk
+            python3 -B scripts/android_debug_provenance.py installed-debug.apk "$GITHUB_SHA" apk-evidence/debug-apk-evidence.json > emulator-apk-evidence.json
             adb logcat -c
             adb shell am start -W -n dev.villaforge.app/.ui.MainActivity | tee launch.txt
             grep -q 'Status: ok' launch.txt
@@ -146,6 +171,7 @@ jobs:
         with:
           name: android-emulator-smoke-evidence
           path: |
+            emulator-apk-evidence.json
             launch.txt
             window.xml
             screen.png
