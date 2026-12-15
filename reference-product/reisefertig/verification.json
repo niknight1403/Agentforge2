@@ -1,0 +1,29 @@
+{
+  "build": {
+    "status": "passed",
+    "artifact": {
+      "path": "index.html",
+      "sha256": "ac7f79e0776d2016d1d11ded89c132ea772500012d0a8854066c89f6d66ef66a",
+      "bytes": 2778
+    }
+  },
+  "tests": {
+    "status": "passed",
+    "passed": 2,
+    "failed": 0,
+    "skipped": 0,
+    "runId": "56d90850-06a0-4aa0-8f7b-07d4994c2ebb"
+  },
+  "userFlow": {
+    "smoke": {
+      "status": "passed",
+      "runId": "56d90850-06a0-4aa0-8f7b-07d4994c2ebb"
+    },
+    "download": {
+      "status": "passed",
+      "url": "/api/deep/projects/1/preview/index.html",
+      "sha256": "ac7f79e0776d2016d1d11ded89c132ea772500012d0a8854066c89f6d66ef66a",
+      "bytes": 2778
+    }
+  }
+}

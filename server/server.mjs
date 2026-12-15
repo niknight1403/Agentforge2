@@ -27,6 +27,7 @@ import { chat, routingStatus, routingSummary, enabledRoutes, resolveKey, keyStat
 import { masterChat, masterHistory } from './master.mjs';
 import { reapZombies } from './agents.mjs';
 import { userStore, usersExist, userForRequest, userForToken, verifyPassword, createSession, destroyToken, upsertUser, publicUser, quotaLeft, FREE_DAILY_TOKENS, loginBlockedFor, recordLoginFailure, clearLoginFailures, ensureSuperadmin, isAdmin as checkIsAdmin } from './auth.mjs';
+import { buildListVilla } from './list-studio.mjs';
 import { createVilla, runAgent, orchestrate, stopVilla, isRunning, extendVillaRunToCompletion, executeTaskOnce, TOOL_SPECS, toolSpecs, memoryContext, setSource, analyzeProject, refreshAgentPrompts, PROMPT_VERSION, ROLES, runTool } from './agents.mjs';
 import { packState, packSummary, setPackEnabled } from './packs.mjs';
 import { resumePendingVillas } from './resume.mjs';
@@ -1740,6 +1741,7 @@ async function api(req, res, url) {
     try {
       const b = await readBody(req);
       if (!user && !openMode) return json(res, 401, { error: 'Login erforderlich.' });
+      if (typeof b?.idea === "string" && /^\/liste\s/i.test(b.idea.trim())) return json(res,200,buildListVilla(b.idea.trim(),user?.id ?? null));
       const created=await createDeepProject(b?.idea, { deferInitialPlan: true, ownerUserId: user?.id ?? null, chatFn: deepProjectChatFn });
       const intent=classifyDeepDevelopmentIntent(b?.idea,{projectCreation:true});
       const development=intent.action==='AUTO_BUILD'?scheduleAutoStartDeepProject(created.id):null;

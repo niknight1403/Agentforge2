@@ -133,7 +133,7 @@ fun DeepAgentScreen(state: UiState, viewModel: MainViewModel, onOpenProject: (Lo
             IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, "zurueck", tint = TextMain) }
             Column(Modifier.weight(1f)) {
                 Text("DeepAgent Studio", fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, color = TextMain)
-                Text("Eigene App-Ideen umsetzen - abseits der Villen", style = MaterialTheme.typography.labelSmall, color = TextMuted)
+                Text("DeepAgent · Live-Entwicklung mit bis zu 20 Spezialisten", style = MaterialTheme.typography.labelSmall, color = TextMuted)
             }
             IconButton(onClick = { showNew = !showNew }) {
                 Icon(Icons.Filled.Add, "neues Projekt", tint = NeonCyan)
@@ -162,7 +162,7 @@ fun DeepAgentScreen(state: UiState, viewModel: MainViewModel, onOpenProject: (Lo
                     OutlinedTextField(
                         value = idea,
                         onValueChange = { idea = it },
-                        placeholder = { Text("Beschreibe deine App-Idee ...") },
+                        placeholder = { Text("App-Idee oder /liste Reise | Pass | Ticket") },
                         modifier = Modifier.fillMaxWidth(),
                         minLines = 2
                     )
