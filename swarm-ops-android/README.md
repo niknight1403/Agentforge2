@@ -47,3 +47,7 @@ keine bitidentische Reproduktion und kein Produktionsrelease. Die Paket-ID
 `de.swarmops.observer.preview` hält ihn getrennt von Swarm Ops 1.3. Kein
 bestehendes APK oder dessen Signatur wird ersetzt. Ein Produktionsupdate benötigt
 einen separaten Freigabe- und Signierschritt.
+
+## Quantum Infinity Oberfläche
+
+Mobile-first Observer-Design mit dekorativem Orbit (keine Agentenaktivität), getrennten Datenständen, größeren Touch-Zielen und sichtbarem Tastaturfokus. Der Lesemodus bleibt unverändert. UI-Vertragstests prüfen Element-IDs und Offenlegung des Snapshot-Modus.
