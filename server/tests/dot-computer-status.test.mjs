@@ -26,3 +26,31 @@ test('recorded state cannot be mistaken for a live or provisioned workspace',()=
     assert.equal(dotComputerProjectStatus(db,{projectId:1,ownerId:10,env:{VF_DOT_COMPUTER_ENABLED:'1'}}).reason,'NOT_CONFIGURED');
   }finally{db.close();}
 });
+
+test('runtime proof expires and is scoped to session generation, image and owner',async()=>{
+  const {createDotComputerLedger}=await import('../dot-computer-ledger.mjs');
+  const db=new DatabaseSync(':memory:');
+  try{
+    db.exec('CREATE TABLE deep_projects(id,owner_user_id); INSERT INTO deep_projects VALUES (1,10)');
+    const ledger=createDotComputerLedger(db);
+    ledger.ensure(1,10);
+    db.exec("UPDATE dot_computer_sessions SET state='RUNNING',generation=1");
+    const [request]=ledger.dueChecks(1);
+    const image='sha256:'+'1'.repeat(64);
+    const env={VF_DOT_COMPUTER_ENABLED:'1',VF_DOT_COMPUTER_IMAGE:image};
+    const status=()=>dotComputerProjectStatus(db,{projectId:1,ownerId:10,env});
+    ledger.recordCheck(request,image,true,Date.now()-31000);
+    assert.equal(status().available,false);
+    ledger.recordCheck(request,image,true,Date.now());
+    assert.equal(status().available,true);
+    assert.equal(ledger.dueChecks(1).length,0);
+    env.VF_DOT_COMPUTER_IMAGE='sha256:'+'2'.repeat(64);
+    assert.equal(status().available,false);
+    env.VF_DOT_COMPUTER_IMAGE=image;
+    ledger.recordCheck(request,image,false,Date.now());
+    assert.equal(status().available,false);
+    db.exec('UPDATE dot_computer_sessions SET generation=2');
+    ledger.recordCheck(request,image,true,Date.now());
+    assert.equal(status().available,false);
+  }finally{db.close();}
+});

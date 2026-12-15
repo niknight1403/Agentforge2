@@ -1,3 +1,4 @@
+import {render as renderRecords,recordIdea} from './record-studio.mjs';
 import { mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -6,7 +7,7 @@ import { insertAgent, insertVillaRecord } from './agents.mjs';
 import { ownProjectDir, PROJECT_WORKSPACE } from './project-verification.mjs';
 import { MAX_SWARM_TASKS } from './swarm.mjs';
 
-function render(title, items) {
+const renderList = function render(title, items) {
   const escape = s => s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
   return `<!doctype html><html lang="de"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -54,7 +55,9 @@ rows.forEach(append);update()
 
 // Explicit creation command only. Never replace an existing project's source.
 export function buildListVilla(idea, owner) {
-  const [title,...items] = idea.replace(/^\/liste\s+/i,'').split('|').map(s=>s.trim());
+  const record=recordIdea(idea);
+  const render=record?renderRecords:renderList;
+  const [title,...items] = record?[record.title,...record.fields]:idea.replace(/^\/liste\s+/i,'').split('|').map(s=>s.trim());
   if (idea.length>2000 || !items.length || items.length>50 || [title,...items].some(s=>!s || s.length>120))
     throw new Error('Format /liste Titel | Punkt 1 | Punkt 2 (1–50 Punkte, je maximal 120 Zeichen)');
   const ts=now();
@@ -105,11 +108,23 @@ test('Nutzereingaben bleiben Text',()=>{
         'Bei aktiviertem lokalem Speicher übersteht der Fortschritt ein Neuladen.'
       ]})
     };
+    if(record){
+      sources['spec.md']='Lokale, mobil bedienbare Datenverwaltung für '+title+' mit den Feldern '+items.join(', ')+'. Das erste Feld ist verpflichtend. Einträge lassen sich suchen, bearbeiten und nach Bestätigung löschen. Im eigenständigen Browser werden Daten bei verfügbarem Speicher auf dem Gerät abgelegt.';
+      sources['acceptance.json']=JSON.stringify({acceptance:[
+        'Leeres erstes Feld verhindert Speichern.',
+        'Suche berücksichtigt alle Felder.',
+        'Bearbeiten verändert die Anzahl nicht. Löschen erfordert zwei Klicks.'
+      ]});
+    }
     for(const [name,content] of Object.entries(sources)) writeFileSync(join(dir,name),content,{flag:'wx'});
     db.prepare("UPDATE villas SET source_path=?,max_agents=?,status='PAUSED' WHERE id=?").run(dir,MAX_SWARM_TASKS+1,villaId);
     db.prepare("INSERT INTO memories(villa_id,agent_id,scope,kind,title,content,importance,created_at) VALUES (?,?,'villa','DECISION','Lokaler Build',?,9,?)").run(villaId,root,JSON.stringify({file:'index.html',sha256}),ts);
-    const suggestion=items.length>8?'Filter für offene Punkte ergänzen und mit langen Listen testen.':'Rückgängig-Funktion für versehentlich abgehakte Punkte ergänzen.';
-    const reply='Villa '+villaId+' hat die Web-App mit '+items.length+' Punkten lokal erzeugt. Öffne die Live-Vorschau. Vorschlag: '+suggestion;
+    const suggestion=record
+      ? (items.some(f=>/menge|preis|anzahl/i.test(f))
+        ? 'Zahlenfelder validieren und negative Werte bei Mengen gesondert kennzeichnen.'
+        : 'JSON-Export und Wiederherstellung mit einem Datenvergleich prüfen.')
+      :items.length>8?'Filter für offene Punkte ergänzen und mit langen Listen testen.':'Rückgängig-Funktion für versehentlich abgehakte Punkte ergänzen.';
+    const reply='Villa '+villaId+' hat die Web-App mit '+items.length+(record?' Feldern':' Punkten')+' lokal erzeugt. Öffne die Live-Vorschau. Vorschlag: '+suggestion;
     const message=db.prepare('INSERT INTO deep_messages(project_id,role,content,created_at) VALUES (?,?,?,?)');
     message.run(id,'user',idea,ts);
     message.run(id,'assistant',reply,ts);

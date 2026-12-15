@@ -24,6 +24,13 @@ export function dotComputerProjectStatus(db,{projectId,villaId,ownerId,env=proce
   const config=configuredDotComputerProfile(env);
   const reason=config.ok?'WORKER_NOT_CONNECTED':config.code==='DOT_COMPUTER_DISABLED'?'DISABLED':'NOT_CONFIGURED';
   const last=hasSessionTable(db)?db.prepare("SELECT state,updated_at AS updatedAt FROM dot_computer_sessions WHERE project_id=? AND owner_user_id=? AND state <> 'DESTROYED'").get(project.id,ownerId):null;
+  if(config.ok && last?.state==='RUNNING' && db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='dot_runtime_checks'").get()){
+    const check=db.prepare(`SELECT c.checked_at AS checkedAt FROM dot_runtime_checks c
+      JOIN dot_computer_sessions s ON s.session_id=c.session_id AND s.generation=c.generation
+      WHERE s.project_id=? AND s.owner_user_id=? AND s.state='RUNNING' AND c.image=?`).get(project.id,ownerId,config.profile.image);
+    const age=Date.now()-check?.checkedAt;
+    if(age>=0 && age<30000)return {available:true,reason:'ISOLATION_VERIFIED',checkedAt:check.checkedAt,recordedState:'RUNNING',recordedAt:last.updatedAt};
+  }
   // A durable row is not a heartbeat. Don't advertise a live desktop, and
   // don't serialize runtime handles, paths, command output or image details.
   return {

@@ -30,3 +30,15 @@ test('reject incomplete lists before allocating any villa',()=>{
   assert.throws(()=>buildListVilla('/liste Test | ',null),/Format/);
   assert.equal(count(),before);
 });
+
+test('recognizes explicit local data apps without intercepting questions or other ideas', async()=>{
+  const {recordIdea}=await import('../record-studio.mjs');
+  const idea='Erstelle mir eine App für Inventar mit den Feldern Artikel, Menge und Lagerort.';
+  assert.deepEqual(recordIdea(idea),{title:'Inventar',fields:['Artikel','Menge','Lagerort']});
+  for(const other of [idea+'?', 'Erstelle mir keine App für Inventar mit Feldern Artikel und Menge',
+    'Baue eine App für Inventar mit Feldern Menge und Menge','Eine Webseite für meine Firma'])
+    assert.equal(recordIdea(other),null);
+  const created=buildListVilla(idea,null);
+  assert.match(created.reply,/3 Feldern/);
+  assert.match(created.reply,/Zahlenfelder/);
+});

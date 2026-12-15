@@ -805,6 +805,7 @@ private fun DotComputerPanel(
     val runtime = when (computer?.optString("reason")) {
         "DISABLED" -> "Der isolierte Computer ist nicht freigeschaltet."
         "NOT_CONFIGURED" -> "Der isolierte Computer ist nicht eingerichtet."
+        "ISOLATION_VERIFIED" -> if (refreshFailed) "Keine aktuelle Prüfung verfügbar." else "Isolierter Rechner beim letzten Abruf erfolgreich geprüft."
         "WORKER_NOT_CONNECTED" -> "Der geprüfte Runner ist nicht mit diesem Hub verbunden."
         else -> "Der Computer-Status ist nicht verfügbar."
     }
@@ -827,7 +828,7 @@ private fun DotComputerPanel(
             Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (refreshFailed) Text("Aktualisierung fehlgeschlagen.", color = Warn)
                 if (computer != null || !refreshFailed) Text(runtime, color = TextMain)
-                recorded?.let {
+                recorded?.takeUnless { computer?.optBoolean("available") == true }?.let {
                     Text("Letzter gespeicherter Zustand: $it. Kein Live-Signal.", color = TextMuted)
                     computer?.optLong("recordedAt", 0)?.takeIf { at -> at > 0 }?.let { at ->
                         Text(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(at)), color = TextMuted)

@@ -1,3 +1,4 @@
+import {recordIdea} from './record-studio.mjs';
 import { createPublishPost, listPublishPosts, getVillaRevenue } from './publishing.mjs';
 import {capabilityStatus,requestCapability} from './capability-autopilot.mjs';
 import { neuralNetworkStatus, activateNeuralNetwork, deactivateNeuralNetwork } from './neural-network.mjs';
@@ -1741,7 +1742,7 @@ async function api(req, res, url) {
     try {
       const b = await readBody(req);
       if (!user && !openMode) return json(res, 401, { error: 'Login erforderlich.' });
-      if (typeof b?.idea === "string" && /^\/liste\s/i.test(b.idea.trim())) return json(res,200,buildListVilla(b.idea.trim(),user?.id ?? null));
+      if (typeof b?.idea === "string" && (/^\/liste\s/i.test(b.idea.trim()) || recordIdea(b.idea))) return json(res,200,buildListVilla(b.idea.trim(),user?.id ?? null));
       const created=await createDeepProject(b?.idea, { deferInitialPlan: true, ownerUserId: user?.id ?? null, chatFn: deepProjectChatFn });
       const intent=classifyDeepDevelopmentIntent(b?.idea,{projectCreation:true});
       const development=intent.action==='AUTO_BUILD'?scheduleAutoStartDeepProject(created.id):null;
