@@ -78,13 +78,26 @@ jobs:
             adb logcat -c
             adb shell am start -W -n de.swarmops.observer.preview/de.swarmops.observer.MainActivity | tee launch.txt
             grep -q 'Status: ok' launch.txt || exit 1
-            adb shell uiautomator dump /sdcard/swarm-ops.xml
-            adb pull /sdcard/swarm-ops.xml window.xml
-            grep -q 'Swarm Ops' window.xml || exit 1
-            grep -q 'Kennzahlen' window.xml || exit 1
-            grep -q 'Prüfung starten' window.xml || exit 1
+            set -eu
+            # WebView accessibility can become ready after Activity launch.
+            # Poll for the actual app UI; neither a successful launch nor an empty dump passes.
+            ready=0
+            for attempt in $(seq 1 15); do
+              adb shell rm -f /sdcard/swarm-ops.xml || true
+              if adb shell uiautomator dump /sdcard/swarm-ops.xml && adb pull /sdcard/swarm-ops.xml window.xml; then
+                if grep -q 'de.swarmops.observer.preview' window.xml && grep -q 'Swarm Ops' window.xml && grep -q 'Kennzahlen' window.xml && grep -q 'Prüfung starten' window.xml; then
+                  ready=1
+                  break
+                fi
+              fi
+              sleep 3
+            done
+            adb shell dumpsys activity activities > activity.txt || true
+            adb exec-out screencap -p > screen.png || true
             adb logcat -d -b crash > crash.txt
+            adb logcat -d -t 1000 > logcat.txt || true
             if grep -q 'de.swarmops.observer.preview' crash.txt; then exit 1; fi
+            test "$ready" -eq 1 || { echo "Swarm Ops UI did not become ready"; exit 1; }
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -93,5 +106,8 @@ jobs:
             launch.txt
             window.xml
             crash.txt
+            activity.txt
+            screen.png
+            logcat.txt
           if-no-files-found: warn
           retention-days: 7
