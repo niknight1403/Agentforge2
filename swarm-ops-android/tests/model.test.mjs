@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readMetrics, readRelay, MAX_AGE_MS } from "../app/src/main/assets/model.mjs";
+import { readMetrics, readRelay, readProviderDetails, MAX_AGE_MS } from "../app/src/main/assets/model.mjs";
 
 const now = Date.parse("2026-12-08T11:00:00Z");
 const at = value => new Date(value).toISOString();
@@ -58,4 +58,19 @@ test("relay health is independent of metrics and never invented without a checke
   assert.equal(readRelay({ ...relay, checked_at: null }, now).relayOk, null);
   assert.equal(readRelay({ ...relay, ok_count: "10" }, now).available, null);
   assert.equal(readRelay({ ...relay, ok: false, relay: { ok: true } }, now).relayOk, true);
+});
+
+test("provider details preserve probe failures and stale state, not error bodies", () => {
+  const raw={ok:true,checked_at:at(now),relay:{ok:true},providers:[
+    {provider:"A",model:"m",ok:true,status:200,error:"private body"},
+    {provider:"B",model:"n",ok:false,status:429},
+    {provider:"C",model:"o",ok:"true",status:900},null,{}
+  ]};
+  const rows=readProviderDetails(raw,now);
+  assert.deepEqual(rows.map(x=>[x.provider,x.ok,x.status]),[["A",true,200],["B",false,429],["C",null,null]]);
+  assert.ok(rows.every(x=>x.freshness==="fresh" && !("error" in x)));
+  assert.ok(readProviderDetails(raw,now+MAX_AGE_MS+1).every(x=>x.freshness==="stale"));
+  assert.deepEqual(readProviderDetails({...raw,checked_at:null},now),[]);
+  assert.deepEqual(readProviderDetails({...raw,providers:null},now),[]);
+  assert.equal(readProviderDetails({...raw,providers:Array(150).fill(raw.providers[0])},now).length,100);
 });

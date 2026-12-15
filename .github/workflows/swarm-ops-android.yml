@@ -1,6 +1,11 @@
 name: Swarm Ops Android preview
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'swarm-ops-android/**'
+      - '.github/workflows/swarm-ops-android.yml'
   pull_request:
     paths:
       - 'swarm-ops-android/**'

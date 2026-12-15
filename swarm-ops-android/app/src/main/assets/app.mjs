@@ -1,4 +1,4 @@
-import { readMetrics, readRelay } from "./model.mjs";
+import { readMetrics, readRelay, readProviderDetails } from "./model.mjs";
 import { JOBS, fetchSnapshot, runSnapshotJob } from "./jobs.mjs";
 
 const el = id => document.getElementById(id);
@@ -39,6 +39,22 @@ function render() {
     ? "Keine belastbare Routenanzahl." : `${formatter.format(relay.available)} erfolgreiche ${relay.available === 1 ? "Route" : "Routen"} beim letzten Probe-Lauf.`;
   const status = relay.relayOk === false ? " Der Relay-Check war nicht erfolgreich." : "";
   el("relay-detail").textContent = routes + status;
+  const details = readProviderDetails(snapshots[1], now);
+  el("provider-empty").hidden = details.length > 0;
+  el("provider-details").replaceChildren(...details.map(item => {
+    const row = document.createElement("li");
+    const name = document.createElement("strong");
+    const model = document.createElement("span");
+    const state = document.createElement("span");
+    name.textContent = item.provider;
+    model.textContent = item.model;
+    state.textContent = (item.freshness === "stale" ? "Veraltet · " : "") +
+      (item.ok === true ? "Probe erfolgreich" : item.ok === false ? "Probe fehlgeschlagen" : "Unbekannt") +
+      (item.status === null ? "" : " · HTTP " + item.status);
+    state.dataset.state = item.freshness === "stale" ? "stale" : item.ok === true ? "fresh" : "unavailable";
+    row.append(name, model, state);
+    return row;
+  }));
 }
 
 async function refresh() {

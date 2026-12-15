@@ -51,3 +51,6 @@ einen separaten Freigabe- und Signierschritt.
 ## Quantum Infinity Oberfläche
 
 Mobile-first Observer-Design mit dekorativem Orbit (keine Agentenaktivität), getrennten Datenständen, größeren Touch-Zielen und sichtbarem Tastaturfokus. Der Lesemodus bleibt unverändert. UI-Vertragstests prüfen Element-IDs und Offenlegung des Snapshot-Modus.
+
+### Provider-Diagnose
+Die App zeigt einzelne öffentliche Provider-Proben mit Modell, HTTP-Status und Ergebnis. Veraltete Proben bleiben ausdrücklich veraltet; keine Fehler-Rohtexte, URLs, Schlüssel oder Live-Verfügbarkeit werden angezeigt. Eine erfolgreiche Probe garantiert keine kostenlose Route oder aktuelle Erreichbarkeit.

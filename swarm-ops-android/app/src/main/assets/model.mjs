@@ -50,3 +50,18 @@ export function readRelay(raw, now) {
     relayOk: valid && typeof raw.relay?.ok === "boolean" ? raw.relay.ok : null,
   };
 }
+
+/** Bounded display-only projection of public probe results. No error bodies or URLs. */
+export function readProviderDetails(raw, now) {
+  const meta = readRelay(raw, now);
+  if (!["fresh", "stale"].includes(meta.state) || !Array.isArray(raw?.providers)) return [];
+  const label = value => typeof value === "string" && value.trim() ? value.trim().slice(0, 100) : null;
+  return raw.providers.slice(0, 100).flatMap(row => {
+    if (!isRecord(row)) return [];
+    const provider = label(row.provider), model = label(row.model);
+    if (!provider || !model) return [];
+    return [{ provider, model, ok: typeof row.ok === "boolean" ? row.ok : null,
+      status: Number.isInteger(row.status) && row.status >= 100 && row.status <= 599 ? row.status : null,
+      freshness: meta.state }];
+  });
+}
