@@ -21,6 +21,7 @@ function render() {
   const metrics = readMetrics(snapshots[0], now);
   const relay = readRelay(snapshots[1], now);
   el("metrics-source").textContent = describe(metrics);
+  el("metrics-source").dataset.state = metrics.state;
   el("values").replaceChildren(...metrics.fields.map(field => {
     const group = document.createElement("div");
     const title = document.createElement("dt");
@@ -33,6 +34,7 @@ function render() {
     return group;
   }));
   el("relay-source").textContent = describe(relay);
+  el("relay-source").dataset.state = relay.state;
   const routes = relay.available === null
     ? "Keine belastbare Routenanzahl." : `${formatter.format(relay.available)} erfolgreiche ${relay.available === 1 ? "Route" : "Routen"} beim letzten Probe-Lauf.`;
   const status = relay.relayOk === false ? " Der Relay-Check war nicht erfolgreich." : "";

@@ -10,12 +10,18 @@
 </head>
 <body>
   <main>
-    <p class="kicker">SWARM OPS / MONITOR</p>
-    <h1>Swarm Ops</h1>
-    <p>Öffentliche Momentaufnahmen. Datenprüfungen laufen auf diesem Gerät und ändern nichts am Hub.</p>
-    <button id="refresh" type="button">Snapshots abrufen</button>
-    <p id="request" role="status" aria-live="polite">Noch nicht geladen.</p>
-    <section aria-labelledby="jobs">
+    <header class="hero">
+      <div class="orbit" aria-hidden="true"><i></i><i></i><i></i><b></b></div>
+      <div class="hero-copy">
+        <p class="kicker">QUANTUM INFINITY / OBSERVER</p>
+        <h1>Swarm Ops</h1>
+        <p class="hero-description">Öffentliche Momentaufnahmen des Agenten-Hubs.</p>
+        <p class="mode">Lesemodus · keine Agentensteuerung</p>
+      </div>
+      <button id="refresh" type="button">Snapshots abrufen</button>
+      <p id="request" role="status" aria-live="polite">Noch nicht geladen.</p>
+    </header>
+    <section class="panel jobs-panel" aria-labelledby="jobs">
       <h2 id="jobs">Aufträge</h2>
       <label for="job-type">Öffentliche Daten prüfen</label>
       <select id="job-type"></select>
@@ -27,16 +33,17 @@
         <ol id="job-steps"></ol>
       </details>
     </section>
-    <section aria-labelledby="metrics">
+    <section class="panel metrics-panel" aria-labelledby="metrics">
       <h2 id="metrics">Kennzahlen</h2>
       <p class="source" id="metrics-source">GitHub Pages · noch nicht geladen</p>
       <dl id="values"></dl>
     </section>
-    <section aria-labelledby="relay">
+    <section class="panel relay-panel" aria-labelledby="relay">
       <h2 id="relay">Provider-Relay</h2>
       <p class="source" id="relay-source">GitHub Pages · noch nicht geladen</p>
       <p id="relay-detail"></p>
     </section>
+    <footer>SWARM OPS · Datenstand je Quelle · Keine Live-Telemetrie</footer>
   </main>
 </body>
 </html>
