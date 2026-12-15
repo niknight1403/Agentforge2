@@ -1,5 +1,7 @@
 import { ROLES } from './agent-roles.mjs';
 
+export const MAX_SWARM_TASKS = 10;
+
 const text = (value, field, max = 1200) => {
   if (typeof value !== 'string' || !value.trim()) throw new Error(`Swarm-Aufgabe benötigt ${field}.`);
   const result = value.trim();
@@ -9,8 +11,8 @@ const text = (value, field, max = 1200) => {
 
 /** Validate a small, execution-grounded task contract before any agents are created. */
 export function normalizeSwarmBlueprint(input) {
-  if (!Array.isArray(input) || input.length < 1 || input.length > 8) {
-    throw new Error('Ein Swarm-Plan muss 1 bis 8 Aufgaben enthalten.');
+  if (!Array.isArray(input) || input.length < 1 || input.length > MAX_SWARM_TASKS) {
+    throw new Error(`Ein Swarm-Plan muss 1 bis ${MAX_SWARM_TASKS} Aufgaben enthalten.`);
   }
   return input.map((task, index) => {
     if (!task || typeof task !== 'object' || Array.isArray(task)) throw new Error(`Aufgabe ${index + 1} ist ungültig.`);
