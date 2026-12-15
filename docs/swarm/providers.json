@@ -1,34 +1,34 @@
 {
-  "ok": true,
-  "checked_at": "2026-12-14T22:16:14Z",
-  "ok_count": 1,
+  "ok": false,
+  "checked_at": "2026-12-15T16:39:15Z",
+  "ok_count": 0,
   "providers": [
     {
-      "provider": "cerebras",
-      "model": "gpt-oss-120b",
+      "provider": "openrouter",
+      "model": "openrouter/free",
       "ok": false,
-      "status": 402,
-      "error": "{\"message\":\"Payment required to access this resource. Visit your billing tab.\",\"type\":\"payment_required_error\",\"param\":\"quota\",\"code\":\"payme"
+      "cost_policy": "documented_free_router",
+      "status": 200,
+      "error": "NO_TEXT_RESPONSE"
+    },
+    {
+      "provider": "cerebras",
+      "model": "nicht verifiziert",
+      "ok": false,
+      "error": "SKIPPED_COST_UNVERIFIED",
+      "cost_policy": "blocked"
     },
     {
       "provider": "groq",
-      "model": "llama-3.1-8b-instant",
+      "model": "nicht verifiziert",
       "ok": false,
-      "status": 404,
-      "error": "{\"error\":{\"message\":\"The model `llama-3.1-8b-instant` does not exist or you do not have access to it.\",\"type\":\"invalid_request_error\",\"code\""
-    },
-    {
-      "provider": "openrouter",
-      "model": "openai/gpt-4o-mini",
-      "ok": true,
-      "latency_ms": 656,
-      "reply_chars": 3
+      "error": "SKIPPED_COST_UNVERIFIED",
+      "cost_policy": "blocked"
     }
   ],
   "relay": {
-    "url": "https://aboriginal-swarm-sync-flow.base44.app/functions/swarmRelay",
     "ok": false,
-    "status": 402,
-    "error": "{\"message\":\"You have reached the limit of integrations for this month. Please upgrade your plan\",\"detail\":\"You"
+    "error": "BASE44_DISABLED",
+    "replaced": false
   }
 }
