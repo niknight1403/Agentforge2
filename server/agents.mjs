@@ -26,7 +26,7 @@ import { saveCheckpoint, recoverCheckpoint } from './checkpoints.mjs';
 import { withOtelSpan } from './otel.mjs';
 import { ROLES } from './agent-roles.mjs';
 import { medienAktion, medienInfo, medienAktionen } from './media-tools.mjs';
-import { normalizeSwarmBlueprint } from './swarm.mjs';
+import { normalizeSwarmBlueprint, MAX_SWARM_TASKS } from './swarm.mjs';
 import { villaLock } from './verification-lock.mjs';
 import { publishIntegration, integrationBranchName } from './integration-publish.mjs';
 import { villaRepo } from './repo-target.mjs';
@@ -212,8 +212,8 @@ const TOOLS = {
     }
   },
   swarm_dispatch: {
-    description: 'Plant einen begrenzten Agenten-Swarm mit konkreten Zielen, Fachrollen, Abnahmekriterien und sicheren Rahmenbedingungen. Erstellt pro Aufgabe einen gebundenen Spezialisten und eine ausführbare Villenaufgabe. Maximal 8 Aufgaben je Plan.',
-    schema: { tasks: 'Array<{title, goal, role, acceptance, constraints?, priority?}> (1-8)' },
+    description: `Plant einen begrenzten Agenten-Swarm mit konkreten Zielen, Fachrollen, Abnahmekriterien und sicheren Rahmenbedingungen. Erstellt pro Aufgabe einen gebundenen Spezialisten und eine ausführbare Villenaufgabe. Maximal ${MAX_SWARM_TASKS} Aufgaben je Plan.`,
+    schema: { tasks: `Array<{title, goal, role, acceptance, constraints?, priority?}> (1-${MAX_SWARM_TASKS})` },
     run: (ctx, a) => {
       let plan;
       try { plan = normalizeSwarmBlueprint(a.tasks); }
