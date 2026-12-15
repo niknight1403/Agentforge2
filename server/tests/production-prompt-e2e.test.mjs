@@ -32,22 +32,12 @@ test('live proof stops before project creation when only paid models are availab
  assert.equal(created,false);
  assert.deepEqual(result.blockers,['PAID_ROUTES_NOT_DISABLED']);
 });
-test('pending handover polls the original project and preserves its failure reason',async()=>{
- const paths=[];
- const responses=[{ok:true},{token:'test'},{freeOnly:true,routes:[{eligible:true,isFree:true}]},{id:18,intent:'AUTO_BUILD',development:{pending:true,ok:true}},{development:{pending:false,ok:false,code:'LLM_UNAVAILABLE'}}];
- const result=await liveProof({email:'unit@example.test',password:'fixture',sleep:async()=>{},fetchImpl:async url=>{
-  paths.push(new URL(url).pathname);
-  return Response.json(responses.shift());
- }});
- assert.deepEqual(result.blockers,['VILLA_NOT_STARTED_LLM_UNAVAILABLE']);
- assert.deepEqual(paths.slice(3),['/api/deep/projects','/api/deep/projects/18']);
-});
 test('product failure reports only allowlisted diagnostics without changing the result',async()=>{
  const payloads={
   '/api/health':{ok:true},
   '/api/auth/login':{token:'private-test-bearer'},
   '/api/llm/status':{freeOnly:true,routes:[{eligible:true,isFree:true}]},
-  '/api/deep/projects':{id:18,intent:'AUTO_BUILD',development:{ok:true,villaId:8,started:false,queued:true}},
+  '/api/deep/projects/17':{project:{id:17,villa_id:8},development:{villaId:8}},
   '/api/scheduler':{slots:2,active:[17],queue:[99,8],retrying:[23],resuming:[],retryDetails:{23:{reason:'DO_NOT_LOG'}},ranking:[{name:'raw private scheduler details'}]},
   '/api/villas/8':{villa:{status:'RUNNING',name:'raw private name'},taskCounts:{pending:2,done:0,other:'DO_NOT_LOG'},tasks:[{description:'raw private task'}]},
   '/api/villas/8/delivery-evidence':{verified:false,blockers:['NO_VERIFIED_BUILD','DO_NOT_LOG']},
@@ -64,7 +54,7 @@ test('product failure reports only allowlisted diagnostics without changing the 
   unfinishedTasks:2,productBlockerCount:1,checks:{build:'passed',tests:'environment'},
   scheduler:{state:'queued',slots:2,activeCount:1,retryingCount:1,queuePosition:2},
   villaStatus:'RUNNING',taskCounts:{pending:2,done:0}});
- assert.deepEqual(result.handover,{started:false,queued:true});
+ assert.equal(result.villaId,8);
  assert.doesNotMatch(JSON.stringify(result),/raw private|never publish|DO_NOT_LOG|private-test-bearer/);
 });
 
@@ -79,19 +69,80 @@ test('proof refuses to create a Villa against an older deployed version',async()
  assert.deepEqual(paths,['/api/health']);
 });
 
-test('independent proof attempts send distinct project prompts',async()=>{
- const ideas=[];
+test('both acceptance attempts read project 17 and fail closed on missing or inconsistent links',async()=>{
  for(const proofAttempt of [1,2]){
-  const result=await liveProof({email:'unit@example.test',password:'fixture',proofAttempt,fetchImpl:async(url,options)=>{
-   const path=new URL(url).pathname;
-   if(path==='/api/health')return Response.json({ok:true});
-   if(path==='/api/auth/login')return Response.json({token:'fixture'});
-   if(path==='/api/llm/status')return Response.json({freeOnly:true,routes:[{eligible:true,isFree:true}]});
-   if(path==='/api/deep/projects'){ideas.push(JSON.parse(options.body).idea);return Response.json({});}
-   throw Error('unexpected path');
-  }});
-  assert.deepEqual(result.blockers,['PROMPT_NOT_AUTO_DISPATCHED']);
+  for(const [detail,code] of [
+   [{project:{id:18,villa_id:8}},'MINITASKS_PROJECT_MISMATCH'],
+   [{project:{id:17,villa_id:null}},'MINITASKS_VILLA_NOT_LINKED'],
+   [{project:{id:17,villa_id:8},development:{villaId:9}},'MINITASKS_VILLA_MISMATCH']
+  ]){
+   const paths=[];
+   const result=await liveProof({email:'unit@example.test',password:'fixture',proofAttempt,fetchImpl:async(url,options)=>{
+    const path=new URL(url).pathname;
+    paths.push([options.method,path]);
+    if(path==='/api/health')return Response.json({ok:true});
+    if(path==='/api/auth/login')return Response.json({token:'fixture'});
+    if(path==='/api/llm/status')return Response.json({freeOnly:true,routes:[{eligible:true,isFree:true}]});
+    return Response.json(detail);
+   }});
+   assert.deepEqual(result.blockers,[code]);
+   assert.deepEqual(paths.slice(3),[['GET','/api/deep/projects/17']]);
+  }
  }
- assert.equal(ideas.length,2);
- assert.notEqual(ideas[0],ideas[1]);
+});
+
+test('rejects fixture health before authentication',async()=>{
+ const paths=[];
+ const report=await liveProof({email:'unit@example.test',password:'fixture',fetchImpl:async url=>{
+  paths.push(new URL(url).pathname);
+  return Response.json({ok:true,testFixture:true});
+ }});
+ assert.deepEqual(paths,['/api/health']);
+ assert.deepEqual(report.blockers,['HUB_FIXTURE_NOT_ALLOWED']);
+});
+
+test('existing delivery is never a release proof and oversized streaming is stopped',async()=>{
+ const {createHash}=await import('node:crypto');
+ const bytes=new Uint8Array(32).fill(7);
+ const digest=createHash('sha256').update(bytes).digest('hex');
+ const path='/api/villas/8/build/download';
+ const data={
+  '/api/health':{ok:true,version:'1.70.0'},
+  '/api/auth/login':{token:'test-token'},
+  '/api/llm/status':{freeOnly:true,routes:[{eligible:true,isFree:true}]},
+  '/api/deep/projects/17':{project:{id:17,villa_id:8},development:{villaId:8}},
+  '/api/villas/8/delivery-evidence':{verified:true,downloadAvailable:true,artifact:{name:'untrusted name',url:path,sizeBytes:32,sha256:digest}},
+ };
+ const run=body=>liveProof({email:'unit@example.test',password:'fixture',expectedVersion:'1.70.0',fetchImpl:async(url,options)=>{
+  const p=new URL(url).pathname;
+  assert.equal(options.method==='POST',p==='/api/auth/login');
+  return p===path?new Response(body):Response.json(data[p]);
+ }});
+ const success=await run(bytes);
+ assert.equal(success.result,'AUDIT_PASSED');
+ assert.equal(success.phase,'EXISTING_ARTIFACT_VERIFIED');
+ assert.equal(success.newExecution,false);
+ assert.equal(success.releaseEligible,false);
+ assert.deepEqual(success.artifact,{sizeBytes:32,sha256:digest,url:path});
+ let cancelled=false;
+ let pulls=0;
+ const stream=new ReadableStream({
+  pull(controller){pulls++;controller.enqueue(new Uint8Array(33));},
+  cancel(){cancelled=true;},
+ });
+ const failure=await run(stream);
+ assert.deepEqual(failure.blockers,['OVERSIZE_DOWNLOAD']);
+ assert.equal(cancelled,true);
+ assert.ok(pulls<=2);
+});
+
+test('same version on the wrong running commit does not get credentials',async()=>{
+ const paths=[];
+ const report=await liveProof({email:'unit@example.test',password:'fixture',expectedVersion:'1.70.0',
+  expectedRevision:'a'.repeat(40),fetchImpl:async url=>{
+   paths.push(new URL(url).pathname);
+   return Response.json({ok:true,version:'1.70.0',revision:'b'.repeat(40)});
+  }});
+ assert.deepEqual(paths,['/api/health']);
+ assert.deepEqual(report.blockers,['HUB_REVISION_MISMATCH']);
 });

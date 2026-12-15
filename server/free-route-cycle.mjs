@@ -1,9 +1,9 @@
 import { db, now } from './db.mjs';
 import { FREE_ROUTE_CATALOG } from './routes.mjs';
 import { isFreeRoute } from './llm-config.mjs';
+import { selectFreeOpenRouterRows } from './free-route-discovery.mjs';
 
 const OPENROUTER_MODELS_URL = 'https://openrouter.ai/api/v1/models';
-const MODEL_ID = /^[a-zA-Z0-9][a-zA-Z0-9._:/-]{1,159}$/;
 const MAX_NEW_MODELS_PER_SCAN = 100;
 
 db.exec(`CREATE TABLE IF NOT EXISTS free_route_scans (
@@ -22,17 +22,6 @@ CREATE TABLE IF NOT EXISTS free_route_discoveries (
   active INTEGER NOT NULL DEFAULT 1
 );
 CREATE INDEX IF NOT EXISTS idx_free_route_scans_time ON free_route_scans(scanned_at);`);
-
-function freeOpenRouterModel(model) {
-  const id = String(model?.id || '').trim();
-  const pricing = model?.pricing || {};
-  if (![pricing.prompt, pricing.completion].every(value => (typeof value === 'number' || (typeof value === 'string' && value.trim() !== '')))) return false;
-  const explicitZero = value => (typeof value === 'string' && /^0(?:\.0+)?$/.test(value.trim())) || (typeof value === 'number' && Number.isFinite(value) && value === 0);
-  if (!Object.values(pricing).every(explicitZero)) return false;
-  const input = Number(pricing.prompt), output = Number(pricing.completion);
-  return MODEL_ID.test(id) && !/^https?:\/\//i.test(id) && !/[?#]/.test(id) && id.toLowerCase().endsWith(':free')
-    && Number.isFinite(input) && Number.isFinite(output) && input === 0 && output === 0;
-}
 
 function routeExists(modelId) {
   return !!db.prepare('SELECT id FROM routes WHERE provider=? AND base_url=? AND model=?').get('openrouter', 'https://openrouter.ai/api/v1', modelId);
@@ -73,7 +62,7 @@ export async function scanFreeRoutes({ fetchFn = fetch, clock = now } = {}) {
     const models = body.data;
     // Compare against the complete catalog, even when limiting new routes per
     // cycle. Otherwise routes beyond the limit are incorrectly marked stale.
-    const freeModels = [...new Map(models.filter(freeOpenRouterModel).map(model => [String(model.id).trim(), model])).values()];
+    const freeModels = selectFreeOpenRouterRows(models);
     const before = new Set(db.prepare("SELECT model_id FROM free_route_discoveries WHERE provider='openrouter'").all().map((row) => row.model_id));
     const known = freeModels.filter(model => before.has(String(model.id).trim()));
     const newModels = freeModels.filter(model => !before.has(String(model.id).trim())).slice(0, MAX_NEW_MODELS_PER_SCAN);

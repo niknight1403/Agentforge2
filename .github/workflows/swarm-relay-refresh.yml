@@ -1,38 +1,43 @@
 name: Swarm Relay Refresh
 
-# Hourly provider heartbeat for the AGI Swarm Engine relay (GitHub Pages).
-# Uses repository secrets only at runtime; values are never printed or committed.
-# Base44 backend functions are not called here (they are credit-gated).
-
 on:
   schedule:
     - cron: "7 * * * *"
   workflow_dispatch:
+  pull_request:
+    paths:
+      - 'gh-relay/**'
+      - '.github/workflows/swarm-relay-refresh.yml'
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: swarm-relay-refresh
+  group: swarm-relay-refresh-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  heartbeat:
+  policy-tests:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-
-      - name: Probe providers
+      - run: python3 -m unittest discover -s gh-relay -p 'test_*.py'
+  heartbeat:
+    needs: policy-tests
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Probe documented free router only
         env:
-          CEREBRAS_API_KEY: ${{ secrets.CEREBRAS_API_KEY }}
-          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
         run: python3 gh-relay/probe.py
-
-      - name: Commit results
+      - name: Commit public heartbeat
         run: |
           git config user.name "swarm-relay-bot"
           git config user.email "actions@users.noreply.github.com"
-          git add docs/swarm/heartbeat.json docs/swarm/providers.json docs/swarm/metrics.json
+          git add docs/swarm/heartbeat.json docs/swarm/providers.json
           git diff --staged --quiet || git commit -m "chore(swarm-relay): provider heartbeat [skip ci]"
           git push

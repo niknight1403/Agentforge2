@@ -1,89 +1,85 @@
-import json, os, time, urllib.request, urllib.error, datetime, pathlib
+"""Zero-cost-only public heartbeat. Never treat a probe as swarm throughput."""
+import datetime
+import json
+import os
+import pathlib
+import time
+import urllib.error
+import urllib.request
 
-stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-out = pathlib.Path("docs/swarm")
-out.mkdir(parents=True, exist_ok=True)
+FREE_MODEL = "openrouter/free"
+FREE_URL = "https://openrouter.ai/api/v1/chat/completions"
+MAX_RESPONSE = 262144
 
-TARGETS = [
-    ("cerebras", "CEREBRAS_API_KEY", "https://api.cerebras.ai/v1/chat/completions", "gpt-oss-120b", 700),
-    ("groq", "GROQ_API_KEY", "https://api.groq.com/openai/v1/chat/completions", "llama-3.1-8b-instant", 24),
-    ("openrouter", "OPENROUTER_API_KEY", "https://openrouter.ai/api/v1/chat/completions", "openai/gpt-4o-mini", 24),
-]
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
 
-results = []
-for name, env, url, model, max_tokens in TARGETS:
-    key = os.environ.get(env, "")
-    row = {"provider": name, "model": model, "ok": False}
+def request_for_free_probe(key):
     if not key:
-        row["error"] = "secret missing"
-        results.append(row)
-        continue
+        raise ValueError("MISSING_KEY")
     body = json.dumps({
-        "model": model,
+        "model": FREE_MODEL,
         "messages": [{"role": "user", "content": "Antworte mit genau einem Wort: bereit"}],
-        "max_tokens": max_tokens,
-        "temperature": 0.2,
+        "max_tokens": 24,
         "stream": False,
     }).encode()
-    req = urllib.request.Request(url, data=body, method="POST", headers={
+    return urllib.request.Request(FREE_URL, data=body, method="POST", headers={
         "Content-Type": "application/json",
         "Authorization": "Bearer " + key,
-        "User-Agent": "swarm-relay/1.0",
+        "User-Agent": "swarm-relay/2.0",
     })
-    started = time.time()
+
+def probe_free_router(key, opener=None):
+    row = {"provider": "openrouter", "model": FREE_MODEL, "ok": False,
+           "cost_policy": "documented_free_router"}
+    if not key:
+        return {**row, "error": "MISSING_KEY"}
+    opener = opener or urllib.request.build_opener(NoRedirect())
+    started = time.monotonic()
     try:
-        with urllib.request.urlopen(req, timeout=45) as r:
-            data = json.loads(r.read().decode())
-        text = ""
-        if "choices" in data:
-            text = (data["choices"][0].get("message") or {}).get("content") or ""
-        row["ok"] = bool(text.strip())
-        row["latency_ms"] = int((time.time() - started) * 1000)
-        row["reply_chars"] = len(text.strip())
-    except urllib.error.HTTPError as e:
-        row["status"] = e.code
-        row["error"] = e.read().decode()[:140]
-    except Exception as e:
-        row["error"] = str(e)[:140]
-    results.append(row)
+        with opener.open(request_for_free_probe(key), timeout=30) as response:
+            row["status"] = response.getcode()
+            raw = response.read(MAX_RESPONSE + 1)
+        if len(raw) > MAX_RESPONSE:
+            return {**row, "error": "RESPONSE_TOO_LARGE"}
+        data = json.loads(raw)
+        choices = data.get("choices")
+        content = choices[0].get("message", {}).get("content") if isinstance(choices, list) and choices else None
+        row["ok"] = isinstance(content, str) and bool(content.strip())
+        if row["ok"]:
+            row["latency_ms"] = int((time.monotonic() - started) * 1000)
+        else:
+            row["error"] = "NO_TEXT_RESPONSE"
+    except urllib.error.HTTPError as error:
+        row.update(status=error.code, error="HTTP_ERROR")
+    except (OSError, ValueError, TypeError, AttributeError, IndexError):
+        row["error"] = "PROBE_FAILED"
+    return row
 
-ok_count = sum(1 for r in results if r["ok"])
-pathlib.Path("docs/swarm/providers.json").write_text(
-    json.dumps({"ok": ok_count > 0, "checked_at": stamp, "ok_count": ok_count, "providers": results}, indent=2) + "\n"
-)
-first = next((r for r in results if r["ok"]), results[0])
-pathlib.Path("docs/swarm/heartbeat.json").write_text(
-    json.dumps({
-        "ok": bool(first["ok"]),
-        "checked_at": stamp,
-        "provider": first["provider"],
-        "model": first["model"],
-        "latency_ms": first.get("latency_ms"),
-        "ok_count": ok_count,
-    }, indent=2) + "\n"
-)
-print(json.dumps({"ok_count": ok_count, "results": [{k: v for k, v in r.items() if k != "error"} for r in results]}))
+def snapshots(row, stamp):
+    rows = [row] + [
+        {"provider": provider, "model": "nicht verifiziert", "ok": False,
+         "error": "SKIPPED_COST_UNVERIFIED", "cost_policy": "blocked"}
+        for provider in ("cerebras", "groq")
+    ]
+    n = int(row["ok"] is True)
+    return (
+        {"ok": bool(n), "checked_at": stamp, "ok_count": n, "providers": rows,
+         "relay": {"ok": False, "error": "BASE44_DISABLED", "replaced": False}},
+        {"ok": bool(n), "checked_at": stamp, "provider": row["provider"],
+         "model": row["model"], "latency_ms": row.get("latency_ms"), "ok_count": n},
+    )
 
-# Pull the live engine snapshot from the Base44 relay whenever it is reachable.
-RELAY = "https://aboriginal-swarm-sync-flow.base44.app/functions/swarmRelay"
-relay = {"url": RELAY, "ok": False}
-try:
-    req = urllib.request.Request(RELAY, headers={"User-Agent": "swarm-relay/1.0"})
-    with urllib.request.urlopen(req, timeout=30) as r:
-        data = json.loads(r.read().decode())
-    if isinstance(data, dict) and data.get("throughput"):
-        pathlib.Path("docs/swarm/metrics.json").write_text(json.dumps(data, indent=2) + "\n")
-        relay.update({"ok": True, "replaced": True, "processed": data["throughput"].get("processed")})
-    else:
-        relay["error"] = "unexpected payload"
-except urllib.error.HTTPError as e:
-    relay["status"] = e.code
-    relay["error"] = e.read().decode()[:110]
-except Exception as e:
-    relay["error"] = str(e)[:110]
+def main():
+    stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    out = pathlib.Path("docs/swarm")
+    out.mkdir(parents=True, exist_ok=True)
+    providers, heartbeat = snapshots(probe_free_router(os.environ.get("OPENROUTER_API_KEY")), stamp)
+    for name, payload in (("providers.json", providers), ("heartbeat.json", heartbeat)):
+        (out / name).write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps({"ok_count": providers["ok_count"], "relay": "disabled"}))
+    # Preserve the last actual engine metrics, including its original timestamp.
 
-pf = pathlib.Path("docs/swarm/providers.json")
-payload = json.loads(pf.read_text())
-payload["relay"] = relay
-pf.write_text(json.dumps(payload, indent=2) + "\n")
-print(json.dumps({"relay": relay}))
+if __name__ == "__main__":
+    main()

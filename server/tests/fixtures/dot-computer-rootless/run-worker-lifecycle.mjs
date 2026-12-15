@@ -1,3 +1,4 @@
+import {dotComputerProjectStatus} from '../../../dot-computer-status.mjs';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {spawn} from 'node:child_process';
@@ -48,6 +49,7 @@ try{
   assert.equal(ledger.get(1,10).session?.state,'RUNNING');
   assert.deepEqual(await worker.probe({...request,ownerId:20}),{ok:false,code:'DOT_COMPUTER_STALE_OPERATION'});
   assert.deepEqual(await worker.probe({...request,generation:2}),{ok:false,code:'DOT_COMPUTER_STALE_OPERATION'});
+  assert.equal(dotComputerProjectStatus(db,{projectId:1,ownerId:10,env}).reason,'ISOLATION_VERIFIED');
   assert.deepEqual(await worker.probe(request),{ok:true,isolated:true});
   console.log('RUNNING_WORKER_PROBE_CONFIRMED');
 

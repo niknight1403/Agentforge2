@@ -36,6 +36,7 @@ export function createDotComputerDispatcher({leases, worker, batchSize=4}={}) {
           counts.failed++;
         }
       }
+      await worker.refreshChecks?.(batchSize);
       return counts;
     }finally{active=false;}
   }

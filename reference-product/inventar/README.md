@@ -1,0 +1,1 @@
+Öffne index.html im Browser. Ändere list.json und starte den Neubau mit node build.mjs. Prüfungen mit node --test render.test.mjs.

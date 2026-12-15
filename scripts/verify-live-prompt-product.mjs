@@ -1,4 +1,4 @@
-/** One-shot live prompt-to-product proof. Fail closed; never synthesize success. */
+/** Read-only integrity audit of an existing MiniTasks delivery; never starts a run. */
 import {createHash} from 'node:crypto';
 import {writeFileSync} from 'node:fs';
 import {resolve} from 'node:path';
@@ -15,6 +15,30 @@ export function validateEvidence(evidence,id){
  const a=evidence.artifact;
  if(!a||a.url!=='/api/villas/'+id+'/build/download'||!/^[a-f0-9]{64}$/i.test(a.sha256||'')||!Number.isSafeInteger(a.sizeBytes)||a.sizeBytes<22||a.sizeBytes>64*1024*1024)throw Error('INVALID_ARTIFACT_EVIDENCE');
  return a;
+}
+const MAX_ARCHIVE_BYTES=64*1024*1024;
+async function verifyDownload(response,artifact){
+ const declared=response.headers.get('content-length');
+ if(declared!==null&&(!/^\d+$/.test(declared)||Number(declared)!==artifact.sizeBytes))throw Error('DOWNLOAD_SIZE_MISMATCH');
+ if(!response.body)throw Error('DOWNLOAD_BODY_MISSING');
+ const hash=createHash('sha256');
+ const reader=response.body.getReader();
+ let size=0;
+ let completed=false;
+ try{
+  for(;;){
+   const {done,value}=await reader.read();
+   if(done){completed=true;break;}
+   size+=value.byteLength;
+   if(size>artifact.sizeBytes||size>MAX_ARCHIVE_BYTES)throw Error('OVERSIZE_DOWNLOAD');
+   hash.update(value);
+  }
+ }finally{
+  if(!completed)await reader.cancel().catch(()=>{});
+  reader.releaseLock();
+ }
+ if(size!==artifact.sizeBytes||hash.digest('hex')!==artifact.sha256.toLowerCase())throw Error('DOWNLOAD_HASH_MISMATCH');
+ return size;
 }
 const checkStates=new Set(['passed','failed','missing','environment','blocked','stale','running','pending','skipped','unknown']);
 const deliveryCodes=new Set(['NO_VERIFIED_BUILD','PRODUCT_VERIFICATION_INCOMPLETE','PRODUCT_VERIFICATION_MISSING','ARTIFACT_MISSING','ARTIFACT_INVALID_SIZE','ARTIFACT_CHANGED_DURING_READ','ARTIFACT_READ_OR_INTEGRITY_FAILED']);
@@ -50,8 +74,8 @@ function summarizeScheduler(scheduler,id){
  }
  return out;
 }
-export async function liveProof({baseUrl='https://hub.cybersarah-ki.com',email,password,expectedVersion,proofAttempt=1,fetchImpl=fetch,sleep=ms=>new Promise(r=>setTimeout(r,ms)),polls=48}={}){
- const report={result:'INCOMPLETE',phase:'PREFLIGHT',projectId:0,villaId:0,blockers:[]};
+export async function liveProof({baseUrl='https://hub.cybersarah-ki.com',email,password,expectedVersion,expectedRevision,proofAttempt=1,fetchImpl=fetch,sleep=ms=>new Promise(r=>setTimeout(r,ms)),polls=48}={}){
+ const report={kind:'EXISTING_DELIVERY_AUDIT',newExecution:false,releaseEligible:false,result:'INCOMPLETE',phase:'PREFLIGHT',projectId:0,villaId:0,blockers:[]};
  let diagnostics=null;
  try{
   if(!email||!password)throw Error('ADMIN_CREDENTIALS_MISSING');
@@ -69,29 +93,25 @@ export async function liveProof({baseUrl='https://hub.cybersarah-ki.com',email,p
   report.phase='HEALTH';
   const health=await api('/api/health');
   if(health.ok!==true)throw Error('HUB_UNHEALTHY');
+  if(health.testFixture===true)throw Error('HUB_FIXTURE_NOT_ALLOWED');
   if(expectedVersion&&health.version!==expectedVersion)throw Error('HUB_VERSION_MISMATCH');
+  if(expectedRevision&&(!/^[a-f0-9]{40}$/.test(expectedRevision)||health.revision!==expectedRevision))throw Error('HUB_REVISION_MISMATCH');
+  if(expectedRevision)report.revision=expectedRevision;
   report.phase='AUTH';
   const login=await api('/api/auth/login',{email,password});
   if(!login?.token)throw Error('HUB_LOGIN_FAILED');
   token=login.token;
   report.phase='FREE_ONLY';
   requireFreeRoutes(await api('/api/llm/status'));
-  report.phase='AUTO_CREATE';
-  const idea='Entwickle MiniTasks Live, eine sehr kleine mobile Aufgabenlisten-Web-App ohne externe Dienste, Accounts oder kostenpflichtige Abhaengigkeiten. Verwende HTML, CSS und JavaScript mit localStorage. Funktionen: Aufgabe hinzufuegen, erledigen, loeschen, nach Neuladen behalten. Erstelle echte automatisierte Tests, einen funktionierenden Web-Build, Smoke-Test und geprueften ZIP-Download. Entwickle und teste in einer neuen Villa; kein vorhandenes Projekt veraendern. Referenz '+String(process.env.GITHUB_RUN_ID||'live')+'-'+String(process.env.GITHUB_RUN_ATTEMPT||'1')+'-'+String(proofAttempt);
-  const project=await api('/api/deep/projects',{idea},240000);
-  report.projectId=Number(project?.id||0);
-  if(project?.intent!=='AUTO_BUILD'||!report.projectId)throw Error('PROMPT_NOT_AUTO_DISPATCHED');
-  report.phase='WAIT_FOR_HANDOVER';
-  let development=project.development;
-  for(let attempt=0;development?.pending===true && attempt<48;attempt++){
-   await sleep(2500);
-   const detail=await api('/api/deep/projects/'+report.projectId);
-   development=detail.development;
-  }
-  if(development?.pending===true)throw Error('VILLA_HANDOVER_TIMEOUT');
-  report.villaId=Number(development?.villaId||0);
-  if(!Number.isSafeInteger(report.villaId)||report.villaId<1||development?.ok!==true)throw Error('VILLA_NOT_STARTED_'+String(development?.code||'UNKNOWN').replace(/[^A-Za-z0-9_-]/g,''));
-  report.handover={started:development.started===true,queued:development.queued===true};
+  report.phase='LOAD_MINITASKS';
+  report.projectId=17;
+  const detail=await api('/api/deep/projects/'+report.projectId);
+  if(detail?.project?.id!==report.projectId)throw Error('MINITASKS_PROJECT_MISMATCH');
+  const villaId=detail.project.villa_id;
+  if(!Number.isSafeInteger(villaId)||villaId<1)throw Error('MINITASKS_VILLA_NOT_LINKED');
+  if(detail.development?.villaId!==villaId)throw Error('MINITASKS_VILLA_MISMATCH');
+  report.villaId=villaId;
+  report.proofAttempt=proofAttempt;
   report.phase='WAIT_FOR_PRODUCT';
   let evidence;
   diagnostics=async()=>{
@@ -128,16 +148,15 @@ export async function liveProof({baseUrl='https://hub.cybersarah-ki.com',email,p
   const a=validateEvidence(evidence,report.villaId);
   const r=await fetchImpl(origin.origin+a.url,{headers:{authorization:'Bearer '+token},signal:AbortSignal.timeout(120000),redirect:'error'});
   if(!r.ok)throw Error('DOWNLOAD_HTTP_'+r.status);
-  if(Number(r.headers.get('content-length')||0)>64*1024*1024)throw Error('OVERSIZE_DOWNLOAD');
-  const bytes=Buffer.from(await r.arrayBuffer());
-  if(bytes.length!==a.sizeBytes||createHash('sha256').update(bytes).digest('hex')!==a.sha256.toLowerCase())throw Error('DOWNLOAD_HASH_MISMATCH');
-  if(expectedVersion){
+  const size=await verifyDownload(r,a);
+  if(expectedVersion||expectedRevision){
    const finalHealth=await api('/api/health');
-   if(finalHealth.ok!==true||finalHealth.version!==expectedVersion)throw Error('HUB_VERSION_CHANGED');
+   if(finalHealth.ok!==true||finalHealth.testFixture===true||(expectedVersion&&finalHealth.version!==expectedVersion))throw Error('HUB_VERSION_CHANGED');
+   if(expectedRevision&&finalHealth.revision!==expectedRevision)throw Error('HUB_REVISION_CHANGED');
    requireFreeRoutes(await api('/api/llm/status'));
   }
-  report.result='COMPLETE';report.phase='DELIVERED_VERIFIED';
-  report.artifact={name:a.name,sizeBytes:bytes.length,sha256:a.sha256,url:a.url};
+  report.result='AUDIT_PASSED';report.phase='EXISTING_ARTIFACT_VERIFIED';
+  report.artifact={sizeBytes:size,sha256:a.sha256.toLowerCase(),url:a.url};
  }catch(error){
   report.blockers=[String(error?.message||error).slice(0,200)];
   if(diagnostics&&report.phase==='WAIT_FOR_PRODUCT')report.diagnostics=await diagnostics();
@@ -145,8 +164,8 @@ export async function liveProof({baseUrl='https://hub.cybersarah-ki.com',email,p
  return report;
 }
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
- const report=await liveProof({baseUrl:process.env.VF_HUB_URL||undefined,email:process.env.VF_ADMIN_EMAIL,password:process.env.VF_ADMIN_PASSWORD,expectedVersion:VERSION,proofAttempt:Number(process.env.VF_E2E_PROOF_ATTEMPT||1)});
+ const report=await liveProof({baseUrl:process.env.VF_HUB_URL||undefined,email:process.env.VF_ADMIN_EMAIL,password:process.env.VF_ADMIN_PASSWORD,expectedVersion:VERSION,expectedRevision:process.env.VF_EXPECTED_REVISION,proofAttempt:Number(process.env.VF_E2E_PROOF_ATTEMPT||1)});
  writeFileSync(process.env.VF_E2E_REPORT_PATH||'product-factory-e2e-report.json',JSON.stringify(report,null,2)+'\n');
  console.log(JSON.stringify(report));
- if(report.result!=='COMPLETE')process.exitCode=1;
+ if(report.result!=='AUDIT_PASSED')process.exitCode=1;
 }

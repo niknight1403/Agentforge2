@@ -1,4 +1,4 @@
-name: Product Factory - production prompt-to-product proof
+name: Product Factory - existing MiniTasks 17 delivery audit (not release acceptance)
 
 on:
   workflow_dispatch:
@@ -7,12 +7,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: product-factory-live-proof
+  group: product-factory-delivery-audit
   cancel-in-progress: false
 
 jobs:
   production-proof:
-    # This operator-run proof creates test projects; release and deployment never launch it.
+    # This operator-run proof checks the existing MiniTasks project; release and deployment never launch it.
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -42,12 +42,13 @@ jobs:
       - name: Verify proof policy in unit tests
         if: steps.scope.outputs.run == 'true'
         run: node --test server/tests/production-prompt-e2e.test.mjs
-      - name: Run two independent real prompt-to-product proofs
+      - name: Audit two downloads of the existing MiniTasks 17 artifact
         if: steps.scope.outputs.run == 'true'
         env:
           VF_ADMIN_EMAIL: ${{ secrets.VF_ADMIN_EMAIL }}
           VF_ADMIN_PASSWORD: ${{ secrets.VF_ADMIN_PASSWORD }}
           VF_HUB_URL: https://hub.cybersarah-ki.com
+          VF_EXPECTED_REVISION: ${{ github.sha }}
         run: |
           set -euo pipefail
           for attempt in 1 2; do
@@ -55,12 +56,12 @@ jobs:
             VF_E2E_PROOF_ATTEMPT="$attempt" VF_E2E_REPORT_PATH="product-factory-e2e-report-$attempt.json" node scripts/verify-live-prompt-product.mjs
           done
           test "$(git rev-parse HEAD)" = "$(git ls-remote origin refs/heads/main | cut -f1)"
-          node --input-type=module -e 'import {readFileSync} from "node:fs"; const [a,b]=[1,2].map(n=>JSON.parse(readFileSync(`product-factory-e2e-report-${n}.json`,"utf8"))); if([a,b].some(r=>r.result!=="COMPLETE"||r.phase!=="DELIVERED_VERIFIED"||!Number.isSafeInteger(r.projectId)||r.projectId<1||!Number.isSafeInteger(r.villaId)||r.villaId<1)||a.projectId===b.projectId||a.villaId===b.villaId)throw Error("INDEPENDENT_PRODUCT_PROOFS_MISSING");'
-      - name: Archive verified result or actual blockers
+          node --input-type=module -e 'import {readFileSync} from "node:fs"; const [a,b]=[1,2].map(n=>JSON.parse(readFileSync(`product-factory-e2e-report-${n}.json`,"utf8"))); if([a,b].some(r=>r.result!=="AUDIT_PASSED"||r.phase!=="EXISTING_ARTIFACT_VERIFIED"||r.kind!=="EXISTING_DELIVERY_AUDIT"||r.newExecution!==false||r.releaseEligible!==false||r.revision!==process.env.VF_EXPECTED_REVISION||r.projectId!==17||!Number.isSafeInteger(r.villaId)||r.villaId<1)||a.villaId!==b.villaId||a.proofAttempt!==1||b.proofAttempt!==2||a.artifact.sha256!==b.artifact.sha256)throw Error("MINITASKS_REPEAT_VERIFICATION_FAILED");'
+      - name: Archive read-only audit, never release evidence
         if: always() && steps.scope.outputs.run == 'true'
         uses: actions/upload-artifact@v7
         with:
-          name: production-product-proof-${{ github.run_id }}
+          name: production-minitasks-delivery-audit-${{ github.run_id }}
           path: product-factory-e2e-report-*.json
           if-no-files-found: warn
           retention-days: 14

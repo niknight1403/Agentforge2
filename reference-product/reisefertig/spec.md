@@ -1,0 +1,1 @@
+Mobile Checkliste für Reisefertig. Die Liste beginnt mit 3 Punkten aus dem Chat. Nutzer können Punkte hinzufügen und einzeln abhaken. Die Fortschrittsanzeige aktualisiert sich sofort. Bei verfügbarem Browserspeicher bleibt der Stand lokal erhalten. In der isolierten Vorschau zeigt ein Hinweis die begrenzte Speicherdauer an.

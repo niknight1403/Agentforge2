@@ -101,3 +101,13 @@ test('free discovery refuses nonzero or unknown ancillary prices', async () => {
   assert.equal(out.freeCount,1);
   assert.deepEqual(db.prepare("SELECT model FROM routes WHERE model LIKE 'cost/%'").all().map(row=>row.model),['cost/zero:free']);
 });
+
+test('scan disables an existing discovered model when the catalog contradicts its zero price', async () => {
+  const model = 'contract/duplicate-price:free';
+  const zero = { id: model, pricing: { prompt: '0', completion: '0' } };
+  const unknown = { id: model, pricing: { prompt: '0', completion: '0', request: null } };
+  const scan = (data) => scanFreeRoutes({ fetchFn: async () => Response.json({ data }) });
+  assert.equal((await scan([zero])).freeCount, 1);
+  assert.equal((await scan([zero, unknown])).freeCount, 0);
+  assert.equal(db.prepare('SELECT enabled FROM routes WHERE model=?').get(model).enabled, 0);
+});

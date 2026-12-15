@@ -11,7 +11,7 @@ import { productGateForProjectDir } from './deep-product-gate.mjs';
 import { deepProjectDetail, deepProjectDir, deepPreviewFile } from './deepagent.mjs';
 import { scanHandoverArtifacts } from './handover-artifacts.mjs';
 import { db } from './db.mjs';
-import { closeSync, fstatSync } from 'node:fs';
+import { closeSync, fstatSync, readSync } from 'node:fs';
 
 /** Live-Ansicht nur melden, wenn der Einstiegspunkt aus einem erlaubten Build-Root sicher auslieferbar ist. */
 export function liveViewState(projectId) {
@@ -89,12 +89,38 @@ export function projectReadiness(projectId) {
   const villaId = Number(detail.project.villa_id || 0);
   const villaRow = villaId ? db.prepare('SELECT id,name,status FROM villas WHERE id=?').get(villaId) : null;
   const live = liveViewState(id);
+  const summary = summarizeReadiness({ projectId: id, gate, handover, villa: villaRow, live });
+  const suggestions = previewSuggestions(id, live.entry);
   return {
-    ...summarizeReadiness({ projectId: id, gate, handover, villa: villaRow, live }),
+    ...summary, suggestions, nextActions: [...summary.nextActions, ...suggestions],
     project: { id, title: detail.project.title, status: detail.project.status },
     gateChecks: gate.checks,
     handoverChecks: handover.checks,
     villa: villaRow || null,
     live
   };
+}
+
+// Inspect only the already authorized preview entry. Never execute project code.
+export function previewSuggestions(projectId, entry) {
+  if (!entry) return [];
+  const preview = deepPreviewFile(projectId, entry);
+  if (!preview) return [];
+  try {
+    const bytes = fstatSync(preview.fd).size;
+    const buffer = Buffer.alloc(Math.min(bytes, 65536));
+    const html = buffer.subarray(0, readSync(preview.fd, buffer, 0, buffer.length, 0)).toString();
+    const suggestions = [];
+    if (!/name\s*=\s*["']?viewport/i.test(html))
+      suggestions.push('Mobile Ansicht optimieren. Viewport prüfen und bei 360 Pixeln ohne horizontales Scrollen testen.');
+    if (bytes > 512 * 1024)
+      suggestions.push('Startdatei über 512 KiB. Große Medien auslagern und Ladezeiten vor und nach der Änderung vergleichen.');
+    if (/localStorage/.test(html) && !/createObjectURL|showSaveFilePicker/.test(html))
+      suggestions.push('Lokale Daten sichern. JSON-Export und Import integrieren und alle Felder nach der Wiederherstellung vergleichen.');
+    if (/<input\b/i.test(html) && !/aria-label|<label\b/i.test(html))
+      suggestions.push('Eingaben beschriften und mit Tastatur und Screenreader prüfen.');
+    if (/type\s*=\s*['"]?search/i.test(html))
+      suggestions.push('Suche mit 1.000 Einträgen messen. Bei mehr als 100 ms Verzögerung die Ergebnisliste schrittweise rendern.');
+    return suggestions;
+  } finally { closeSync(preview.fd); }
 }

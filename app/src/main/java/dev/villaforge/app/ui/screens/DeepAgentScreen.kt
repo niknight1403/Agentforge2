@@ -133,7 +133,7 @@ fun DeepAgentScreen(state: UiState, viewModel: MainViewModel, onOpenProject: (Lo
             IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, "zurueck", tint = TextMain) }
             Column(Modifier.weight(1f)) {
                 Text("DeepAgent Studio", fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, color = TextMain)
-                Text("Eigene App-Ideen umsetzen - abseits der Villen", style = MaterialTheme.typography.labelSmall, color = TextMuted)
+                Text("DeepAgent · Live-Entwicklung mit bis zu 20 Spezialisten", style = MaterialTheme.typography.labelSmall, color = TextMuted)
             }
             IconButton(onClick = { showNew = !showNew }) {
                 Icon(Icons.Filled.Add, "neues Projekt", tint = NeonCyan)
@@ -162,7 +162,7 @@ fun DeepAgentScreen(state: UiState, viewModel: MainViewModel, onOpenProject: (Lo
                     OutlinedTextField(
                         value = idea,
                         onValueChange = { idea = it },
-                        placeholder = { Text("Beschreibe deine App-Idee ...") },
+                        placeholder = { Text("App-Idee oder /liste Reise | Pass | Ticket") },
                         modifier = Modifier.fillMaxWidth(),
                         minLines = 2
                     )
@@ -377,6 +377,8 @@ fun DeepChatScreen(state: UiState, viewModel: MainViewModel, onBack: () -> Unit,
             DotComputerPanel(
                 modifier = Modifier.weight(1f),
                 computer = dotComputer,
+                inventoryStatus = workspace.inventoryStatus,
+                hubToolCount = availableTools,
                 refreshFailed = workspace.refreshFailed,
                 previewAvailable = !workspace.refreshFailed &&
                     completion?.optBoolean("liveViewAvailable") == true && entry.isNotBlank(),
@@ -797,6 +799,8 @@ private fun DeepPreview(previewUrl: String, previewReloadKey: String, serverUrl:
 private fun DotComputerPanel(
     modifier: Modifier,
     computer: JSONObject?,
+    inventoryStatus: DeepInventoryStatus,
+    hubToolCount: Int,
     refreshFailed: Boolean,
     previewAvailable: Boolean,
     onRefresh: () -> Unit,
@@ -805,6 +809,7 @@ private fun DotComputerPanel(
     val runtime = when (computer?.optString("reason")) {
         "DISABLED" -> "Der isolierte Computer ist nicht freigeschaltet."
         "NOT_CONFIGURED" -> "Der isolierte Computer ist nicht eingerichtet."
+        "ISOLATION_VERIFIED" -> if (refreshFailed) "Keine aktuelle Prüfung verfügbar." else "Isolierter Rechner beim letzten Abruf erfolgreich geprüft."
         "WORKER_NOT_CONNECTED" -> "Der geprüfte Runner ist nicht mit diesem Hub verbunden."
         else -> "Der Computer-Status ist nicht verfügbar."
     }
@@ -827,7 +832,7 @@ private fun DotComputerPanel(
             Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (refreshFailed) Text("Aktualisierung fehlgeschlagen.", color = Warn)
                 if (computer != null || !refreshFailed) Text(runtime, color = TextMain)
-                recorded?.let {
+                recorded?.takeUnless { computer?.optBoolean("available") == true }?.let {
                     Text("Letzter gespeicherter Zustand: $it. Kein Live-Signal.", color = TextMuted)
                     computer?.optLong("recordedAt", 0)?.takeIf { at -> at > 0 }?.let { at ->
                         Text(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(at)), color = TextMuted)
@@ -836,6 +841,31 @@ private fun DotComputerPanel(
                 TextButton(onClick = onRefresh) { Text("Computer-Status aktualisieren", color = NeonCyan) }
             }
         }
+        val scope = computer?.optJSONObject("projectScope")
+        scope?.optLong("projectId")?.takeIf { it > 0 }?.let {
+            Text("Projekt #$it · Kein Git-Checkout bestätigt", color = TextMain)
+        }
+        val references = scope?.optJSONArray("references")
+        if (references != null && references.length() > 0) {
+            Text("GitHub-Verweise aus dem Projektchat (nicht ausgecheckt)", color = TextMuted)
+            for (index in 0 until minOf(references.length(), 3)) {
+                val reference = references.optJSONObject(index) ?: continue
+                val repository = reference.optString("repository")
+                val commit = reference.optString("referencedCommit", "").takeIf { it.matches(Regex("[a-f0-9]{40}")) }
+                if (repository.isNotBlank()) {
+                    Text(if (commit == null) repository else "$repository · Commit-Verweis: ${commit.take(12)}", color = TextMain)
+                }
+            }
+        } else {
+            Text("Kein GitHub-Verweis für dieses Projekt erfasst.", color = TextMuted)
+        }
+        val inventoryLabel = if (refreshFailed) "Hub-Werkzeuge: nicht frisch geprüft" else when (inventoryStatus) {
+            DeepInventoryStatus.LOADING -> "Hub-Werkzeuge werden geprüft …"
+            DeepInventoryStatus.AVAILABLE -> "Hub-Werkzeuge: $hubToolCount verfügbar · nicht für den Projekt-Runner belegt"
+            DeepInventoryStatus.RESTRICTED -> "Hub-Werkzeuge: nur für Administratoren sichtbar"
+            DeepInventoryStatus.UNAVAILABLE -> "Hub-Werkzeuge: Status nicht erreichbar"
+        }
+        Text(inventoryLabel, color = TextMuted)
         Text("Terminal und Workspace-Dateien benötigen einen verbundenen, geprüften Runner.", color = TextMuted)
         Text("Die isolierte Projektvorschau ist kein Computer-Desktop.", color = TextMuted)
         if (previewAvailable) TextButton(onClick = onPreview) { Text("Projektvorschau öffnen", color = NeonCyan) }

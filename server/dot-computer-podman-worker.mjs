@@ -194,5 +194,13 @@ export function createDotComputerPodmanWorker({ledger,leases,workerId,workspaceR
     },
     checkContainer:async id=>await run(['exec',id,init,'worker-check'])==='DOT_COMPUTER_WORKER_LIMITS_OK'
   });
-  return Object.freeze({start:request=>handle(request,'start'),stop:request=>handle(request,'stop'),recover,probe});
+  async function refreshChecks(limit){
+    if(!configuration.ok)return;
+    for(const request of ledger.dueChecks(limit)){
+      const started=Date.now();
+      const result=await probe(request);
+      ledger.recordCheck(request,configuration.profile.image,result.ok===true && result.isolated===true,started);
+    }
+  }
+  return Object.freeze({refreshChecks,start:request=>handle(request,'start'),stop:request=>handle(request,'stop'),recover,probe});
 }

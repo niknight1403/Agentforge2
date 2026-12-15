@@ -13,7 +13,7 @@ agents._setPlanningChat(async () => ({ content: JSON.stringify({ summary: 'Swarm
 
 test('swarm validates execution contracts and rejects invalid role or oversized plans', () => {
   assert.throws(() => agents.normalizeSwarmBlueprint([{ title: 'x', goal: 'y', acceptance: 'z', role: 'ROOT' }]), /nicht delegierbar/);
-  assert.throws(() => agents.normalizeSwarmBlueprint(Array.from({ length: 11 }, (_, i) => ({ title: `t${i}`, goal: 'g', acceptance: 'a', role: 'CODER' }))), /1 bis 10/);
+  assert.throws(() => agents.normalizeSwarmBlueprint(Array.from({ length: 21 }, (_, i) => ({ title: `t${i}`, goal: 'g', acceptance: 'a', role: 'CODER' }))), /1 bis 20/);
   assert.throws(() => agents.normalizeSwarmBlueprint([{ title: 'x', goal: 'y', role: 'CODER' }]), /Abnahmekriterium/);
 });
 
@@ -59,23 +59,23 @@ test('builder roles bind to real agents and bounded tasks with role-specific too
   assert.equal(agents.guessRole({title:'Autopilot-Builder entwickeln',description:''}), 'AUTOPILOT_BUILDER');
 });
 
-test('ten role-bound tasks dispatch atomically without bypassing villa capacity', async () => {
-  const villa = await agents.createVilla({ name: 'Ten agents', idea: 'Verified bounded swarm', agentCount: 2 });
-  const roles = ['PLANNER','RESEARCHER','ARCHITECT','CODER','REVIEWER','TESTER','DOCUMENTER','CRITIC','INTEGRATOR','OPTIMIZER'];
-  const tasks = roles.map((role, i) => ({ role, title: 'Ten swarm task ' + i, goal: 'Deliver a concrete artifact', acceptance: 'Provide a test result' }));
-  assert.equal(agents.normalizeSwarmBlueprint(tasks).length, 10);
-  const count = () => db.prepare("SELECT COUNT(*) c FROM tasks WHERE villa_id=? AND title LIKE 'Ten swarm task %'").get(villa.villaId).c;
+test('twenty role-bound tasks dispatch atomically without bypassing villa capacity', async () => {
+  const villa = await agents.createVilla({ name: 'Twenty agents', idea: 'Verified bounded swarm', agentCount: 2 });
+  const roles = ['PLANNER','RESEARCHER','ARCHITECT','CODER','REVIEWER','TESTER','DOCUMENTER','CRITIC','INTEGRATOR','OPTIMIZER']; roles.push(...roles);
+  const tasks = roles.map((role, i) => ({ role, title: 'Twenty swarm task ' + i, goal: 'Deliver a concrete artifact', acceptance: 'Provide a test result' }));
+  assert.equal(agents.normalizeSwarmBlueprint(tasks).length, 20);
+  const count = () => db.prepare("SELECT COUNT(*) c FROM tasks WHERE villa_id=? AND title LIKE 'Twenty swarm task %'").get(villa.villaId).c;
   const agentCount = () => db.prepare('SELECT COUNT(*) c FROM agents WHERE villa_id=?').get(villa.villaId).c;
   const before = agentCount();
   db.prepare('UPDATE villas SET max_agents=? WHERE id=?').run(before, villa.villaId);
   assert.match(String(await agents.runTool({ villaId: villa.villaId, agentId: villa.rootId }, 'swarm_dispatch', { tasks })), /zurückgerollt/);
   assert.equal(count(), 0);
   assert.equal(agentCount(), before);
-  db.prepare('UPDATE villas SET max_agents=? WHERE id=?').run(before + 10, villa.villaId);
+  db.prepare('UPDATE villas SET max_agents=? WHERE id=?').run(before + 20, villa.villaId);
   const result = JSON.parse(await agents.runTool({ villaId: villa.villaId, agentId: villa.rootId }, 'swarm_dispatch', { tasks }));
-  assert.equal(result.dispatched, 10);
-  assert.equal(new Set(result.assignments.map(x => x.agentId)).size, 10);
+  assert.equal(result.dispatched, 20);
+  assert.equal(new Set(result.assignments.map(x => x.agentId)).size, 20);
   assert.deepEqual(result.assignments.map(x => x.role), roles);
-  assert.equal(count(), 10);
-  assert.ok(agentCount() <= before + 10);
+  assert.equal(count(), 20);
+  assert.ok(agentCount() <= before + 20);
 });
