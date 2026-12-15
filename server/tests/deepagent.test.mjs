@@ -9,7 +9,7 @@ import { createUser } from '../auth.mjs';
 import { TMP } from './_env.mjs';
 
 process.env.DEEP_DIR = join(TMP, 'deep-files');
-const { createDeepProject, deepChat, enqueueDeepFollowUp, addDeepFile, deepFileById, deepPreviewFile, deleteDeepProject, listDeepProjects, deepProjectDetail, deepProjectDevelopmentStatus, linkDeepProjectVilla, runDeepProjectDevelopmentOnce, isDeepProjectDeveloping, waitForInitialPlan, prepareDeepProjectHandover, isInitialPlanPending, latestDeepMission, getDeepMission, transitionDeepMission } = await import('../deepagent.mjs');
+const { createDeepProject, deepChat, enqueueDeepFollowUp, addDeepFile, deepFileById, deepPreviewFile, deleteDeepProject, listDeepProjects, deepProjectDetail, deepProjectDevelopmentStatus, linkDeepProjectVilla, runDeepProjectDevelopmentOnce, isDeepProjectDeveloping, waitForInitialPlan, retryInitialPlan, prepareDeepProjectHandover, isInitialPlanPending, latestDeepMission, getDeepMission, transitionDeepMission } = await import('../deepagent.mjs');
 const { insertVillaRecord, selectSequentialTaskBatch } = await import('../agents.mjs');
 const reply = async () => ({ content: 'Bauplan: MVP, Tests und Startanleitung.' });
 
@@ -254,18 +254,52 @@ test('Deep-Projekt-Vorschau erlaubt nur Dateien aus freigegebenen Build-Verzeich
 });
 
 
-test('DeepAgent can recover from an offline initial plan after a successful chat', async () => {
+test('DeepAgent requires explicit recovery rather than ordinary chat', async () => {
   const unavailable = Object.assign(new Error('Keine Route erreichbar'), {code: 'LLM_UNAVAILABLE'});
   const project = await createDeepProject('Eine App, deren erster Plan zunächst offline ist', {
     deferInitialPlan: true,
     chatFn: async () => { throw unavailable; }
   });
   assert.equal((await waitForInitialPlan(project.id)).offline, true);
-  const recovery = await deepChat(project.id, 'Erstelle jetzt den konkreten Bauplan.', [], {chatFn: reply});
-  assert.equal(recovery.offline, false);
+  const chat = await deepChat(project.id, 'Erstelle jetzt den konkreten Bauplan.', [], {chatFn: reply});
+  assert.equal(chat.offline, false);
+  assert.equal((await waitForInitialPlan(project.id)).offline, true);
+  assert.equal((await prepareDeepProjectHandover(project.id)).code, 'INITIAL_PLAN_UNAVAILABLE');
+  const first = retryInitialPlan(project.id, {chatFn: reply});
+  const second = retryInitialPlan(project.id, {chatFn: reply});
+  assert.equal(first, second, 'concurrent recovery must share one job');
+  assert.equal((await first).offline, false);
+  assert.equal((await waitForInitialPlan(project.id)).offline, false);
   const handover = await prepareDeepProjectHandover(project.id);
   assert.equal(handover.ok, true);
   assert.match(handover.idea, /Bauplan: MVP/);
+});
+
+test('Initial plan evidence survives independent process restarts and remains project scoped', async () => {
+  const valid = await createDeepProject('Restart regression valid initial plan', {chatFn: reply});
+  const missing = await createDeepProject('Restart regression missing initial plan', {chatFn: reply});
+  db.prepare('DELETE FROM deep_initial_plans WHERE project_id=?').run(missing.id);
+  await deepChat(missing.id, 'Ordinary chat must not restore evidence', [], {chatFn: reply});
+  const failed = await createDeepProject('Restart regression failed initial plan', {chatFn: reply});
+  db.prepare('UPDATE deep_initial_plans SET offline=1 WHERE project_id=?').run(failed.id);
+  await deepChat(failed.id, 'Ordinary chat must not clear failure', [], {chatFn: reply});
+  const script = `
+    import assert from 'node:assert/strict';
+    import { waitForInitialPlan, prepareDeepProjectHandover } from './server/deepagent.mjs';
+    const [valid, missing, failed] = process.argv.slice(1).map(Number);
+    assert.equal((await waitForInitialPlan(valid)).offline, false);
+    assert.equal((await prepareDeepProjectHandover(valid)).ok, true);
+    assert.equal((await waitForInitialPlan(missing)).offline, true);
+    assert.equal((await prepareDeepProjectHandover(missing)).code, 'INITIAL_PLAN_UNAVAILABLE');
+    assert.equal((await waitForInitialPlan(failed)).offline, true);
+    assert.equal((await prepareDeepProjectHandover(failed)).code, 'INITIAL_PLAN_UNAVAILABLE');
+    process.exit(0);
+  `;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    execFileSync(process.execPath, ['--input-type=module', '-e', script, String(valid.id), String(missing.id), String(failed.id)], {
+      cwd: new URL('../../', import.meta.url), env: {...process.env}, timeout: 30000
+    });
+  }
 });
 
 test('DeepAgent Villa ownership cannot be reassigned to another project owner', async () => {
@@ -317,6 +351,20 @@ test('Villa insert rolls back when the private owner mapping cannot be written',
   } finally {
     db.exec(`DROP TRIGGER IF EXISTS ${trigger}`);
   }
+});
+
+test('DeepAgent keeps ownerless project memory local to the current project', async () => {
+  await createDeepProject('Privates Altprojekt ohne zugeordneten Besitzer', {chatFn: reply});
+  const project = await createDeepProject('Eigenes Altprojekt mit lokalem Kontext', {chatFn: reply});
+  let context;
+  await deepChat(project.id, 'Weiter', [], {
+    chatFn: async ([system]) => {
+      context = system.content;
+      return reply();
+    }
+  });
+  assert.match(context, /Eigenes Altprojekt mit lokalem Kontext/);
+  assert.doesNotMatch(context, /Privates Altprojekt ohne zugeordneten Besitzer/);
 });
 
 test('DeepAgent memory never mixes project titles across owners', async () => {

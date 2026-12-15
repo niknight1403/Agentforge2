@@ -11,6 +11,7 @@ const computerStates={
 function renderComputer(computer){
  el('#studioComputer').hidden=!computer;
  const reason=({
+  ISOLATION_VERIFIED:'Isolierter Rechner geprüft. Letzte erfolgreiche Prüfung vor weniger als 30 Sekunden beim Abruf.',
   DISABLED:'Der isolierte Computer ist nicht freigeschaltet.',
   NOT_CONFIGURED:'Der isolierte Computer ist nicht eingerichtet.',
   WORKER_NOT_CONNECTED:'Der geprüfte Runner ist nicht mit diesem Hub verbunden.'
@@ -22,7 +23,7 @@ function renderComputer(computer){
  const label=computerStates[computer?.recordedState];
  const time=Number.isSafeInteger(computer?.recordedAt)&&computer.recordedAt>0&&computer.recordedAt<=8640000000000000
   ?new Date(computer.recordedAt).toISOString().replace('T',' ').slice(0,19)+' UTC':'';
- recorded.hidden=typeof label!=='string';
+ recorded.hidden=computer?.reason==='ISOLATION_VERIFIED'||typeof label!=='string';
  recorded.textContent=recorded.hidden?'':`Letzter gespeicherter Zustand: ${label}${time?' · '+time:''}. Kein Live-Signal.`;
 }
 function render(){

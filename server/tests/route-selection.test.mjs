@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createRouteAdmission, accountOf, limitsOf, isLocalEndpoint } from '../route-selection.mjs';
 
 const local = { id: 1, name: 'ollama-local', provider: 'ollama', base_url: 'http://127.0.0.1:11434/v1', model: 'qwen2.5-coder:7b', key_env: '' };
@@ -70,4 +73,23 @@ test('nur lokale Kandidaten, wenn localOnly gilt', () => {
   assert.equal(auswahl.reason, 'local_only');
   const mitLokal = gate.next([cloud, local], { tokens: 100 });
   assert.equal(mitLokal.route.id, 1);
+});
+
+test('lazy registration restores daily usage after two restarts', (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'route-admission-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const options = {
+    file: join(directory, 'state.json'),
+    clock: () => 1_000_000,
+    env: { VF_ROUTE_LEDGER: '1', LLM_LOCAL_ONLY: '0' },
+    overrides: [{ id: cloud.name, limits: { rpd: 1 } }]
+  };
+  const initial = createRouteAdmission(options);
+  assert.equal(initial.admit(cloud).ok, true);
+  initial.settle(cloud);
+  const restarted = createRouteAdmission(options);
+  assert.equal(restarted.admit(local).ok, true);
+  restarted.settle(local);
+  const again = createRouteAdmission(options);
+  assert.equal(again.admit(cloud).reason, 'rpd');
 });

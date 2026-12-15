@@ -1,0 +1,1 @@
+Lokale, mobil bedienbare Datenverwaltung für Inventar mit den Feldern Artikel, Menge, Lagerort. Das erste Feld ist verpflichtend. Einträge lassen sich suchen, bearbeiten und nach Bestätigung löschen. Im eigenständigen Browser werden Daten bei verfügbarem Speicher auf dem Gerät abgelegt.

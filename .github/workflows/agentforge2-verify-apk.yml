@@ -99,6 +99,17 @@ jobs:
       # attempts to install the removed legacy `tools` package on this image.
       - name: Verify and build
         run: bash scripts/verify-and-build.sh
+      - name: Record debug APK identity
+        run: |
+          set -euo pipefail
+          python3 -B -m unittest discover -s scripts/tests -p test_android_debug_provenance.py
+          python3 -B scripts/android_debug_provenance.py app/build/outputs/apk/debug/app-debug.apk "$GITHUB_SHA" > debug-apk-evidence.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: agentforge2-debug-apk-provenance
+          path: debug-apk-evidence.json
+          if-no-files-found: error
+          retention-days: 14
       - uses: actions/upload-artifact@v7
         with:
           name: agentforge2-android-debug-apk
@@ -111,10 +122,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
           name: agentforge2-android-debug-apk
           path: apk
+      - uses: actions/download-artifact@v8
+        with:
+          name: agentforge2-debug-apk-provenance
+          path: apk-evidence
+      - name: Verify the downloaded APK against the build receipt
+        run: python3 -B scripts/android_debug_provenance.py apk/app-debug.apk "$GITHUB_SHA" apk-evidence/debug-apk-evidence.json
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -127,25 +147,14 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
-          script: |
-            set -eu
-            adb install -r apk/app-debug.apk
-            adb logcat -c
-            adb shell am start -W -n dev.villaforge.app/.ui.MainActivity | tee launch.txt
-            grep -q 'Status: ok' launch.txt
-            sleep 15
-            adb shell pidof dev.villaforge.app
-            adb shell uiautomator dump /sdcard/agentforge-window.xml
-            adb pull /sdcard/agentforge-window.xml window.xml
-            adb shell screencap -p /sdcard/agentforge-screen.png
-            adb pull /sdcard/agentforge-screen.png screen.png
-            adb logcat -d -b crash > crash.txt
-            if grep -q 'Process: dev.villaforge.app' crash.txt; then exit 1; fi
+          script: bash scripts/android_debug_emulator_smoke.sh
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: android-emulator-smoke-evidence
           path: |
+            emulator-apk-evidence.json
+            installed-package-path.txt
             launch.txt
             window.xml
             screen.png

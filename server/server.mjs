@@ -1,9 +1,11 @@
+import {recordIdea} from './record-studio.mjs';
 import { createPublishPost, listPublishPosts, getVillaRevenue } from './publishing.mjs';
 import {capabilityStatus,requestCapability} from './capability-autopilot.mjs';
 import { neuralNetworkStatus, activateNeuralNetwork, deactivateNeuralNetwork } from './neural-network.mjs';
 import {cachedRuntimeCapabilityInventory} from './runtime-capabilities.mjs';
 import {villaDiagnostics} from './villa-diagnostics.mjs';
 import { VERSION } from './version.mjs';
+import { detectRuntimeRevision } from './runtime-revision.mjs';
 import { inspectHunter } from './unified-route-hunter.mjs';
 import { studioStatus,proposeDesigns,selectDesign,createPreviewSession,serveStudioPreview } from './studio.mjs';
 import { castOverview,createPersona,createWardrobePack,listPersonas,listWardrobePacks,personaCard,personaDetail,resolveLook,updatePersona } from './persona-packs.mjs';
@@ -27,6 +29,7 @@ import { chat, routingStatus, routingSummary, enabledRoutes, resolveKey, keyStat
 import { masterChat, masterHistory } from './master.mjs';
 import { reapZombies } from './agents.mjs';
 import { userStore, usersExist, userForRequest, userForToken, verifyPassword, createSession, destroyToken, upsertUser, publicUser, quotaLeft, FREE_DAILY_TOKENS, loginBlockedFor, recordLoginFailure, clearLoginFailures, ensureSuperadmin, isAdmin as checkIsAdmin } from './auth.mjs';
+import { buildListVilla } from './list-studio.mjs';
 import { createVilla, runAgent, orchestrate, stopVilla, isRunning, extendVillaRunToCompletion, executeTaskOnce, TOOL_SPECS, toolSpecs, memoryContext, setSource, analyzeProject, refreshAgentPrompts, PROMPT_VERSION, ROLES, runTool } from './agents.mjs';
 import { packState, packSummary, setPackEnabled } from './packs.mjs';
 import { resumePendingVillas } from './resume.mjs';
@@ -38,6 +41,7 @@ import { cmdGateStatus } from './fs-tools.mjs';
 import { bus, emit } from './events.mjs';
 import { runCouncil, listCouncil, autoCouncil } from './council.mjs';
 import { runScout, listProposals, approveProposal, rejectProposal, explainVilla, clarifyProposal } from './scout.mjs';
+import { claimVillaChat, finishVillaChat, isChatRequestId } from './villa-chat-turns.mjs';
 import { maturity, developCycle, PHASES, proposalsToTasks } from './product.mjs';
 import { evolutionState, proposeForVilla, evolveAll, listVillaProposals, listAllPending, approveVillaProposal, rejectVillaProposal, KINDS as EVOLVE_KINDS } from './evolve.mjs';
 import { systemAudit, healTick, healActions } from './heal.mjs';
@@ -75,6 +79,7 @@ import { GENERATION_STREAM } from './generation-engine.mjs';
 import { initObservabilityStore, tokenBudgetStatus, httpMetrics, recordHttpRequest } from './observability.mjs';
 import { handleMcpAdminRequest, mcpRuntimeSupervisor } from './mcp-hub-runtime.mjs';
 
+const RUNTIME_REVISION = detectRuntimeRevision();
 const PORT = Number(process.env.PORT || 12000);
 const HOST = process.env.HOST || '0.0.0.0';
 const deepAutoStartResults = new Map();
@@ -491,7 +496,7 @@ async function api(req, res, url) {
     const total = os.totalmem(), free = os.freemem();
     const la = os.loadavg();
     return json(res, 200, {
-      ok: true, testFixture:process.env.VF_PREVIEW_FIXTURE==='1', capabilities:['capability-autopilot-v1','llm-cascade-v1','mcp-gateway-v1','verified-readiness-v1','studio-v1','master-control-v1','resource-agent-v1','free-route-cycle-v1','api-gateway-v1','admin-api-key-management-v1','auth-session-rotation-v1','stripe-billing-v1','redis-task-dlq-v1','cost-kill-switch-v1','admin-observability-v1','cast-personas-v1','wardrobe-packs-v1','director-chat-v1','free-media-tools-v1','deep-completion-report-v1','free-route-hunter-api-v1'],masterControl:1,llm:routingSummary(), ts: now(), version: VERSION, routes: enabledRoutes().length,
+      ok: true, testFixture:process.env.VF_PREVIEW_FIXTURE==='1', capabilities:['capability-autopilot-v1','llm-cascade-v1','mcp-gateway-v1','verified-readiness-v1','studio-v1','master-control-v1','resource-agent-v1','free-route-cycle-v1','api-gateway-v1','admin-api-key-management-v1','auth-session-rotation-v1','stripe-billing-v1','redis-task-dlq-v1','cost-kill-switch-v1','admin-observability-v1','cast-personas-v1','wardrobe-packs-v1','director-chat-v1','free-media-tools-v1','deep-completion-report-v1','free-route-hunter-api-v1'],masterControl:1,llm:routingSummary(), ts: now(), version: VERSION, revision: RUNTIME_REVISION, routes: enabledRoutes().length,
       uptime: { processSec: Math.round(process.uptime()), systemSec: Math.round(os.uptime()) },
       cpu: { cores: os.cpus().length, load1: Number(la[0].toFixed(2)), load5: Number(la[1].toFixed(2)), load15: Number(la[2].toFixed(2)) },
       mem: {
@@ -635,7 +640,7 @@ async function api(req, res, url) {
     return json(res, 200, { token, user: publicUser(row), quotaLeft: quotaLeft(row), expires_at });
   }
   if (p === '/api/auth/me' && m === 'GET') {
-    if (!user) return json(res, 200, { open: true, user: null });
+    if (!user) return json(res, 200, { open: openMode, user: null });
     return json(res, 200, { open: openMode, user: publicUser(user), quotaLeft: quotaLeft(user) });
   }
   if (p === '/api/auth/logout' && m === 'POST') {
@@ -1340,16 +1345,41 @@ async function api(req, res, url) {
   if (parts[0] === 'api' && parts[1] === 'villas' && parts[2] && parts[3] === 'chat' && m === 'POST') {
     const id = requestedVillaId;
     const b = await readBody(req);
+    const message = typeof b?.message === 'string' ? b.message.trim() : '';
+    if (!message || message.length > 32_000) {
+      return json(res, 400, { error: 'Nachricht muss 1 bis 32000 Zeichen enthalten.', code: 'INVALID_CHAT_MESSAGE' });
+    }
+    const requestId = b.clientRequestId ?? null;
+    if (requestId !== null && !isChatRequestId(requestId)) {
+      return json(res, 400, { error: 'Ungültige Sende-ID.', code: 'INVALID_CHAT_REQUEST_ID' });
+    }
     const agent = b.agentId
       ? db.prepare('SELECT * FROM agents WHERE id = ?').get(Number(b.agentId))
       : db.prepare('SELECT * FROM agents WHERE villa_id = ? AND is_root = 1').get(id);
     if (!agent || Number(agent.villa_id) !== id) return json(res, 404, { error: 'Agent nicht gefunden' });
-    db.prepare('INSERT INTO messages (villa_id, agent_id, role, content, created_at) VALUES (?,?,?,?,?)').run(id, agent.id, 'user', String(b.message || ''), now());
-    const res2 = await runAgent(agent, String(b.message || ''), { maxSteps: 6, villaId: id, priority: 'interactive' });
-    if(res2.code==='LLM_UNAVAILABLE')return json(res,503,{error:res2.error,code:res2.code,retryAfter:15});
-    const answer = res2.answer || res2.error || 'Keine Antwort.';
-    db.prepare('INSERT INTO messages (villa_id, agent_id, role, content, created_at) VALUES (?,?,?,?,?)').run(id, agent.id, 'assistant', answer, now());
-    return json(res, 200, { agentId: agent.id, answer, route: res2.route, model: res2.model, trace: res2.trace, offline: res2.offline });
+    const turn = { villaId: id, userId: Number(user?.id ?? 0), requestId, agentId: agent.id };
+    const claim = claimVillaChat({ ...turn, message });
+    if (!claim.claimed) return json(res, claim.status, claim.body);
+    const result = await runAgent(agent, message, { maxSteps: 6, villaId: id, priority: 'interactive' }).catch(() => null);
+    if (!result?.answer) {
+      const rateLimited = result?.code === 'QUOTA_EXCEEDED' || String(result?.error || '').includes('QUOTA_EXCEEDED');
+      const unavailable = result?.code === 'LLM_UNAVAILABLE';
+      const exhausted = result?.code === 'STEP_BUDGET_EXHAUSTED' || result?.code === 'AGENT_LOOP';
+      const code = rateLimited ? 'QUOTA_EXCEEDED' : unavailable || exhausted ? result.code : 'CHAT_RESPONSE_FAILED';
+      const status = rateLimited ? 429 : unavailable ? 503 : exhausted ? 409 : 502;
+      const body = {
+        error: rateLimited ? 'Nachricht gespeichert. Tageskontingent aufgebraucht.'
+          : 'Nachricht gespeichert, aber keine Modellantwort erhalten.',
+        code, messageStored: true, ...(unavailable ? { retryAfter: 15 } : {})
+      };
+      finishVillaChat({ ...turn, status, body });
+      return json(res, status, body);
+    }
+    const body = { agentId: agent.id, answer: result.answer, route: result.route, model: result.model, trace: result.trace, offline: result.offline };
+    if (!finishVillaChat({ ...turn, status: 200, body })) {
+      return json(res, 410, { code: 'CHAT_RESPONSE_EXPIRED', error: 'Die Antwort konnte nicht mehr gespeichert werden.' });
+    }
+    return json(res, 200, body);
   }
 
   // ---- Direktchat mit einem Agenten (ohne Villa) ----
@@ -1424,6 +1454,11 @@ async function api(req, res, url) {
     const villaParam = Number(new URL(req.url, 'http://localhost').searchParams.get('villaId') || 0);
     if (villaParam > 0 && !canAccessLinkedVilla(villaParam)) return json(res, 404, {error: 'Villa nicht gefunden'});
     return json(res, 200, telemetrySummary({ villaId: villaParam > 0 ? villaParam : null }));
+  }
+  // Legacy Scout proposals are global and have no owner. Do not expose them
+  // to ordinary authenticated accounts; per-Villa evolution is owner-scoped.
+  if (parts[0] === 'api' && parts[1] === 'proposals' && !openMode && !isAdmin) {
+    return json(res, 403, { error: 'Scout-Vorschläge sind Administratoren vorbehalten.', code: 'PROPOSALS_ADMIN_REQUIRED' });
   }
   if (p === '/api/proposals' && m === 'GET') {
     return json(res, 200, listProposals());
@@ -1740,6 +1775,7 @@ async function api(req, res, url) {
     try {
       const b = await readBody(req);
       if (!user && !openMode) return json(res, 401, { error: 'Login erforderlich.' });
+      if (typeof b?.idea === "string" && (/^\/liste\s/i.test(b.idea.trim()) || recordIdea(b.idea))) return json(res,200,buildListVilla(b.idea.trim(),user?.id ?? null));
       const created=await createDeepProject(b?.idea, { deferInitialPlan: true, ownerUserId: user?.id ?? null, chatFn: deepProjectChatFn });
       const intent=classifyDeepDevelopmentIntent(b?.idea,{projectCreation:true});
       const development=intent.action==='AUTO_BUILD'?scheduleAutoStartDeepProject(created.id):null;

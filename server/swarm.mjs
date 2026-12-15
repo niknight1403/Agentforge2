@@ -1,6 +1,6 @@
 import { ROLES } from './agent-roles.mjs';
 
-export const MAX_SWARM_TASKS = 10;
+export const MAX_SWARM_TASKS = 20;
 
 const text = (value, field, max = 1200) => {
   if (typeof value !== 'string' || !value.trim()) throw new Error(`Swarm-Aufgabe benötigt ${field}.`);

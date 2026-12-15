@@ -13,6 +13,8 @@ export function createDotComputerLedger(db,{now=Date.now}={}) {
     "state TEXT NOT NULL, generation INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL);"+
     "CREATE UNIQUE INDEX IF NOT EXISTS dot_session_project ON dot_computer_sessions(project_id) WHERE state <> 'DESTROYED';"+
     "CREATE UNIQUE INDEX IF NOT EXISTS dot_session_owner_active ON dot_computer_sessions(owner_user_id) WHERE state IN ("+activeSql+");");
+  db.exec(`CREATE TABLE IF NOT EXISTS dot_runtime_checks(
+    session_id TEXT PRIMARY KEY,generation INTEGER NOT NULL,image TEXT NOT NULL,checked_at INTEGER NOT NULL)`);
   const owner=db.prepare('SELECT 1 FROM deep_projects WHERE id=? AND owner_user_id=?');
   const scope=(p,o)=>validId(p)&&validId(o)&&Boolean(owner.get(p,o));
   const select=db.prepare("SELECT session_id AS id,project_id AS projectId,state,generation,updated_at AS updatedAt FROM dot_computer_sessions WHERE project_id=? AND owner_user_id=? AND state <> 'DESTROYED'");
@@ -34,6 +36,21 @@ export function createDotComputerLedger(db,{now=Date.now}={}) {
     return {ok:true,session:{...current,...next,updatedAt}};
   };
   return Object.freeze({
+    dueChecks(limit){
+      return db.prepare(`SELECT s.session_id sessionId,s.generation,s.project_id projectId,s.owner_user_id ownerId
+        FROM dot_computer_sessions s JOIN deep_projects p ON p.id=s.project_id AND p.owner_user_id=s.owner_user_id
+        LEFT JOIN dot_runtime_checks c ON c.session_id=s.session_id AND c.generation=s.generation
+        WHERE s.state='RUNNING' AND (c.checked_at IS NULL OR c.checked_at<? OR c.checked_at>?)
+        ORDER BY coalesce(c.checked_at,0) LIMIT ?`).all(now()-10000,now(),limit);
+    },
+    recordCheck(request,image,ok,started){
+      const {sessionId,projectId,ownerId,generation}=request;
+      const current=existing(projectId,ownerId);
+      if(!current || current.id!==sessionId || current.generation!==generation || current.state!=='RUNNING')return;
+      db.prepare(`INSERT INTO dot_runtime_checks VALUES (?,?,?,?)
+        ON CONFLICT(session_id) DO UPDATE SET generation=excluded.generation,image=excluded.image,checked_at=excluded.checked_at
+        WHERE excluded.checked_at>=dot_runtime_checks.checked_at`).run(sessionId,generation,ok?image:'',started);
+    },
     get(p,o){
       const session=existing(p,o);
       return session?{ok:true,session}:notFound();
