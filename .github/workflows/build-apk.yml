@@ -264,6 +264,7 @@ jobs:
             exit 1
           fi
           node scripts/live-llm-smoke.mjs --llm-only
+          echo 'Villa-Produktabnahme ist separat und nicht Bestandteil dieses Plattform-Releases.' >> "$GITHUB_STEP_SUMMARY"
 
 
   publish-release:

@@ -73,6 +73,8 @@ Die Produktions-APK wird ausschließlich mit einem geschützten Release-Keystore
 
 ## Villa-Steuerung 1.48.0
 
+[Villa-Masterprompts: Quellen, Kompatibilität und Prüfvertrag](docs/development/villa-masterprompts.md)
+
 - Zwei Villen laufen standardmäßig parallel. Bei höherer Auslastung werden weitere Starts sichtbar und fair vorgemerkt.
 - Jede wartende Villa lässt sich einzeln wieder aus der Warteschlange nehmen; ein laufender Stopp setzt nur diese Villa auf Pause.
 - Der Start aktiviert die Autonomie wieder, auch wenn die Villa zuvor über den Master-Agenten pausiert wurde.

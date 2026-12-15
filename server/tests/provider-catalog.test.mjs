@@ -126,3 +126,10 @@ test('Modal serverless routes are recognised by host and never treated as free',
   assert.equal(isFreeRoute({...route,provider:'modal'}),false);
   assert.ok(!cascadeDefaults().some(item=>item.provider==='modal'),'Modal is opt-in via the catalog, never a default cascade route');
 });
+
+ test('free cloud routes reject spoofed endpoints and embedded credentials',()=>{
+ for(const [provider,host,model] of [['groq','api.groq.com','openai/gpt-oss-120b'],['gemini','generativelanguage.googleapis.com','gemini-3.1-flash-lite'],['openrouter','openrouter.ai','openrouter/free']]){
+  assert.equal(isFreeRoute({provider,model,base_url:'https://'+host+'/v1'}),true);
+  for(const base_url of ['https://example.test/v1','http://'+host+'/v1','https://'+host+'.example.test/v1','https://user:pass@'+host+'/v1','https://'+host+'/v1?x=1','https://'+host+'/v1#x','https://'+host+':8443/v1'])assert.equal(isFreeRoute({provider,model,base_url}),false,base_url);
+ }
+});

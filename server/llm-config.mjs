@@ -64,7 +64,7 @@ export function syncCascadeRoutes() {
    continue;
   }
   const free = Number(isFreeRoute(r));
-  const enabled = free || (r.provider === 'vercel-ai-gateway' && isVercelAiGatewayEnabled());
+  const enabled = routeAllowedByCostPolicy(r) && (free || (r.provider === 'vercel-ai-gateway' && isVercelAiGatewayEnabled()));
   db.prepare('INSERT INTO routes(name,provider,base_url,model,key_env,is_free,enabled,priority,weight,status,ok,fail,last_used) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)')
    .run(r.name,r.provider,r.base_url,r.model,r.key_env,free,Number(enabled),r.priority,1,'NEW',0,0,0);
   added++;
@@ -124,6 +124,13 @@ export function isFreeRoute(r) {
  if(isLocalRoute(r)) return true;
  const provider=routeProvider(r);
  if(provider==='ollama'||provider==='lmstudio') return isTrustedSelfHostedRoute(r);
+ const canonicalHosts={gemini:'generativelanguage.googleapis.com','gemini-openai':'generativelanguage.googleapis.com',groq:'api.groq.com',openrouter:'openrouter.ai'};
+ if(Object.hasOwn(canonicalHosts,provider)){
+  try{
+   const url=new URL(r.base_url);
+   if(url.protocol!=='https:'||url.hostname!==canonicalHosts[provider]||url.port||url.username||url.password||url.search||url.hash)return false;
+  }catch{return false;}
+ }
  const model=String(r.model||'').toLowerCase();
  if(provider==='gemini'||provider==='gemini-openai') return model==='gemini-3.1-flash-lite';
  if(provider==='openrouter') return model==='openrouter/free'||model.endsWith(':free');
@@ -136,7 +143,7 @@ export function isFreeRoute(r) {
 }
 export function routeAllowedByCostPolicy(r,{freeOnlyMode=freeOnlyEnabled()}={}) {
  if(r?.provider===HUNTER_PROVIDER)return isManagedHunterRoute(r);
- if(routeProvider(r)==='vercel-ai-gateway') return isVercelAiGatewayEnabled();
+ if(routeProvider(r)==='vercel-ai-gateway') return !freeOnlyMode && isVercelAiGatewayEnabled();
  return !freeOnlyMode||isFreeRoute(r);
 }
 export function freeOnlyEnabled() {return !['0','false','off','no'].includes(String(process.env.VF_LLM_FREE_ONLY||'1').toLowerCase());}

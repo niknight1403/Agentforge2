@@ -25,8 +25,8 @@ android {
         applicationId = "dev.villaforge.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 89
-        versionName = "1.70.0"
+        versionCode = 90
+        versionName = "1.71.0"
     }
 
     signingConfigs {

@@ -120,14 +120,14 @@ test('Abgelaufener Schlüssel wird nicht mit jedem Modell desselben Providers er
 });
 test('Free-only mode uses approved free routes and skips paid or unknown cloud routes',async()=>{
  const rows=[
-  {...route(1,'gemini'),model:'gemini-3.1-flash-lite'},
+  {...route(1,'gemini'),model:'gemini-3.1-flash-lite',base_url:'https://generativelanguage.googleapis.com/v1beta/openai'},
   {...route(2,'gemini'),model:'gemini-3.5-pro'},
   {...route(3,'cerebras'),model:'gpt-oss-120b'},
   {...route(4,'cerebras'),model:'paid-model'},
-  {...route(5,'groq'),model:'openai/gpt-oss-120b'},
+  {...route(5,'groq'),model:'openai/gpt-oss-120b',base_url:'https://api.groq.com/openai/v1'},
   {...route(6,'mistral'),model:'mistral-small-latest'},
   {...route(7,'mistral'),model:'mistral-large-latest'},
-  {...route(8,'openrouter'),model:'openrouter/free'},
+  {...route(8,'openrouter'),model:'openrouter/free',base_url:'https://openrouter.ai/api/v1'},
   {...route(9,'openrouter'),model:'anthropic/claude-sonnet'},
   {...route(10,'huggingface'),model:'meta-llama/Llama-3.3-70B-Instruct'},
   route(11,'xai'),route(12,'ollama')
@@ -158,7 +158,7 @@ test('Vercel AI Gateway is catalogued only when explicitly enabled and remains b
  }
 });
 
-test('Vercel AI Gateway stays paid and requires explicit opt-in in free-only mode', async () => {
+test('Vercel AI Gateway stays blocked in free-only mode even with explicit opt-in', async () => {
  const previous=process.env.VF_VERCEL_AI_GATEWAY;
  const gateway=route(13,'vercel-ai-gateway');
  const run=createCascade({freeOnly:true,routes:()=>[gateway],key:()=>'',call:async()=>answer});
@@ -168,8 +168,9 @@ test('Vercel AI Gateway stays paid and requires explicit opt-in in free-only mod
   assert.equal(routeAllowedByCostPolicy(gateway,{freeOnlyMode:true}),false);
   await assert.rejects(run([]),e=>e.code==='LLM_UNAVAILABLE');
   process.env.VF_VERCEL_AI_GATEWAY='1';
-  assert.equal(routeAllowedByCostPolicy(gateway,{freeOnlyMode:true}),true);
-  assert.equal((await run([])).content,answer.content);
+  assert.equal(routeAllowedByCostPolicy(gateway,{freeOnlyMode:true}),false);
+  await assert.rejects(run([]),e=>e.code==='LLM_UNAVAILABLE');
+  assert.equal(routeAllowedByCostPolicy(gateway,{freeOnlyMode:false}),true);
  } finally {
   if(previous===undefined)delete process.env.VF_VERCEL_AI_GATEWAY;
   else process.env.VF_VERCEL_AI_GATEWAY=previous;
