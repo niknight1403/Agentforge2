@@ -118,6 +118,7 @@ fun DashboardScreen(
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
         state.error?.let { ErrorBanner(it) }
+        if (!state.online && state.stale) HubChoice(state, viewModel)
 
         /* ---- Kopfzeile: Logo links, Benachrichtigungs-Glocke rechts ---- */
         Row(verticalAlignment = Alignment.CenterVertically) {
