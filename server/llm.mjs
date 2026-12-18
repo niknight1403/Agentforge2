@@ -11,6 +11,7 @@ import { userStore, quotaLeft, chargeTokens } from './auth.mjs';
 import { emit } from './events.mjs';
 import { tokenBudgetStatus, recordLlmUsage } from './observability.mjs';
 import { createHash } from 'node:crypto';
+import { evidenceFromCompletion } from './initial-plan-evidence.mjs';
 import { HUNTER_PROVIDER, hunterConfig, hunterRoute, hunterRequestPolicy, isManagedHunterRoute } from './unified-route-hunter.mjs';
 let hunterLastReplyAt = 0;
 
@@ -354,11 +355,24 @@ async function callOpenAiCompatibleRaw(route, messages, opts) {
   /* Leere Antworten sind Routenfehler: Failover auf die naechste Route
      statt einer scheinbar erfolgreichen, inhaltsleeren Rueckgabe. */
   if (!content) throw new Error('Route lieferte eine leere Antwort');
+  // The actual upstream provider is attested by the configured/authenticated
+  // Hunter origin, not by the synthetic local Hunter route or model alias.
+  const evidenceModel = hunterPolicy ? data.model :
+    (data.model ?? (routeProvider(route) === 'openrouter' ? null : selectedModel));
+  const evidenceProvider = hunterPolicy ? res.headers.get('x-route-hunter-provider') : routeProvider(route);
+  const evidenceRouteId = hunterPolicy ? res.headers.get('x-route-hunter-route-id') : route.id;
+  const hunterFreeStage = ['1','2'].includes(res.headers.get('x-route-hunter-stage'));
+  const completionEvidence = evidenceFromCompletion({
+    provider:evidenceProvider, model:evidenceModel, routeId:evidenceRouteId,
+    free:hunterPolicy ? hunterCost==='free' && hunterFreeStage : isFreeRoute(route),
+    reportedCost:data.usage?.cost
+  });
   return {
     content,
     model: data.model ?? route.model,
     route: route.name,
     usage: data.usage ?? null,
+    completionEvidence,
     ...(hunterPolicy ? { hunterCost: ['free','prepaid_payg'].includes(hunterCost) ? hunterCost : null } : {})
   };
 }

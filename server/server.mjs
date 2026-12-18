@@ -50,7 +50,7 @@ import {deliveryEvidence} from './delivery-evidence.mjs';
 import { productGateForProjectDir } from './deep-product-gate.mjs';
 import { classifyDeepDevelopmentIntent } from './deep-intent.mjs';
 import { scanHandoverArtifacts } from './handover-artifacts.mjs';
-import { createDeepProject, listDeepProjects, deepProjectDetail, deepProjectDevelopmentStatus, deepChat, enqueueDeepFollowUp, addDeepFile, deepFileById, deepPreviewFile, deleteDeepProject, deepProjectDir, linkDeepProjectVilla, isDeepProjectDeveloping, isInitialPlanPending, prepareDeepProjectHandover, runDeepProjectDevelopmentOnce, transitionDeepMission, getDeepMission, latestDeepMission } from './deepagent.mjs';
+import { createDeepProject, listDeepProjects, deepProjectDetail, deepProjectDevelopmentStatus, deepChat, enqueueDeepFollowUp, addDeepFile, deepFileById, deepPreviewFile, deleteDeepProject, deepProjectDir, linkDeepProjectVilla, isDeepProjectDeveloping, isInitialPlanPending, retryInitialPlan, waitForInitialPlan, prepareDeepProjectHandover, runDeepProjectDevelopmentOnce, transitionDeepMission, getDeepMission, latestDeepMission } from './deepagent.mjs';
 import { projectReadiness } from './deep-completion.mjs';
 import {dotComputerProjectStatus} from './dot-computer-status.mjs';
 import { keyforgeTick, keyforgeStatus } from './keyforge.mjs';
@@ -85,7 +85,7 @@ const HOST = process.env.HOST || '0.0.0.0';
 const deepAutoStartResults = new Map();
 // Deterministic, network-free planner fixture for CI only. Production always uses the real LLM cascade.
 const deepProjectChatFn = process.env.VF_TEST === '1'
-  ? async () => ({ content: 'CI fixture: Projekt verstanden. Stack und Meilensteine werden in den E2E-Tests separat verifiziert.' })
+  ? async () => ({ content: 'CI fixture: Projekt verstanden. Stack und Meilensteine werden in den E2E-Tests separat verifiziert.', completionEvidence:{provider:'test-provider',model:'test-model',routeId:'fixture-route',costTier:'free'} })
   : undefined;
 const PUBLIC_DIR = resolve(process.cwd(), 'server/public');
 // Only isolated tests may request an OS-assigned ephemeral port.
@@ -496,7 +496,7 @@ async function api(req, res, url) {
     const total = os.totalmem(), free = os.freemem();
     const la = os.loadavg();
     return json(res, 200, {
-      ok: true, testFixture:process.env.VF_PREVIEW_FIXTURE==='1', capabilities:['capability-autopilot-v1','llm-cascade-v1','mcp-gateway-v1','verified-readiness-v1','studio-v1','master-control-v1','resource-agent-v1','free-route-cycle-v1','api-gateway-v1','admin-api-key-management-v1','auth-session-rotation-v1','stripe-billing-v1','redis-task-dlq-v1','cost-kill-switch-v1','admin-observability-v1','cast-personas-v1','wardrobe-packs-v1','director-chat-v1','free-media-tools-v1','deep-completion-report-v1','free-route-hunter-api-v1'],masterControl:1,llm:routingSummary(), ts: now(), version: VERSION, revision: RUNTIME_REVISION, routes: enabledRoutes().length,
+      ok: true, testFixture:process.env.VF_PREVIEW_FIXTURE==='1'||process.env.VF_TEST==='1', capabilities:['capability-autopilot-v1','llm-cascade-v1','mcp-gateway-v1','verified-readiness-v1','studio-v1','master-control-v1','resource-agent-v1','free-route-cycle-v1','api-gateway-v1','admin-api-key-management-v1','auth-session-rotation-v1','stripe-billing-v1','redis-task-dlq-v1','cost-kill-switch-v1','admin-observability-v1','cast-personas-v1','wardrobe-packs-v1','director-chat-v1','free-media-tools-v1','deep-completion-report-v1','free-route-hunter-api-v1'],masterControl:1,llm:routingSummary(), ts: now(), version: VERSION, revision: RUNTIME_REVISION, routes: enabledRoutes().length,
       uptime: { processSec: Math.round(process.uptime()), systemSec: Math.round(os.uptime()) },
       cpu: { cores: os.cpus().length, load1: Number(la[0].toFixed(2)), load5: Number(la[1].toFixed(2)), load15: Number(la[2].toFixed(2)) },
       mem: {
@@ -1581,6 +1581,25 @@ async function api(req, res, url) {
     const row = db.prepare('SELECT owner_user_id FROM deep_projects WHERE id = ?').get(Number(projectId));
     return row ? (row.owner_user_id ?? null) : null;
   };
+  // Explicit recovery on the existing project. Require a real user session even
+  // in legacy open mode; never create a project, Villa or scheduling job here.
+  const planPath = /^\/api\/deep\/projects\/([1-9][0-9]*)\/initial-plan(?:\/retry)?$/.exec(p);
+  if (planPath && ((m === 'GET' && !p.endsWith('/retry')) || (m === 'POST' && p.endsWith('/retry')))) {
+    if (!user) return json(res,401,{error:'Login erforderlich.'});
+    const projectId = Number(planPath[1]);
+    if (!Number.isSafeInteger(projectId) || !canAccessDeepProject(projectId)) return json(res,404,{error:'Projekt nicht gefunden'});
+    if (m === 'GET') {
+      if (isInitialPlanPending(projectId)) return json(res,200,{projectId,pending:true,ready:false,offline:true,evidence:null});
+      const result = await waitForInitialPlan(projectId);
+      return json(res,200,{projectId,pending:false,ready:result.offline===false && !!result.evidence,offline:result.offline,evidence:result.evidence??null});
+    }
+    if (!freeOnlyEnabled()) return json(res,409,{code:'FREE_ONLY_REQUIRED',error:'Kostenlose Routen erforderlich.'});
+    if (isDeepProjectDeveloping(projectId)) return json(res,409,{code:'PROJECT_DEVELOPMENT_ACTIVE',error:'Projektentwicklung läuft bereits.'});
+    // retryInitialPlan synchronously invalidates the previous record and
+    // deduplicates an in-flight recovery; the polling endpoint reports readiness.
+    retryInitialPlan(projectId,{chatFn:deepProjectChatFn}).catch(()=>{});
+    return json(res,202,{projectId,pending:true,ready:false});
+  }
   if (p === '/api/deep/projects' && m === 'GET') {
     return json(res, 200, isAdmin || (!user && openMode) ? listDeepProjects() : listDeepProjects({ ownerUserId: user.id }));
   }
