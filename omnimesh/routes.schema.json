@@ -1,0 +1,137 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "array",
+  "minItems": 1,
+  "maxItems": 64,
+  "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "id",
+      "kind",
+      "endpoint_env",
+      "capabilities",
+      "max_concurrency",
+      "timeout_ms",
+      "cost_tier",
+      "trust_level"
+    ],
+    "properties": {
+      "id": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_-]{0,47}$"
+      },
+      "kind": {
+        "enum": [
+          "llm_api",
+          "ollama_remote",
+          "ollama_local",
+          "mcp_stdio_or_http",
+          "tool_runner",
+          "gpu_worker"
+        ]
+      },
+      "endpoint_env": {
+        "type": "string",
+        "pattern": "^[A-Z][A-Z0-9_]{2,79}$"
+      },
+      "capabilities": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 32,
+        "uniqueItems": true,
+        "items": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_.:-]{1,80}$"
+        }
+      },
+      "max_concurrency": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 16
+      },
+      "timeout_ms": {
+        "type": "integer",
+        "minimum": 25,
+        "maximum": 120000
+      },
+      "cost_tier": {
+        "enum": [
+          "free",
+          "credits",
+          "local"
+        ]
+      },
+      "trust_level": {
+        "enum": [
+          "trusted",
+          "untrusted_quarantine"
+        ]
+      },
+      "auth_env": {
+        "type": "string",
+        "pattern": "^[A-Z][A-Z0-9_]{2,79}$"
+      },
+      "transport": {
+        "enum": [
+          "stdio",
+          "http"
+        ]
+      },
+      "model": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 160
+      },
+      "token_budget": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100000000
+      },
+      "response_bytes": {
+        "type": "integer",
+        "minimum": 256,
+        "maximum": 1048576
+      },
+      "failure_threshold": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10
+      },
+      "cooldown_ms": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 3600000
+      },
+      "priority": {
+        "type": "integer",
+        "minimum": -100,
+        "maximum": 100
+      },
+      "tools": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 32,
+        "uniqueItems": true,
+        "items": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_.:-]{1,80}$"
+        }
+      },
+      "mcp_version": {
+        "enum": [
+          "2025-11-25",
+          "2026-07-28"
+        ]
+      },
+      "health_path": {
+        "type": "string",
+        "pattern": "^/(?!/)[A-Za-z0-9_./-]{0,150}$"
+      },
+      "failure_domain": {
+        "type": "string",
+        "pattern": "^[a-z0-9_.-]{1,80}$"
+      }
+    }
+  }
+}
