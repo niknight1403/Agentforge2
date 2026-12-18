@@ -11,7 +11,9 @@ import { TMP } from './_env.mjs';
 process.env.DEEP_DIR = join(TMP, 'deep-files');
 const { createDeepProject, deepChat, enqueueDeepFollowUp, addDeepFile, deepFileById, deepPreviewFile, deleteDeepProject, listDeepProjects, deepProjectDetail, deepProjectDevelopmentStatus, linkDeepProjectVilla, runDeepProjectDevelopmentOnce, isDeepProjectDeveloping, waitForInitialPlan, retryInitialPlan, prepareDeepProjectHandover, isInitialPlanPending, latestDeepMission, getDeepMission, transitionDeepMission } = await import('../deepagent.mjs');
 const { insertVillaRecord, selectSequentialTaskBatch } = await import('../agents.mjs');
-const reply = async () => ({ content: 'Bauplan: MVP, Tests und Startanleitung.' });
+// Explicit dependency-injected fixture: never live acceptance evidence.
+const reply = async () => ({ content: 'Bauplan: MVP, Tests und Startanleitung.',
+  completionEvidence: {provider:'test-provider',model:'test-model',routeId:'fixture-route',costTier:'free'} });
 
 test('DeepAgent öffnet den Projektchat sofort und erzeugt den initialen Plan im Hintergrund', async () => {
   let release;
