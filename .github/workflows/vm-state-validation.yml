@@ -1,0 +1,135 @@
+name: VM-State-Validation
+
+on:
+  push:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+    inputs:
+      require_public_hub:
+        description: 'Public Hub HTTPS/DNS ebenfalls verpflichtend prüfen'
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vm-state-validation
+  cancel-in-progress: true
+
+env:
+  # Configure these as repository/environment Variables where possible.
+  VM_HOST: ${{ vars.ORACLE_VM_HOST || '92.5.177.159' }}
+  VM_PORT: ${{ vars.ORACLE_VM_PORT || '22' }}
+  VM_USER: ${{ vars.ORACLE_VM_USER || 'ubuntu' }}
+  HUB_URL: ${{ vars.VF_HUB_URL || 'https://hub.cybersarah-ki.com' }}
+  HUB_LOCAL_URL: ${{ vars.VF_HUB_LOCAL_URL || 'http://127.0.0.1:12000' }}
+
+jobs:
+  validate:
+    name: Validate Nginx, Hub and SSH on VM
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Repository auschecken
+        uses: actions/checkout@v4
+
+      - name: SSH-Werkzeuge und Host-Key vorbereiten
+        env:
+          ORACLE_SSH_KEY: ${{ secrets.ORACLE_SSH_KEY }}
+          ORACLE_SSH_KNOWN_HOSTS: ${{ secrets.ORACLE_SSH_KNOWN_HOSTS }}
+        run: |
+          set -Eeuo pipefail
+          test -n "$ORACLE_SSH_KEY" || { echo 'ORACLE_SSH_KEY fehlt.' >&2; exit 2; }
+          test -n "$ORACLE_SSH_KNOWN_HOSTS" || {
+            echo 'ORACLE_SSH_KNOWN_HOSTS fehlt. Bitte den verifizierten Host-Key als Secret hinterlegen.' >&2
+            exit 2
+          }
+          install -d -m 700 "$HOME/.ssh"
+          printf '%s\n' "$ORACLE_SSH_KEY" > "$HOME/.ssh/oracle_key"
+          printf '%s\n' "$ORACLE_SSH_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/oracle_key" "$HOME/.ssh/known_hosts"
+          ssh-keygen -y -f "$HOME/.ssh/oracle_key" >/dev/null
+
+      - name: SSH-Verbindung und sudo prüfen
+        run: |
+          set -Eeuo pipefail
+          timeout 15 ssh \
+            -o BatchMode=yes \
+            -o IdentitiesOnly=yes \
+            -o ConnectTimeout=10 \
+            -o ConnectionAttempts=2 \
+            -p "$VM_PORT" \
+            -i "$HOME/.ssh/oracle_key" \
+            "$VM_USER@$VM_HOST" \
+            'sudo -n true && printf "ssh=ok sudo=ok\\n"'
+
+      - name: Validierungsskript auf VM ausführen
+        id: validation
+        run: |
+          set -Eeuo pipefail
+          report="$RUNNER_TEMP/vm-state-report.json"
+          remote_script="/tmp/agentforge2-validate-vm-state-${GITHUB_RUN_ID}.sh"
+          remote_report="/tmp/agentforge2-vm-state-${GITHUB_RUN_ID}.json"
+
+          cleanup() {
+            ssh \
+              -o BatchMode=yes \
+              -o IdentitiesOnly=yes \
+              -o ConnectTimeout=10 \
+              -p "$VM_PORT" \
+              -i "$HOME/.ssh/oracle_key" \
+              "$VM_USER@$VM_HOST" \
+              "rm -f '$remote_script' '$remote_report'" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+
+          scp \
+            -o BatchMode=yes \
+            -o IdentitiesOnly=yes \
+            -o ConnectTimeout=10 \
+            -P "$VM_PORT" \
+            -i "$HOME/.ssh/oracle_key" \
+            scripts/ops/validate-vm-state.sh \
+            "$VM_USER@$VM_HOST:$remote_script"
+
+          require_public='--no-public-hub'
+          if [[ "${{ inputs.require_public_hub }}" == 'true' || -z "${{ inputs.require_public_hub }}" ]]; then
+            require_public=''
+          fi
+
+          ssh \
+            -o BatchMode=yes \
+            -o IdentitiesOnly=yes \
+            -o ConnectTimeout=10 \
+            -p "$VM_PORT" \
+            -i "$HOME/.ssh/oracle_key" \
+            "$VM_USER@$VM_HOST" \
+            "chmod 700 '$remote_script' && sudo -n '$remote_script' --json --hub-url '$HUB_URL' --hub-local-url '$HUB_LOCAL_URL' $require_public > '$remote_report'"
+
+          scp \
+            -o BatchMode=yes \
+            -o IdentitiesOnly=yes \
+            -o ConnectTimeout=10 \
+            -P "$VM_PORT" \
+            -i "$HOME/.ssh/oracle_key" \
+            "$VM_USER@$VM_HOST:$remote_report" "$report"
+
+          jq -e '.overall == "PASS"' "$report" >/dev/null || {
+            echo 'VM-State-Validation fehlgeschlagen:' >&2
+            jq '{overall,pass,warn,fail,checks:[.checks[] | select(.status != "PASS")]}' "$report" >&2
+            exit 1
+          }
+          echo 'VM-State-Validation erfolgreich.'
+          jq '{overall,pass,warn,fail}' "$report"
+
+      - name: JSON-Report als Artefakt hochladen
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vm-state-report-${{ github.run_id }}
+          path: ${{ runner.temp }}/vm-state-report.json
+          if-no-files-found: warn
+          retention-days: 14
