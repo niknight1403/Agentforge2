@@ -6,7 +6,7 @@ import { mkdirSync, writeFileSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { TMP } from './_env.mjs';
 import { createUser, createSession, destroyToken } from '../auth.mjs';
-import { db } from '../db.mjs';
+import { db, now } from '../db.mjs';
 
 test('DeepAgent endpoints require login and isolate projects, chat and files by owner', async (t) => {
   const userA = createUser({ email: 'deepagent-owner-a@example.invalid', password: 'test-only-password-a', role: 'user' });
@@ -284,7 +284,6 @@ test('DeepAgent endpoints require login and isolate projects, chat and files by 
 
   // More than 50 newer proposals from another tenant must not crowd this owner's
   // older proposal out before the owner filter is applied.
-  const {db, now} = await import('../db.mjs');
   const {linkDeepProjectVilla} = await import('../deepagent.mjs');
   const {insertVillaRecord} = await import('../agents.mjs');
   const ts = now();
