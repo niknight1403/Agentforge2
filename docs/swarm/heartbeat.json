@@ -1,6 +1,6 @@
 {
   "ok": false,
-  "checked_at": "2026-12-20T10:43:01Z",
+  "checked_at": "2026-12-20T16:03:29Z",
   "provider": "openrouter",
   "model": "openrouter/free",
   "latency_ms": null,
