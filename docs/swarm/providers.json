@@ -1,15 +1,15 @@
 {
-  "ok": true,
-  "checked_at": "2026-12-21T14:54:10Z",
-  "ok_count": 1,
+  "ok": false,
+  "checked_at": "2026-12-21T22:29:40Z",
+  "ok_count": 0,
   "providers": [
     {
       "provider": "openrouter",
       "model": "openrouter/free",
-      "ok": true,
+      "ok": false,
       "cost_policy": "documented_free_router",
-      "status": 200,
-      "latency_ms": 1607
+      "status": 429,
+      "error": "HTTP_ERROR"
     },
     {
       "provider": "cerebras",
