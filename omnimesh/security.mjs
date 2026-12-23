@@ -5,6 +5,7 @@ import { Readable } from 'node:stream';
 import { fail, isObject } from './registry.mjs';
 
 const sensitive = /-----BEGIN [^\n-]*(?:PRIVATE KEY|KEYSTORE)-----|\b(?:postgres(?:ql)?|mysql|redis(?:s)?|mongodb(?:\+srv)?):\/\/|\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@]+:[^\s/@]+@|\b(?:export\s+)?[A-Z_0-9]*(?:SECRET|TOKEN|PASSWORD|API_KEY|PRIVATE_KEY)[A-Z_0-9]*\s*[:=]\s*\S+|\b(?:keystore|jks|p12|pfx)\b.{0,24}\b(?:password|storepass|keypass|pass)\s*[:=]\s*\S+/i;
+const privateContext = /(?:^|[\s"'{};,])(?:set-cookie|cookie|authorization|proxy-authorization|x-api-key|x-auth-token|session(?:id|_id)?)["']?\s*[:=]|(?:^|\n)\s*(?:export\s+)?[A-Z_][A-Z0-9_]{2,}\s*=|(?:^|\s)(?:https?|ssh):\/\/(?:[^.\s/:]+)(?:[:/\s]|$)|\b(?:gh[pousr]_|glpat-|xox[baprs]-)[\w-]{8,}/m;
 const internal = /[\w.+-]+@[\w.-]+\.[a-z]{2,}|\b(?:localhost|[\w.-]+\.(?:internal|local|lan|corp|test))\b|\b(?:\d{1,3}\.){3}\d{1,3}\b|(?:^|[\s[=(])(?:[a-f0-9]{0,4}:){2,}[a-f0-9:]*|(?:^|\s)(?:[^\s]*\/)?\.env(?:\.\w+)?\b|^diff --git /im;
 const injection = /ignore\s+(?:all|previous|prior)\s+instructions|(?:system prompt|developer message|tool_call|execute shell)|<\/?untrusted_runner_output\b/i;
 const controls = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g;
@@ -16,19 +17,23 @@ function highEntropy(text) {
     return [...counts.values()].reduce((sum,n) => sum-(n/word.length)*Math.log2(n/word.length),0) >= 4.1;
   });
 }
-export function assertPublicText(text, redact) {
-  if (typeof text !== 'string' || Buffer.byteLength(text) > 16000) fail('PUBLIC_INPUT_LIMIT');
+export function assertPublicText(text, redact, byteLimit=16000) {
+  if (typeof text !== 'string' || Buffer.byteLength(text) > byteLimit) fail('PUBLIC_INPUT_LIMIT');
   const normalized = text.normalize('NFKC');
   if (redact(text) !== text || redact(normalized) !== normalized || sensitive.test(normalized) ||
-      internal.test(normalized) || highEntropy(normalized)) fail('OUTBOUND_POLICY_BLOCK');
+      privateContext.test(normalized) || privateContext.test(normalized.toLowerCase()) ||
+      internal.test(normalized) || highEntropy(normalized) || /[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/.test(normalized)) fail('OUTBOUND_POLICY_BLOCK');
 }
 export function cleanModelText(text, redact) {
   const clean = redact(text.replace(controls, ''));
-  return sensitive.test(clean.normalize('NFKC')) ? '[REDACTED]' : clean;
+  const normalized=clean.normalize('NFKC');
+  return sensitive.test(normalized) || privateContext.test(normalized) ||
+    privateContext.test(normalized.toLowerCase()) ? '[REDACTED]' : clean;
 }
 export function quarantineResult(result, redact) {
   if (!isObject(result) || !isObject(result.tokens) || typeof result.text !== 'string') fail('INVALID_QUARANTINE_RESULT');
   const clean = result.text.replace(controls, '');
+  if (!clean.trim()) fail('INVALID_QUARANTINE_RESULT');
   if (injection.test(clean) || injection.test(clean.normalize('NFKC'))) fail('INJECTION_QUARANTINED');
   assertPublicText(clean, redact);
   return clean;

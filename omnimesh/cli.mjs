@@ -2,6 +2,7 @@
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { openSync,fstatSync,readSync,closeSync,constants } from 'node:fs';
+import { selectedInput } from './inputs.mjs';
 import { createMesh } from './mesh.mjs';
 import { replayFrom, scanText } from './audit.mjs';
 import { MeshError, fail } from './registry.mjs';
@@ -25,11 +26,12 @@ function read(path,limit=1048576) {
 async function main() {
   const { values }=parseArgs({options:{
     routes:{type:'string',default:fileURLToPath(new URL('./routes.example.json',import.meta.url))},
+    root:{type:'string'}, file:{type:'string',multiple:true},
     request:{type:'string'}, replay:{type:'string'}, 'dry-run':{type:'boolean'}, probe:{type:'boolean'},
     'scan-text':{type:'string'}, help:{type:'boolean'},
   }});
   if (values.help) {
-    console.log('OmniMesh | --routes FILE [--request JSONFILE|- | --probe] [--dry-run] [--replay FIXTURES] | --scan-text FILE|-');
+    console.log('OmniMesh | --routes FILE [--request JSONFILE|- | --probe] [--dry-run] [--replay FIXTURES] [--root DIR --file REL ...] | --scan-text FILE|-');
     return;
   }
   if (values['scan-text']) {
@@ -42,8 +44,11 @@ async function main() {
   }
   if (Boolean(values.probe) === Boolean(values.request)) fail('SELECT_ONE_ACTION');
   const raw=JSON.parse(read(values.routes,262144));
-  const req=values.probe ? {mode:'probe'} : JSON.parse(read(values.request));
-  const replayFixtures=values.replay ? JSON.parse(read(values.replay)) : undefined;
+  let req=values.probe ? {mode:'probe'} : JSON.parse(read(values.request));
+  if (values.root || values.file) req=selectedInput(req,values.root,values.file);
+  const replayFixtures=values.replay !== undefined ? JSON.parse(read(values.replay)) : undefined;
+  if (values.replay !== undefined && (!replayFixtures || typeof replayFixtures!=='object' ||
+      Array.isArray(replayFixtures))) fail('INVALID_REPLAY');
   const replay=replayFixtures ? replayFrom(replayFixtures) : undefined;
   const env={...process.env};
   if (replay && Array.isArray(raw)) {
@@ -59,7 +64,7 @@ async function main() {
   const mesh=createMesh(raw,{env,replay,log:e=>console.error(JSON.stringify(e))});
   const result=await mesh.run(req,{dryRun:values['dry-run']});
   console.log(JSON.stringify({...result, replay:Boolean(replay)}));
-  if (result.results?.some(x=>!x.ok)) process.exitCode=2;
+  if (result.results?.some(x=>!x.ok) || result.healthy === false) process.exitCode=2;
 }
 main().catch(error=>{
   console.error(JSON.stringify({error:error instanceof MeshError ? error.code : 'CLI_INPUT_OR_RUNTIME_ERROR'}));

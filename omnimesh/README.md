@@ -6,6 +6,7 @@ Eigenständiges Node-Modul ohne Laufzeit-Abhängigkeiten. Es parallelisiert **Au
 
     omnimesh/
     ├── cli.mjs                 Shell-Einstieg, Dry-Run, Replay und Text-Leak-Scan
+    ├── inputs.mjs              Explizite Auswahl lokaler Textdateien für Map/Reduce
     ├── mesh.mjs                Scheduling, Circuit Breaker, vier Ausführungsmodi
     ├── registry.mjs            Geschlossenes Schema, Env-Konfiguration, Redaction
     ├── routes.schema.json      JSON Schema 2020-12 für die Routenliste
@@ -33,7 +34,7 @@ Endpoints, Tool-Zulassung und Preise werden **vom Betreiber** festgelegt, nicht 
 | Modus | Ablauf |
 |---|---|
 | `cascade` | Fordert passende Kapazität an, verwirft nicht verfügbare Routen und versucht bei Fehlern andere Routen. Lokales Ollama hat standardmäßig Nachrang. |
-| `fan_out_map_reduce` | Teilt freigegebenen Text UTF-8-sicher, bearbeitet bis zu 32 Chunks parallel und synthetisiert in Eingabereihenfolge. Ein fehlgeschlagener Chunk verhindert die Synthese. Für Dateien oder Repos gezielt ausgewählte Inhalte als Prompt übergeben; keine automatische Repo-Ausleitung. |
+| `fan_out_map_reduce` | Teilt freigegebenen Text UTF-8-sicher, bearbeitet bis zu 32 Chunks parallel und synthetisiert in Eingabereihenfolge. Ein fehlgeschlagener Chunk verhindert die Synthese. Einzelne freigegebene Dateien über die CLI auswählen. Keine automatische Repo-Ausleitung. |
 | `ensemble_verify` | Prüft 2–3 parallele Antworten mit einem getrennten Judge. Unterschiedliche Route-IDs am selben Ursprung gelten standardmäßig nicht als unabhängig. `failure_domain` gruppiert bekannte gemeinsame Backends. Die optionale lokale `gate`-Funktion kann zusätzlich deterministisch prüfen. |
 | `tool_mcp_mesh` | Nur explizit konfigurierte, lesende, idempotente Tools. Dedupliziert gleiche Argumente innerhalb eines Batches; begrenzte Wiederholungen auf alternativen Routen. Modellantworten können keine Tools aufrufen. |
 | `probe` | Begrenzte parallele Healthchecks mit MCP-Handshake/Discovery bzw. HTTP/Ollama. Gleichzeitige Halb-offen-Proben sind pro Route gesperrt. |
@@ -58,3 +59,14 @@ JS-API: `createMesh(routes, { env, log, gate })` aus `mesh.mjs`, dann `await mes
     node omnimesh/cli.mjs --scan-text path/to/audit.log
 
 Die CI prüft die Änderung und Replay-Ausgaben mit dem Text-Leak-Scanner; Binärartefakte sind davon nicht abgedeckt. Tests nutzen reale Loopback-Verbindungen und einen echten stdio-Kindprozess, aber Modellantworten sind kontrollierte Testdaten. Kein Live-Provider, physisches Android-Gerät oder fremder GPU-Worker wurde damit abgenommen. Vor Live-Betrieb zunächst die eigenen Endpunkte prüfen und einen einzelnen freigegebenen Pilot-Job ausführen.
+
+## Gezielt Dateien verarbeiten
+
+    printf '%s\n' '{"mode":"fan_out_map_reduce","instruction":"Fasse die Module zusammen."}' > request.json
+    node omnimesh/cli.mjs --request request.json --root ./freigegebene-kopie --file README.md --file src/main.js --dry-run
+
+Der lokale Aufrufer wählt die Dateien aus einer stabilen Arbeitskopie. Maximal 32 Dateien und 128 KiB einschließlich JSON-Rahmen. Nur erlaubte Text- und Quellcodeformate. Keine Verzeichnissuche, Verknüpfungen, Konfigurationsdateien oder absoluten Dateinamen. Das Modell erhält nummerierte Inhalte. Die Vorprüfung kann sensible oder ungewöhnliche Texte ablehnen. Der Dry-Run liest die ausgewählten Dateien lokal. Ohne Dry-Run können konfigurierte vertrauenswürdige Routen die Inhalte erhalten. Ein externer GPU-Kandidat ist ausschließlich im öffentlichen Ensemble zulässig.
+
+## Betriebsprüfung
+
+Ein echter CLI-Probeaufruf ohne berechtigte Route oder mit mindestens einem fehlgeschlagenen Check liefert Exitcode 2 und healthy=false. Ein positiver Check bestätigt die erreichten Health-Endpunkte. Inferenz, Abrechnung und erfolgreiche Produkterstellung sind gesondert nachzuweisen. Bei Öffnung des Circuit Breakers enthält das Ereignis route_attempt ein alert-Objekt mit dem frühesten Zeitpunkt für die nächste Probe. Konfigurationsänderungen und Schlüsselrotation erfordern eine neue Mesh-Instanz. Lokale stdio-Sitzungen erhalten jeweils ein temporäres Arbeitsverzeichnis. Die ausführbare Datei und ihre Dateiparameter sollten absolute Pfade nutzen. Der Prozess läuft unter den Rechten des aufrufenden Nutzers.

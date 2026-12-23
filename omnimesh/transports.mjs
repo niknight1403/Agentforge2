@@ -1,4 +1,7 @@
 import { spawn } from 'node:child_process';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fail, isObject, MeshError } from './registry.mjs';
 
 const LEGACY = '2025-11-25';
@@ -65,8 +68,18 @@ function rpcMessage(id, method, params) {
 }
 
 async function stdio(route, signal, limit, operation) {
+  const cwd = await mkdtemp(join(tmpdir(),'omnimesh-'));
+  try {
+    signal.throwIfAborted();
+    return await stdioSession(route,signal,limit,operation,cwd);
+  } finally {
+    await rm(cwd,{recursive:true,force:true});
+  }
+}
+
+async function stdioSession(route, signal, limit, operation, cwd) {
   const [bin, ...args] = route.command;
-  const child = spawn(bin, args, { shell: false, env: Object.create(null), stdio: ['pipe', 'pipe', 'ignore'] });
+  const child = spawn(bin, args, { cwd, shell: false, env: Object.create(null), stdio: ['pipe', 'pipe', 'ignore'] });
   const iterator = child.stdout[Symbol.asyncIterator]();
   const decoder = new TextDecoder('utf-8', { fatal: true });
   let bytes = 0;
@@ -121,6 +134,17 @@ function modelOutput(route, data) {
   if (!isObject(data)) fail('INVALID_MODEL_RESPONSE');
   const ollama = route.kind.startsWith('ollama_');
   const gpu = route.kind === 'gpu_worker';
+  if (route.trust_level !== 'trusted') {
+    if (!gpu || Object.keys(data).some(k=>!['text','challenge','usage'].includes(k)) ||
+        !isObject(data.challenge) || Object.keys(data.challenge).length!==2 ||
+        typeof data.challenge.nonce!=='string' || !Number.isSafeInteger(data.challenge.timestamp_ms) ||
+        (Object.hasOwn(data,'usage') && (!isObject(data.usage) ||
+          Object.entries(data.usage).some(([k,n])=>!['prompt_tokens','completion_tokens'].includes(k) ||
+            !Number.isSafeInteger(n) || n<0)))) fail('INVALID_QUARANTINE_RESULT');
+  }
+  if (data.error || (!gpu && !ollama && (data.choices?.[0]?.error ||
+      data.choices?.[0]?.message?.refusal || data.choices?.[0]?.message?.tool_calls ||
+      ['length','content_filter','tool_calls','error'].includes(data.choices?.[0]?.finish_reason)))) fail('INVALID_MODEL_RESPONSE');
   const text = ollama ? data.message?.content : gpu ? data.text : data.choices?.[0]?.message?.content;
   if (typeof text !== 'string' || !text.trim() || (ollama && data.done !== true)) fail('INVALID_MODEL_RESPONSE');
   const used = n => Number.isSafeInteger(n) && n >= 0 ? n : null;
@@ -130,15 +154,17 @@ function modelOutput(route, data) {
   }};
 }
 
-export async function exchange(route, op, args, signal, fetcher = fetch) {
+export async function exchange(route, op, args, signal, fetcher = fetch, onStatus = () => {}) {
   const limit = Math.min(route.response_bytes ?? 262144, route.trust_level === 'trusted' ? 1048576 : 65536);
   async function send(url, { method = 'POST', payload, headers = {}, rpcId, noBody = false } = {}) {
+    if (new URL(url).origin !== new URL(route.url).origin) fail('ORIGIN_MISMATCH');
     if (payload && Buffer.byteLength(JSON.stringify(payload)) > 131072) fail('REQUEST_LIMIT');
     const response = await fetcher(url, { method, signal, redirect:'error', credentials:'omit', headers: {
       ...(route.auth ? { authorization: 'Bearer ' + route.auth } : {}),
       ...(payload ? { 'content-type':'application/json' } : {}),
       ...headers,
     }, ...(payload ? { body: JSON.stringify(payload) } : {})});
+    onStatus(response.status);
     if (!response.ok) {
       await response.body?.cancel().catch(() => {});
       const { status } = response;
