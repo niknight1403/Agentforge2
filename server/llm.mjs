@@ -36,7 +36,7 @@ export function enabledRoutes() {
   // In unified mode the proxy owns cloud routing. Direct Ollama/LM Studio still
   // work when the proxy is unavailable and on explicitly private/offline work.
   return [{ ...primary, status: hunterLastReplyAt ? 'OK' : 'NEW', last_used: hunterLastReplyAt }, ...routes.filter(
-    route => ['ollama', 'lmstudio'].includes(routeProvider(route)) && isFreeRoute(route))];
+    route => (isLocalRoute(route) || ['ollama', 'lmstudio'].includes(routeProvider(route))) && isFreeRoute(route))];
 }
 
 /** Waehlt die naechste Route: Prioritaet, dann gewichtete Rotation. */
@@ -444,7 +444,7 @@ export async function chat(messages,opts={}) {
   const tokens=usageTokens(messages,out), durationMs=Date.now()-started;
   const budget=recordLlmUsage({tokens,provider:route?.provider||'unknown',model:String(out.model||route?.model||'unknown'),latencyMs:durationMs,isFree:!!route&&(isManagedHunterRoute(route)?out.hunterCost==='free':isFreeRoute(route))});
   emit('llm',{durationMs,tokensUsed:tokens,provider:route?.provider||'unknown',model:String(out.model||route?.model||'unknown').slice(0,120),route:String(out.route||'unknown').slice(0,120),budget});
-  if(user)chargeTokens(user.id,tokens);
+  if(user)chargeTokens(user.id,tokens,{meter:opts.routeScope!=='privateLocalOnly'});
   return out;
  } catch(error) {
   emit('llm.failed',{durationMs:Date.now()-started,code:String(error?.code||error?.status||'LLM_ERROR').slice(0,80)});
