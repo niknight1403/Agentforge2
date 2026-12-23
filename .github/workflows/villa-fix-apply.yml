@@ -1,0 +1,74 @@
+name: Villa-Fix anwenden (36/40)
+
+# Wartet auf einen erreichbaren Hub und schreibt dann die vorbereiteten
+# Dateibaemme aus ops/villa-fixes in die Projektordner der Villen 36 und 40,
+# laesst die Pruefbefehle laufen und startet die echte Abnahme im Hub.
+# Danach setzt der Lauf die Markierung ops/villa-fixes/.applied und wird still.
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: villa-fix-apply
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Schon angewendet?
+        id: gate
+        run: |
+          if [ -f ops/villa-fixes/.applied ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "Bereits angewendet: $(cat ops/villa-fixes/.applied)"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Hub erreichbar?
+        id: reach
+        if: steps.gate.outputs.skip == 'false'
+        run: |
+          if timeout 8 bash -c 'cat < /dev/null > /dev/tcp/92.5.177.159/22' 2>/dev/null; then
+            echo "up=true" >> "$GITHUB_OUTPUT"; echo "SSH erreichbar"
+          else
+            echo "up=false" >> "$GITHUB_OUTPUT"; echo "SSH nicht erreichbar, spaeter erneut"
+          fi
+
+      - name: Dateien schreiben und pruefen
+        if: steps.gate.outputs.skip == 'false' && steps.reach.outputs.up == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          for V in 36 40; do
+            P="ops/villa-fixes/payload-$V.b64"
+            [ -f "$P" ] || { echo "Payload $V fehlt"; exit 1; }
+            gh workflow run villa-project-files.yml \
+              -f villa_id="$V" -f files_b64="$(cat "$P")" -f checks=build,test,smoke
+            echo "Schreibauftrag Villa $V gestartet"
+            sleep 20
+          done
+          sleep 120
+          gh workflow run villa-control.yml -f mode=verify_now -f ids=36,40 -f idea=""
+          echo "Abnahme im Hub gestartet"
+
+      - name: Markierung setzen
+        if: steps.gate.outputs.skip == 'false' && steps.reach.outputs.up == 'true'
+        run: |
+          git config user.name "villa-fix"
+          git config user.email "villa-fix@users.noreply.github.com"
+          printf '%s\n' "angewendet $(date -u +%Y-%m-%dT%H:%M:%SZ) fuer Villa 36 und 40" > ops/villa-fixes/.applied
+          git add ops/villa-fixes/.applied
+          git commit -m "ops: Villa-Fixes 36/40 angewendet" || true
+          git pull --rebase origin main || true
+          git push origin HEAD:main || true
