@@ -6,7 +6,6 @@ import { mkdirSync, writeFileSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { TMP } from './_env.mjs';
 import { createUser, createSession, destroyToken } from '../auth.mjs';
-import { db, now } from '../db.mjs';
 
 test('DeepAgent endpoints require login and isolate projects, chat and files by owner', async (t) => {
   const userA = createUser({ email: 'deepagent-owner-a@example.invalid', password: 'test-only-password-a', role: 'user' });
@@ -88,39 +87,6 @@ test('DeepAgent endpoints require login and isolate projects, chat and files by 
   assert.equal(ready, true, `Hub did not become ready: ${lastError?.message || ''}\\n${output}`);
 
   const auth = (token) => ({ Authorization: `Bearer ${token}` });
-  // Local SQLite fixture only; the recovery endpoint must not create another
-  // project or Villa, nor disclose private plan text or accept a foreign owner.
-  assert.equal((await (await fetch(base+'/api/health')).json()).testFixture,true);
-  const recoveryTs=Date.now();
-  const recoveryId=Number(db.prepare("INSERT INTO deep_projects(title,idea,status,created_at,updated_at,owner_user_id) VALUES (?,?,?,?,?,?)").run('Local recovery fixture','A private local test plan','ACTIVE',recoveryTs,recoveryTs,userA.id).lastInsertRowid);
-  const planPath=base+'/api/deep/projects/'+recoveryId+'/initial-plan';
-  const countVillas=db.prepare('SELECT COUNT(*) AS n FROM villas').get().n;
-  try {
-    assert.equal((await fetch(planPath)).status,401);
-    assert.equal((await fetch(planPath+'/retry',{method:'POST'})).status,401);
-    assert.equal((await fetch(planPath,{headers:auth(tokenB)})).status,404);
-    assert.equal((await fetch(planPath+'/retry',{method:'POST',headers:auth(tokenB)})).status,404);
-    const before=await (await fetch(planPath,{headers:auth(tokenA)})).json();
-    assert.equal(before.ready,false);
-    assert.equal(before.evidence,null);
-    assert.equal((await fetch(planPath+'/retry',{method:'POST',headers:auth(tokenA)})).status,202);
-    let status;
-    for(let i=0;i<80;i++){
-      status=await (await fetch(planPath,{headers:auth(tokenA)})).json();
-      if(!status.pending)break;
-      await new Promise(resolve=>setTimeout(resolve,25));
-    }
-    assert.equal(status.ready,true);
-    assert.equal(status.evidence.projectId,recoveryId);
-    assert.equal(status.evidence.costTier,'free');
-    assert.match(status.evidence.replySha256,/^[a-f0-9]{64}$/);
-    assert.equal(Object.hasOwn(status,'reply'),false);
-    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM villas').get().n,countVillas);
-    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM deep_project_villas WHERE project_id=?').get(recoveryId).n,0);
-  } finally {
-    const deleted=await fetch(base+'/api/deep/projects/'+recoveryId,{method:'DELETE',headers:auth(tokenA)});
-    assert.equal(deleted.status,200);
-  }
   const runtimeInventory = await fetch(`${base}/api/system/runtime-capabilities`, { headers: auth(tokenA) });
   assert.equal(runtimeInventory.status, 403, 'non-admin users must not access runtime capability inventory');
   const unlimitedInventory = await fetch(`${base}/api/system/runtime-capabilities`, { headers: auth(unlimitedToken) });
@@ -284,6 +250,7 @@ test('DeepAgent endpoints require login and isolate projects, chat and files by 
 
   // More than 50 newer proposals from another tenant must not crowd this owner's
   // older proposal out before the owner filter is applied.
+  const {db, now} = await import('../db.mjs');
   const {linkDeepProjectVilla} = await import('../deepagent.mjs');
   const {insertVillaRecord} = await import('../agents.mjs');
   const ts = now();

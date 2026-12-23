@@ -72,3 +72,37 @@ test('corrupt or changed plan, digest and timestamp fail closed',()=>withDb(db=>
  db.exec("UPDATE deep_initial_plans SET evidence_json='invalid' WHERE project_id=17");
  assert.equal(readInitialPlanEvidence(db,17).offline,true);
 }));
+
+test('CI plan evidence cannot unlock handover in a non-test process, including legacy rows', () => withDb((db, file) => {
+  initializeInitialPlanEvidence(db);
+  const moduleUrl = new URL('../initial-plan-evidence.mjs', import.meta.url).href;
+  const script = `
+    import assert from 'node:assert/strict';
+    import { DatabaseSync } from 'node:sqlite';
+    import { persistInitialPlanEvidence, readInitialPlanEvidence } from ${JSON.stringify(moduleUrl)};
+    const db = new DatabaseSync(process.argv[1]);
+    if (process.argv[2] === 'write') {
+      const fixture = {provider:'test-provider', model:'test-model', routeId:'fixture-route', costTier:'free', testFixture:true};
+      const saved = persistInitialPlanEvidence(db, 17, {offline:false, reply:'Test plan', completionEvidence:fixture}, 2000);
+      assert.equal(saved.evidence.testFixture, true);
+      assert.deepEqual(readInitialPlanEvidence(db, 17).evidence, saved.evidence);
+    } else {
+      const result = readInitialPlanEvidence(db, 17);
+      assert.equal(result.offline, true);
+      assert.equal(result.evidence, null);
+    }
+    db.close();
+  `;
+  const run = (action, vfTest) => execFileSync(process.execPath, ['--input-type=module', '-e', script, file, action], {
+    env: { ...process.env, VF_TEST: vfTest }, timeout: 10000
+  });
+  run('write', '1');
+  run('read', '0');
+  const row = db.prepare('SELECT evidence_json FROM deep_initial_plans WHERE project_id=17').get();
+  const legacy = JSON.parse(row.evidence_json);
+  assert.equal(legacy.testFixture, true);
+  delete legacy.testFixture;
+  db.prepare('UPDATE deep_initial_plans SET evidence_json=? WHERE project_id=17').run(JSON.stringify(legacy));
+  run('read', '0');
+  run('read', '1');
+}));

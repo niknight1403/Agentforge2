@@ -85,7 +85,7 @@ const HOST = process.env.HOST || '0.0.0.0';
 const deepAutoStartResults = new Map();
 // Deterministic, network-free planner fixture for CI only. Production always uses the real LLM cascade.
 const deepProjectChatFn = process.env.VF_TEST === '1'
-  ? async () => ({ content: 'CI fixture: Projekt verstanden. Stack und Meilensteine werden in den E2E-Tests separat verifiziert.', completionEvidence:{provider:'test-provider',model:'test-model',routeId:'fixture-route',costTier:'free'} })
+  ? async () => ({ content: 'CI fixture: Projekt verstanden. Stack und Meilensteine werden in den E2E-Tests separat verifiziert.', completionEvidence:{provider:'test-provider',model:'test-model',routeId:'fixture-route',costTier:'free',testFixture:true} })
   : undefined;
 const PUBLIC_DIR = resolve(process.cwd(), 'server/public');
 // Only isolated tests may request an OS-assigned ephemeral port.

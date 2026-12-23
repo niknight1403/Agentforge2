@@ -13,7 +13,7 @@ const { createDeepProject, deepChat, enqueueDeepFollowUp, addDeepFile, deepFileB
 const { insertVillaRecord, selectSequentialTaskBatch } = await import('../agents.mjs');
 // Explicit dependency-injected fixture: never live acceptance evidence.
 const reply = async () => ({ content: 'Bauplan: MVP, Tests und Startanleitung.',
-  completionEvidence: {provider:'test-provider',model:'test-model',routeId:'fixture-route',costTier:'free'} });
+  completionEvidence: {provider:'test-provider',model:'test-model',routeId:'fixture-route',costTier:'free',testFixture:true} });
 
 test('DeepAgent öffnet den Projektchat sofort und erzeugt den initialen Plan im Hintergrund', async () => {
   let release;

@@ -12,8 +12,18 @@ export function validateCompletionEvidence(value) {
   const routeId = typeof rawRouteId === 'string' || (Number.isSafeInteger(rawRouteId) && rawRouteId > 0) ? identifier(String(rawRouteId)) : null;
   if (!provider || ['unknown','offline','free-route-hunter','openai-compatible'].includes(provider.toLowerCase()) ||
       !model || aliases.has(model.toLowerCase()) || !routeId || value?.costTier !== 'free') return null;
+  // A test DB may outlive its process. Never promote synthetic responses
+  // (including legacy rows that lack a marker) to production plan evidence.
+  const testFixture = value.testFixture === true;
+  const reserved = provider.toLowerCase() === 'test-provider' ||
+    model.toLowerCase() === 'test-model' || routeId.toLowerCase() === 'fixture-route';
+  if (Object.hasOwn(value, 'testFixture') && typeof value.testFixture !== 'boolean') return null;
+  if (testFixture || reserved) {
+    if (!testFixture || process.env.VF_TEST !== '1' || provider !== 'test-provider' ||
+        model !== 'test-model' || routeId !== 'fixture-route') return null;
+  }
   if (value.reportedCost != null && value.reportedCost !== 0) return null;
-  return {provider,model,routeId,costTier:'free',...(value.reportedCost === 0 ? {reportedCost:0} : {})};
+  return {provider,model,routeId,costTier:'free',...(testFixture ? {testFixture:true} : {}),...(value.reportedCost === 0 ? {reportedCost:0} : {})};
 }
 
 export function evidenceFromCompletion({provider,model,routeId,free,reportedCost}) {
