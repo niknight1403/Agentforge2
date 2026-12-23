@@ -1,3 +1,4 @@
+import { validateCompletionEvidence } from './initial-plan-evidence.mjs';
 import { createHash } from 'node:crypto';
 import { freeOnlyEnabled,isLocalRoute,isPrivateLocalRoute,isTrustedSelfHostedRoute,isVercelAiGatewayEnabled,routeAllowedByCostPolicy,routeTier } from './llm-config.mjs';
 import { withOtelSpan } from './otel.mjs';
@@ -175,6 +176,9 @@ export function createCascade({routes,key,call,success=()=>{},failure=()=>{},clo
     },invoke);
     opts.signal?.throwIfAborted();
     if(out?.offline||!String(out?.content||'').trim())throw Object.assign(new Error('Keine echte Modellantwort'),{code:'INVALID_RESPONSE'});
+    if(opts.requirePlanEvidence && !validateCompletionEvidence(out.completionEvidence)){
+     throw Object.assign(new Error('Initialplan ohne gültigen kostenlosen Modellnachweis'),{code:'INVALID_RESPONSE'});
+    }
     success(r,out,clock()-started);
     return {...out,offline:false,failovers:attempted};
    }catch(e){

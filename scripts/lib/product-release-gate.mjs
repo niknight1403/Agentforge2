@@ -102,7 +102,8 @@ export async function verifyProductAcceptance({requestJson,download,preferredVil
  if(!Array.isArray(rows))throw Error('PRODUCT_LIST_INVALID');
  const preferred=preferredVillaId?Number(preferredVillaId):null;
  if(preferred!==null&&(!Number.isSafeInteger(preferred)||preferred<1))throw Error('PRODUCT_VILLA_ID_INVALID');
- const candidates=rows.filter(v=>Number.isSafeInteger(Number(v.id))&&Number(v.id)>0&&(!preferred||Number(v.id)===preferred)).sort((a,b)=>Number(b.tasks_done||0)-Number(a.tasks_done||0)).slice(0,10);
+ let archiveFailure;
+ const candidates=rows.filter(v=>Number.isSafeInteger(Number(v.id))&&Number(v.id)>0&&(!preferred||Number(v.id)===preferred)).sort((a,b)=>Number(b.tasks_done||0)-Number(a.tasks_done||0));
  for(const villa of candidates){
   const id=Number(villa.id),product=await requestJson(`/api/villas/${id}/product`);
   if(product.verified!==true||!Array.isArray(product.blockers)||product.blockers.length)continue;
@@ -120,8 +121,15 @@ export async function verifyProductAcceptance({requestJson,download,preferredVil
     if(!isValidDeliverableArtifact(bytes,extension))continue;
     return {villaId:id,verified:true,deliverable:{extension,bytes:Buffer.from(bytes).length}};
    }
-  const archive=inspectProductZip(bytes);
+  let archive;
+  try { archive=inspectProductZip(bytes); }
+  catch (error) {
+   if (preferred || !/^PRODUCT_(ARCHIVE_|APP_FILES_)/.test(error.message)) throw error;
+   archiveFailure ??= error;
+   continue;
+  }
   return {villaId:id,verified:true,archive};
  }
+ if (archiveFailure) throw archiveFailure;
  throw Error('PRODUCT_ACCEPTANCE_MISSING: no verified Villa app with a ready downloadable build.');
 }

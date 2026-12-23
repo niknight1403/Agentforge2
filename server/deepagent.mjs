@@ -137,7 +137,7 @@ export function retryInitialPlan(projectId, { chatFn = realChat } = {}) {
   initialPlanPending.add(id);
   const job = Promise.resolve().then(() => deepChat(id,
     'Erstelle den initialen Bauplan erneut: 1) Verstaendnis der Idee, 2) Tech-Stack, 3) Meilensteine M1-M3 mit Akzeptanzkriterien, 4) erster Umsetzungsschritt.',
-    [], { chatFn }))
+    [], { chatFn, requirePlanEvidence: true }))
     .then(result => {
       return persistInitialPlan(id, result);
     })
@@ -331,7 +331,7 @@ export function deepAgentRoutePolicy(idea, message) {
     reason:offline?'offline-request':privateTask?'private-content':'normal-development' };
 }
 
-export async function deepChat(projectId, userMessage, attachments = [], { chatFn = realChat } = {}) {
+export async function deepChat(projectId, userMessage, attachments = [], { chatFn = realChat, requirePlanEvidence = false } = {}) {
   const project = db.prepare('SELECT * FROM deep_projects WHERE id = ?').get(Number(projectId));
   if (!project) throw new Error('Projekt nicht gefunden');
   const files = db.prepare('SELECT name, mime, size FROM deep_files WHERE project_id = ? ORDER BY id DESC LIMIT 12').all(project.id);
@@ -361,7 +361,7 @@ export async function deepChat(projectId, userMessage, attachments = [], { chatF
           ...history.map((h) => ({ role: h.role, content: h.content })),
           { role: 'user', content: userContent }
         ],
-        { role: 'ARCHITECT', strategy: routePolicy.strategy, routeScope: routePolicy.routeScope, maxTokens: 1800, timeoutMs: 60_000 }
+        { role: 'ARCHITECT', requirePlanEvidence, strategy: routePolicy.strategy, routeScope: routePolicy.routeScope, maxTokens: 1800, timeoutMs: 60_000 }
       );
       if (res && res.offline) {
         offline = true;
@@ -434,7 +434,7 @@ export async function createDeepProject(idea, { chatFn = realChat, deferInitialP
     const job = new Promise((resolve) => setImmediate(resolve))
       .then(() => deepChat(id,
         'Neues Projekt gestartet. Erstelle den initialen Bauplan: 1) Verstaendnis der Idee in 2 Saetzen, 2) Empfohlener Tech-Stack mit Begruendung, 3) Meilensteine M1-M3 mit Akzeptanzkriterien, 4) Der allererste konkrete Umsetzungsschritt.',
-        [], { chatFn }))
+        [], { chatFn, requirePlanEvidence: true }))
       .then((result) => {
         if (!db.prepare('SELECT 1 FROM deep_projects WHERE id=?').get(id)) {
           return { ...result, pending: false, cancelled: true };
@@ -460,7 +460,7 @@ export async function createDeepProject(idea, { chatFn = realChat, deferInitialP
   }
   const first = await deepChat(id,
     'Neues Projekt gestartet. Erstelle den initialen Bauplan: 1) Verstaendnis der Idee in 2 Saetzen, 2) Empfohlener Tech-Stack mit Begruendung, 3) Meilensteine M1-M3 mit Akzeptanzkriterien, 4) Der allererste konkrete Umsetzungsschritt.',
-    [], { chatFn });
+    [], { chatFn, requirePlanEvidence: true });
   const confirmed = persistInitialPlan(id, first);
   return { id, title, status: 'ACTIVE', reply: confirmed.reply, offline: confirmed.offline, initialPending: false };
 }
