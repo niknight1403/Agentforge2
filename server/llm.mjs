@@ -11,6 +11,7 @@ import { userStore, quotaLeft, chargeTokens } from './auth.mjs';
 import { emit } from './events.mjs';
 import { tokenBudgetStatus, recordLlmUsage } from './observability.mjs';
 import { createHash } from 'node:crypto';
+import { completionText } from './completion-text.mjs';
 import { evidenceFromCompletion } from './initial-plan-evidence.mjs';
 import { HUNTER_PROVIDER, hunterConfig, hunterRoute, hunterRequestPolicy, isManagedHunterRoute } from './unified-route-hunter.mjs';
 let hunterLastReplyAt = 0;
@@ -350,11 +351,9 @@ async function callOpenAiCompatibleRaw(route, messages, opts) {
     throw Object.assign(new Error('Unverified zero-cost Router response'), { code: 'ROUTER_COST_POLICY' });
   }
   const data = await res.json();
-  const choice = data.choices?.[0] ?? {};
-  const content = String(choice.message?.content ?? '').trim();
-  /* Leere Antworten sind Routenfehler: Failover auf die naechste Route
-     statt einer scheinbar erfolgreichen, inhaltsleeren Rueckgabe. */
-  if (!content) throw new Error('Route lieferte eine leere Antwort');
+  const content = completionText(data);
+  // Fail over before any invalid answer can populate persisted evidence.
+  if (!content) throw Object.assign(new Error('Route lieferte eine leere Antwort oder ungültige Daten'), { code: 'INVALID_RESPONSE' });
   // The actual upstream provider is attested by the configured/authenticated
   // Hunter origin, not by the synthetic local Hunter route or model alias.
   const evidenceModel = hunterPolicy ? data.model :
