@@ -218,7 +218,7 @@ export function quotaLeft(user) {
 }
 
 /** Zaehlt Verbrauch; rollt das Kontingent bei Tageswechsel automatisch um. */
-export function chargeTokens(userId, n) {
+export function chargeTokens(userId, n, { meter = true } = {}) {
   if (!userId || !(Number(n) > 0)) return;
   const t = now();
   const row = db.prepare('SELECT tokens_used, tokens_reset_at FROM users WHERE id = ?').get(userId);
@@ -228,5 +228,5 @@ export function chargeTokens(userId, n) {
   } else {
     db.prepare('UPDATE users SET tokens_used = tokens_used + ? WHERE id = ?').run(Math.round(n), userId);
   }
-  import('./billing.mjs').then(({enqueueStripeUsage})=>enqueueStripeUsage(userId,n)).catch(()=>{});
+  if (meter) import('./billing.mjs').then(({enqueueStripeUsage})=>enqueueStripeUsage(userId,n)).catch(()=>{});
 }

@@ -23,6 +23,7 @@ import { deepMissionBrief } from './deep-mission.mjs';
 import {projectDirectory} from './project-verification.mjs';
 import { villaLessonsContext } from './villa-knowledge.mjs';
 import { chat as realChat } from './llm.mjs';
+import { initializeInitialPlanEvidence, invalidateInitialPlanEvidence, persistInitialPlanEvidence, readInitialPlanEvidence } from './initial-plan-evidence.mjs';
 import { mkdirSync, writeFileSync, statSync, readFileSync, rmSync, realpathSync, openSync, closeSync, fstatSync, constants as fsConstants } from 'node:fs';
 import { extname, join, resolve } from 'node:path';
 
@@ -95,17 +96,9 @@ const MAX_FILE_BYTES = 12 * 1024 * 1024; // 12 MB pro Anhang
 
 const deepDevelopmentJobs = new Map();
 const initialPlanJobs = new Map();
-db.exec(`CREATE TABLE IF NOT EXISTS deep_initial_plans (
-  project_id INTEGER PRIMARY KEY REFERENCES deep_projects(id) ON DELETE CASCADE,
-  offline INTEGER NOT NULL CHECK(offline IN (0,1)),
-  reply TEXT NOT NULL,
-  updated_at INTEGER NOT NULL
-)`);
+initializeInitialPlanEvidence(db);
 function persistInitialPlan(id, result) {
-  if (result.cancelled || !db.prepare('SELECT 1 FROM deep_projects WHERE id=?').get(id)) return;
-  const reply = String(result.reply || '');
-  db.prepare('INSERT INTO deep_initial_plans(project_id,offline,reply,updated_at) VALUES (?,?,?,?) ON CONFLICT(project_id) DO UPDATE SET offline=excluded.offline,reply=excluded.reply,updated_at=excluded.updated_at')
-    .run(id, result.offline !== false || !reply.trim() ? 1 : 0, reply, now());
+  return persistInitialPlanEvidence(db, id, result, now());
 }
 const initialPlanPending = new Set();
 const MISSION_TRANSITIONS = Object.freeze({
@@ -130,8 +123,7 @@ export async function waitForInitialPlan(projectId) {
   const id = Number(projectId);
   const pending = initialPlanJobs.get(id);
   if (pending) return pending;
-  const row = db.prepare('SELECT offline,reply FROM deep_initial_plans WHERE project_id=?').get(id);
-  return { pending: false, offline: !row || row.offline !== 0 || !row.reply.trim(), reply: row?.reply || '' };
+  return readInitialPlanEvidence(db, id);
 }
 
 /** Explicit recovery only; ordinary chat never updates plan evidence. */
@@ -139,20 +131,19 @@ export function retryInitialPlan(projectId, { chatFn = realChat } = {}) {
   const id = Number(projectId);
   if (initialPlanJobs.has(id)) return initialPlanJobs.get(id);
   if (!db.prepare('SELECT 1 FROM deep_projects WHERE id=?').get(id)) {
-    return Promise.resolve({ offline: true, reply: '', cancelled: true });
+    return Promise.resolve({ pending:false, offline:true, reply:'', evidence:null, cancelled:true });
   }
+  invalidateInitialPlanEvidence(db, id, now());
   initialPlanPending.add(id);
   const job = Promise.resolve().then(() => deepChat(id,
     'Erstelle den initialen Bauplan erneut: 1) Verstaendnis der Idee, 2) Tech-Stack, 3) Meilensteine M1-M3 mit Akzeptanzkriterien, 4) erster Umsetzungsschritt.',
     [], { chatFn }))
     .then(result => {
-      persistInitialPlan(id, result);
-      return { ...result, pending: false };
+      return persistInitialPlan(id, result);
     })
     .catch(() => {
       const result = { offline: true, reply: '', pending: false };
-      persistInitialPlan(id, result);
-      return result;
+      return persistInitialPlan(id, result);
     })
     .finally(() => {
       initialPlanPending.delete(id);
@@ -166,7 +157,7 @@ export function retryInitialPlan(projectId, { chatFn = realChat } = {}) {
 export async function prepareDeepProjectHandover(projectId) {
   const id = Number(projectId);
   const initialPlan = await waitForInitialPlan(id);
-  if (initialPlan.offline !== false || initialPlan.cancelled || !initialPlan.reply?.trim()) {
+  if (initialPlan.offline !== false || initialPlan.cancelled || !initialPlan.reply?.trim() || !initialPlan.evidence) {
     return {
       ok: false,
       code: 'INITIAL_PLAN_UNAVAILABLE',
@@ -360,6 +351,7 @@ export async function deepChat(projectId, userMessage, attachments = [], { chatF
 
   let reply = '';
   let offline = false;
+  let completionEvidence = null;
   for (let attempt = 1; attempt <= 3 && !reply; attempt++) {
     if (!db.prepare('SELECT 1 FROM deep_projects WHERE id=?').get(project.id)) return {reply:'',offline:true,cancelled:true};
     try {
@@ -376,7 +368,7 @@ export async function deepChat(projectId, userMessage, attachments = [], { chatF
         if (attempt < 3) { await new Promise((r) => setTimeout(r, 15_000)); continue; }
       }
       reply = res?.offline ? '' : String((res && (res.content || res.answer)) || '').trim();
-      if (reply) offline = false;
+      if (reply) { offline = false; completionEvidence = res.completionEvidence ?? null; }
       if (!reply) { offline = true; if (attempt < 3) { await new Promise((r) => setTimeout(r, 15_000)); } }
     } catch (error) {
       if (error?.code === 'LLM_UNAVAILABLE') offline = true;
@@ -398,7 +390,7 @@ export async function deepChat(projectId, userMessage, attachments = [], { chatF
   db.prepare('INSERT INTO deep_messages (project_id, role, content, attachments, created_at) VALUES (?, ?, ?, ?, ?)')
     .run(project.id, 'assistant', reply, null, now());
   db.prepare('UPDATE deep_projects SET updated_at = ? WHERE id = ?').run(now(), project.id);
-  return { reply, offline, userMessageId };
+  return { reply, offline, userMessageId, completionEvidence };
 }
 
 /** A linked project gets a real queued task instead of simply rerunning its original plan. */
@@ -448,9 +440,7 @@ export async function createDeepProject(idea, { chatFn = realChat, deferInitialP
           return { ...result, pending: false, cancelled: true };
         }
         db.prepare('DELETE FROM deep_messages WHERE id = ? AND project_id = ?').run(messageId, id);
-        const completed = { ...result, pending: false };
-        persistInitialPlan(id, completed);
-        return completed;
+        return persistInitialPlan(id, result);
       })
       .catch((error) => {
         const reply = 'Die initiale Analyse ist fehlgeschlagen: ' + String(error?.message || error).slice(0, 220);
@@ -459,8 +449,7 @@ export async function createDeepProject(idea, { chatFn = realChat, deferInitialP
         }
         db.prepare('UPDATE deep_messages SET content = ? WHERE id = ? AND project_id = ?').run(reply, messageId, id);
         const failed = { reply, offline: true, pending: false, error: String(error?.message || error).slice(0, 220) };
-        persistInitialPlan(id, failed);
-        return failed;
+        return persistInitialPlan(id, failed);
       })
       .finally(() => {
         initialPlanPending.delete(id);
@@ -472,8 +461,8 @@ export async function createDeepProject(idea, { chatFn = realChat, deferInitialP
   const first = await deepChat(id,
     'Neues Projekt gestartet. Erstelle den initialen Bauplan: 1) Verstaendnis der Idee in 2 Saetzen, 2) Empfohlener Tech-Stack mit Begruendung, 3) Meilensteine M1-M3 mit Akzeptanzkriterien, 4) Der allererste konkrete Umsetzungsschritt.',
     [], { chatFn });
-  persistInitialPlan(id, first);
-  return { id, title, status: 'ACTIVE', reply: first.reply, offline: first.offline, initialPending: false };
+  const confirmed = persistInitialPlan(id, first);
+  return { id, title, status: 'ACTIVE', reply: confirmed.reply, offline: confirmed.offline, initialPending: false };
 }
 
 /** Projektliste (Verlauf) - neueste zuerst. */

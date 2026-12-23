@@ -63,3 +63,10 @@ Live-Performance-Apps können durch die normalen Projektwerkzeuge erstellt,
 gebaut und getestet werden. Reale Audiointerfaces, MIDI-Geräte, Latenz und
 Hardware-Ausgabe müssen auf dem jeweiligen Zielgerät abgenommen werden; diese
 Prüfung lässt sich nicht durch einen Serverstatus ersetzen.
+
+## Private Textanfragen (keine Cloud-Weiterleitung)
+
+- Im vorhandenen DeepAgent-Chat `/privat Deine Frage` eingeben; `Privat:` und `Vertraulich:` werden ebenfalls erkannt. Eine private Anfrage ist eine einzelne Textfrage, kein Entwicklungsauftrag: Sie nutzt keine Projektdateien oder Projekt-Historie, schreibt keine Chat-Historie und startet keine Villa. Anhänge sind nicht zugelassen; keine vertraulichen Dateien vorher hochladen.
+- Authentifizierte API: `POST /api/private/chat` mit `{"prompt":"..."}`. Alternativ `POST /api/nexussphere/complete` mit `{"prompt":"...","privacy":"local"}`. Ein fehlendes lokales Modell führt zu `503 PRIVATE_MODEL_UNAVAILABLE`, niemals zum Cloud-Fallback.
+- Lokale Routen: Ollama (127.0.0.1:11434), LM Studio (127.0.0.1:1234), optional llama.cpp über `VF_LOCAL_LLM_TERTIARY_URL` und `VF_LOCAL_LLM_TERTIARY_MODEL=auto`. `auto` fragt die bereits installierten Modelle beim jeweiligen OpenAI-kompatiblen lokalen Server ab, lädt keine Gewichte herunter und aktiviert keine kostenpflichtige Route. Nur numerische Loopback-Adressen am Hub sind erlaubt; Remote-Hosts, der Hunter-Proxy und generische Gateways sind ausgeschlossen. Voraussetzung: Die lokalen Prozesse selbst führen Inferenz ohne Weiterleitung aus. Ein gehosteter Hub bleibt der Empfänger der Anfrage, das ist keine Ende-zu-Ende-Verschlüsselung oder Garantie, dass außerhalb der App keinerlei Logs entstehen.
+- Der Hub speichert reguläre Betriebs-/Quotenmetriken ohne private Inhalte. Private Anfragen zählen zum technischen Tageskontingent, lösen aber kein Stripe-Metering aus. Private Eingaben werden nicht automatisch als solche erkannt, außer dem expliziten Präfix bzw. API-Flag. Normale Entwicklungsanfragen behalten das bisherige Routing.

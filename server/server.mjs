@@ -26,6 +26,7 @@ import { estimateTaskEta, MAX_TASK_SAMPLE_MS } from './task-eta.mjs';
 import { listVillas, parseVillaPage } from './villa-list.mjs';
 import { FREE_ROUTE_CATALOG } from './routes.mjs';
 import { chat, routingStatus, routingSummary, enabledRoutes, resolveKey, keyStatus } from './llm.mjs';
+import { privatePrompt, completePrivateQuery } from './private-chat.mjs';
 import { masterChat, masterHistory } from './master.mjs';
 import { reapZombies } from './agents.mjs';
 import { userStore, usersExist, userForRequest, userForToken, verifyPassword, createSession, destroyToken, upsertUser, publicUser, quotaLeft, FREE_DAILY_TOKENS, loginBlockedFor, recordLoginFailure, clearLoginFailures, ensureSuperadmin, isAdmin as checkIsAdmin } from './auth.mjs';
@@ -50,7 +51,7 @@ import {deliveryEvidence} from './delivery-evidence.mjs';
 import { productGateForProjectDir } from './deep-product-gate.mjs';
 import { classifyDeepDevelopmentIntent } from './deep-intent.mjs';
 import { scanHandoverArtifacts } from './handover-artifacts.mjs';
-import { createDeepProject, listDeepProjects, deepProjectDetail, deepProjectDevelopmentStatus, deepChat, enqueueDeepFollowUp, addDeepFile, deepFileById, deepPreviewFile, deleteDeepProject, deepProjectDir, linkDeepProjectVilla, isDeepProjectDeveloping, isInitialPlanPending, prepareDeepProjectHandover, runDeepProjectDevelopmentOnce, transitionDeepMission, getDeepMission, latestDeepMission } from './deepagent.mjs';
+import { createDeepProject, listDeepProjects, deepProjectDetail, deepProjectDevelopmentStatus, deepChat, enqueueDeepFollowUp, addDeepFile, deepFileById, deepPreviewFile, deleteDeepProject, deepProjectDir, linkDeepProjectVilla, isDeepProjectDeveloping, isInitialPlanPending, retryInitialPlan, waitForInitialPlan, prepareDeepProjectHandover, runDeepProjectDevelopmentOnce, transitionDeepMission, getDeepMission, latestDeepMission } from './deepagent.mjs';
 import { projectReadiness } from './deep-completion.mjs';
 import {dotComputerProjectStatus} from './dot-computer-status.mjs';
 import { keyforgeTick, keyforgeStatus } from './keyforge.mjs';
@@ -85,7 +86,7 @@ const HOST = process.env.HOST || '0.0.0.0';
 const deepAutoStartResults = new Map();
 // Deterministic, network-free planner fixture for CI only. Production always uses the real LLM cascade.
 const deepProjectChatFn = process.env.VF_TEST === '1'
-  ? async () => ({ content: 'CI fixture: Projekt verstanden. Stack und Meilensteine werden in den E2E-Tests separat verifiziert.' })
+  ? async () => ({ content: 'CI fixture: Projekt verstanden. Stack und Meilensteine werden in den E2E-Tests separat verifiziert.', completionEvidence:{provider:'test-provider',model:'test-model',routeId:'fixture-route',costTier:'free',testFixture:true} })
   : undefined;
 const PUBLIC_DIR = resolve(process.cwd(), 'server/public');
 // Only isolated tests may request an OS-assigned ephemeral port.
@@ -496,7 +497,7 @@ async function api(req, res, url) {
     const total = os.totalmem(), free = os.freemem();
     const la = os.loadavg();
     return json(res, 200, {
-      ok: true, testFixture:process.env.VF_PREVIEW_FIXTURE==='1', capabilities:['capability-autopilot-v1','llm-cascade-v1','mcp-gateway-v1','verified-readiness-v1','studio-v1','master-control-v1','resource-agent-v1','free-route-cycle-v1','api-gateway-v1','admin-api-key-management-v1','auth-session-rotation-v1','stripe-billing-v1','redis-task-dlq-v1','cost-kill-switch-v1','admin-observability-v1','cast-personas-v1','wardrobe-packs-v1','director-chat-v1','free-media-tools-v1','deep-completion-report-v1','free-route-hunter-api-v1'],masterControl:1,llm:routingSummary(), ts: now(), version: VERSION, revision: RUNTIME_REVISION, routes: enabledRoutes().length,
+      ok: true, testFixture:process.env.VF_PREVIEW_FIXTURE==='1'||process.env.VF_TEST==='1', capabilities:['capability-autopilot-v1','llm-cascade-v1','mcp-gateway-v1','verified-readiness-v1','studio-v1','master-control-v1','resource-agent-v1','free-route-cycle-v1','api-gateway-v1','admin-api-key-management-v1','auth-session-rotation-v1','stripe-billing-v1','redis-task-dlq-v1','cost-kill-switch-v1','admin-observability-v1','cast-personas-v1','wardrobe-packs-v1','director-chat-v1','free-media-tools-v1','deep-completion-report-v1','free-route-hunter-api-v1'],masterControl:1,llm:routingSummary(), ts: now(), version: VERSION, revision: RUNTIME_REVISION, routes: enabledRoutes().length,
       uptime: { processSec: Math.round(process.uptime()), systemSec: Math.round(os.uptime()) },
       cpu: { cores: os.cpus().length, load1: Number(la[0].toFixed(2)), load5: Number(la[1].toFixed(2)), load15: Number(la[2].toFixed(2)) },
       mem: {
@@ -806,10 +807,22 @@ async function api(req, res, url) {
     if(parts[4]==='design-selection'&&m==='POST'){const body=await readBody(req);return json(res,200,selectDesign(id,Number(body.designId),Number(body.index)));}
     if(parts[4]==='preview-session'&&m==='POST')return json(res,200,createPreviewSession(id));
   }
+  if (p === '/api/private/chat' && m === 'POST') {
+    if (!user) return json(res,401,{error:'Login erforderlich.'});
+    const b=await readBody(req);
+    const output=await completePrivateQuery(privatePrompt(b,{force:true}),{maxTokens:b?.maxTokens});
+    return json(res,output.status,output.body);
+  }
   if (p === '/api/nexussphere/complete' && m === 'POST') {
     if (!user && !openMode) return json(res,401,{error:'Login erforderlich.'});
     try {
       const b=await readBody(req),prompt=String(b?.prompt||'').trim();
+      const privateInput=privatePrompt(b);
+      if(privateInput.requested){
+        if(!user)return json(res,401,{error:'Login erforderlich.'});
+        const output=await completePrivateQuery(privateInput,{maxTokens:b?.maxTokens});
+        return json(res,output.status,output.body);
+      }
       if(!prompt||prompt.length>20000)return json(res,400,{error:'PROMPT_INVALID'});
       const out=await chat([{role:'user',content:prompt}],{maxTokens:Math.min(4096,Math.max(64,Number(b?.maxTokens)||1024))});
       return json(res,200,{text:out?.text||out?.content||out?.message?.content||String(out||''),provider:out?.provider||null,route:out?.route||null});
@@ -1581,6 +1594,25 @@ async function api(req, res, url) {
     const row = db.prepare('SELECT owner_user_id FROM deep_projects WHERE id = ?').get(Number(projectId));
     return row ? (row.owner_user_id ?? null) : null;
   };
+  // Explicit recovery on the existing project. Require a real user session even
+  // in legacy open mode; never create a project, Villa or scheduling job here.
+  const planPath = /^\/api\/deep\/projects\/([1-9][0-9]*)\/initial-plan(?:\/retry)?$/.exec(p);
+  if (planPath && ((m === 'GET' && !p.endsWith('/retry')) || (m === 'POST' && p.endsWith('/retry')))) {
+    if (!user) return json(res,401,{error:'Login erforderlich.'});
+    const projectId = Number(planPath[1]);
+    if (!Number.isSafeInteger(projectId) || !canAccessDeepProject(projectId)) return json(res,404,{error:'Projekt nicht gefunden'});
+    if (m === 'GET') {
+      if (isInitialPlanPending(projectId)) return json(res,200,{projectId,pending:true,ready:false,offline:true,evidence:null});
+      const result = await waitForInitialPlan(projectId);
+      return json(res,200,{projectId,pending:false,ready:result.offline===false && !!result.evidence,offline:result.offline,evidence:result.evidence??null});
+    }
+    if (!freeOnlyEnabled()) return json(res,409,{code:'FREE_ONLY_REQUIRED',error:'Kostenlose Routen erforderlich.'});
+    if (isDeepProjectDeveloping(projectId)) return json(res,409,{code:'PROJECT_DEVELOPMENT_ACTIVE',error:'Projektentwicklung läuft bereits.'});
+    // retryInitialPlan synchronously invalidates the previous record and
+    // deduplicates an in-flight recovery; the polling endpoint reports readiness.
+    retryInitialPlan(projectId,{chatFn:deepProjectChatFn}).catch(()=>{});
+    return json(res,202,{projectId,pending:true,ready:false});
+  }
   if (p === '/api/deep/projects' && m === 'GET') {
     return json(res, 200, isAdmin || (!user && openMode) ? listDeepProjects() : listDeepProjects({ ownerUserId: user.id }));
   }
@@ -1789,6 +1821,12 @@ async function api(req, res, url) {
       const projectId = Number(parts[3]);
       if (!canAccessDeepProject(projectId)) return json(res, 404, { error: 'Projekt nicht gefunden' });
       const b = await readBody(req);
+      const privateInput=privatePrompt(b);
+      if(privateInput.requested){
+        if(!user)return json(res,401,{error:'Login erforderlich.'});
+        const output=await completePrivateQuery(privateInput,{maxTokens:b?.maxTokens});
+        return json(res,output.status,{...output.body,intent:'CHAT_ONLY',development:null});
+      }
       const r = await deepChat(projectId, b?.message || '', Array.isArray(b?.attachments) ? b.attachments : [], { chatFn: deepProjectChatFn });
       const intent=classifyDeepDevelopmentIntent(b?.message);
       if (intent.action === 'AUTO_BUILD' && !r.cancelled) enqueueDeepFollowUp(projectId, r.userMessageId);

@@ -5,6 +5,8 @@ import android.content.SharedPreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.ConnectionPool
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -147,17 +149,49 @@ data class LlmRoute(
     val fail: Int
 )
 
+// A read socket may have expired at the Hub or the ADB reverse proxy while
+// the user was deciding. Start each write on a fresh connection instead of
+// replaying a possibly committed operation after an ambiguous I/O failure.
+internal fun freshMutationClient(base: OkHttpClient): OkHttpClient =
+    base.newBuilder()
+        .connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS))
+        .retryOnConnectionFailure(false)
+        .build()
+
 /**
  * Duenner HTTP-Client gegen den VillaForge Hub. Die gesamte Agenten-, LLM- und
  * Werkzeuglogik liegt serverseitig; die App uebertraegt nur Ein-/Ausgaben.
  */
 class HubClient(context: Context) {
 
-    private val prefs: SharedPreferences =
-        context.applicationContext.getSharedPreferences("vf_settings", Context.MODE_PRIVATE)
+    private val settings = context.getSharedPreferences("vf_settings", Context.MODE_PRIVATE)
+    private val saved = settings.getString(KEY_BASE, DEFAULT_BASE) ?: DEFAULT_BASE
+    private val normalized = HubConnection.normalize(saved)
+    // A client never changes its origin, even while a request or login retry is pending.
+    val baseUrl = normalized?.takeUnless { it.toHttpUrl().host in LEGACY_HOSTS } ?: DEFAULT_BASE
+    private val profile = HubConnection.profile(baseUrl)
+    private val prefs: SharedPreferences = context.getSharedPreferences("vf_session_$profile", Context.MODE_PRIVATE)
+    private val snapshotDir = File(context.cacheDir, "snapshots/$profile").apply { mkdirs() }
 
-    /** Offline-Cache: letzte bekannte Antworten des Hubs als JSON-Snapshots. */
-    private val snapshotDir = File(context.applicationContext.cacheDir, "snapshots").apply { mkdirs() }
+    init {
+        // Migrate old single-hub credentials only to the same canonical endpoint.
+        if (settings.contains(KEY_TOKEN) || settings.contains(KEY_EMAIL) || settings.contains(KEY_PASS)) {
+            val keys = listOf(KEY_TOKEN, KEY_EMAIL, KEY_PASS)
+            if (normalized == baseUrl) {
+                val target = prefs.edit()
+                keys.forEach { key -> target.putString(key, settings.getString(key, null)) }
+                target.apply()
+            }
+            val legacy = settings.edit()
+            keys.forEach { legacy.remove(it) }
+            legacy.apply()
+            snapshotDir.parentFile?.listFiles()?.filter { it.isFile }?.forEach { it.delete() }
+        }
+    }
+
+    fun selectHub(base: String) {
+        settings.edit().putString(KEY_BASE, base).apply()
+    }
 
     private fun saveSnapshot(key: String, body: String) {
         runCatching { File(snapshotDir, key).writeText(body) }
@@ -167,6 +201,8 @@ class HubClient(context: Context) {
         File(snapshotDir, key).takeIf { it.exists() }?.let { f -> runCatching { f.readText() }.getOrNull() }
 
     private val http = OkHttpClient.Builder()
+        .followRedirects(false)
+        .followSslRedirects(false)
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(120, TimeUnit.SECONDS)
         .writeTimeout(60, TimeUnit.SECONDS)
@@ -181,27 +217,12 @@ class HubClient(context: Context) {
         })
         .build()
 
-    private val mutationHttp = http.newBuilder().retryOnConnectionFailure(false).build()
-    private val previewHttp = mutationHttp.newBuilder()
+    private val previewHttp = http.newBuilder()
+        .retryOnConnectionFailure(false)
         .followRedirects(false)
         .followSslRedirects(false)
         .callTimeout(20, TimeUnit.SECONDS)
         .build()
-
-    var baseUrl: String
-        get() {
-            val saved = prefs.getString(KEY_BASE, DEFAULT_BASE) ?: DEFAULT_BASE
-            // Migration: alte, tote Direkt-IPs (frueherer Hub) auf die stabile Adresse umziehen.
-            if (LEGACY_HOSTS.any { saved.contains(it) }) {
-                prefs.edit().putString(KEY_BASE, DEFAULT_BASE).apply()
-                return DEFAULT_BASE
-            }
-            return saved
-        }
-        set(value) {
-            val clean = value.trim().trimEnd('/')
-            prefs.edit().putString(KEY_BASE, clean).apply()
-        }
 
     /** Optionaler Bearer-Token, falls der Hub mit VF_TOKEN laeuft. */
     var apiToken: String
@@ -252,7 +273,8 @@ class HubClient(context: Context) {
     }
 
     fun logout() {
-        prefs.edit().remove(KEY_PASS).remove(KEY_TOKEN).apply()
+        prefs.edit().remove(KEY_EMAIL).remove(KEY_PASS).remove(KEY_TOKEN).apply()
+        clearSnapshots()
     }
 
     val serverUrl: String get() = baseUrl
@@ -285,7 +307,7 @@ class HubClient(context: Context) {
                 "PATCH" -> builder.patch((body ?: JSONObject()).toString().toRequestBody(JSON))
                 else -> builder.method(method, null)
             }
-            val transport = if (method == "GET" || method == "HEAD") http else mutationHttp
+            val transport = if (method == "GET" || method == "HEAD") http else freshMutationClient(http)
             transport.newCall(builder.build()).execute().use { res ->
                 val text = res.body?.string().orEmpty()
                 if (!res.isSuccessful) throw HubException(res.code, text.take(300))
@@ -293,7 +315,7 @@ class HubClient(context: Context) {
             }
         }
 
-    suspend fun health(): JSONObject = JSONObject(execute("GET", "/api/health"))
+    suspend fun health(): JSONObject = HubConnection.parseHealth(execute("GET", "/api/health"))
 
     /** Persistent Master-Agent history, oldest first. */
     suspend fun masterHistory(): List<ChatMessage> {
@@ -330,7 +352,9 @@ class HubClient(context: Context) {
         try {
             val res = http.newBuilder().callTimeout(20, TimeUnit.SECONDS).build()
                 .newCall(Request.Builder().url(url("/api/health")).get().build()).execute()
-            res.use { out += "Health HTTP ${it.code} (${System.currentTimeMillis() - t} ms, ${it.protocol})" }
+            res.use {
+                if (it.isSuccessful) HubConnection.parseHealth(it.body.string())
+                out += "Health HTTP ${it.code} (${System.currentTimeMillis() - t} ms, ${it.protocol})" }
         } catch (e: Exception) { out += "Health FEHLER nach ${System.currentTimeMillis() - t} ms: ${e.javaClass.simpleName}: ${e.message}" }
         t = System.currentTimeMillis()
         try {
@@ -348,7 +372,7 @@ class HubClient(context: Context) {
     suspend fun ping(): Long? {
         val t0 = System.currentTimeMillis()
         return try {
-            execute("GET", "/api/health")
+            health()
             System.currentTimeMillis() - t0
         } catch (e: Exception) { null }
     }
@@ -792,9 +816,7 @@ class HubClient(context: Context) {
         org.json.JSONObject(execute("POST", "/api/evolution/proposals/$proposalId/reject", JSONObject()))
 
     companion object {
-        // Vorgabe: Hub auf dem Entwickler-Rechner, aus dem Android-Emulator
-        // erreichbar (10.0.2.2 = Loopback des Hosts). Auf echten Geraeten wird
-        // die Adresse in den App-Einstellungen auf die LAN-IP gesetzt.
+        const val RENDER_BASE = "https://agentforge2-neural-smoke.onrender.com"
         const val DEFAULT_BASE = "https://hub.cybersarah-ki.com"
         private val LEGACY_HOSTS = listOf("152.70.8.227", "10.0.2.2", "92.5.177.159")
         private const val KEY_EMAIL = "login_email"
