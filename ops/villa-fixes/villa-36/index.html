@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="de">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Content Creator</title>
+<style>body{font-family:system-ui,sans-serif;max-width:720px;margin:2rem auto;padding:0 1rem}li{margin:.4rem 0}button{cursor:pointer}</style>
+</head>
+<body>
+<h1>Intelligent Content Creator</h1>
+<p>Thema eingeben, Content-Idee erzeugen.</p>
+<form id="f"><input id="p" placeholder="z. B. Instagram Reel ueber Produktivitaet" required style="width:70%;padding:.4rem"><button>Erzeugen</button></form>
+<ul id="list"></ul>
+<script>
+async function load(){const r=await fetch('/api/ideas');const d=await r.json();const ul=document.getElementById('list');ul.innerHTML='';d.ideas.forEach(i=>{const li=document.createElement('li');li.textContent=i.title+' ('+i.format+' / '+i.channel+')';ul.appendChild(li);});}
+document.getElementById('f').addEventListener('submit',async(e)=>{e.preventDefault();const p=document.getElementById('p');await fetch('/api/ideas',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:p.value})});p.value='';load();});
+load();
+</script>
+</body></html>
