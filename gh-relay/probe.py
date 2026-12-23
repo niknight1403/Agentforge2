@@ -30,6 +30,47 @@ def request_for_free_probe(key):
         "User-Agent": "swarm-relay/2.0",
     })
 
+def classify_probe(data):
+    """Return a fixed diagnostic code only. Never publish provider response text."""
+    if not isinstance(data, dict) or data.get("error") is not None:
+        return "PROVIDER_ERROR"
+    usage = data.get("usage")
+    if usage is not None:
+        if not isinstance(usage, dict):
+            return "INVALID_USAGE"
+        if "cost" in usage:
+            cost = usage["cost"]
+            if type(cost) not in (int, float) or cost != 0:
+                return "UNVERIFIED_ZERO_COST"
+    choices = data.get("choices")
+    if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+        return "NO_CHOICES"
+    choice = choices[0]
+    if choice.get("error") is not None:
+        return "PROVIDER_ERROR"
+    finish = choice.get("finish_reason")
+    if finish == "length":
+        return "OUTPUT_TRUNCATED"
+    if finish not in (None, "stop"):
+        return "INCOMPLETE_RESPONSE"
+    message = choice.get("message")
+    if not isinstance(message, dict) or message.get("role", "assistant") != "assistant":
+        return "INVALID_MESSAGE"
+    if message.get("refusal") or message.get("tool_calls") or message.get("function_call"):
+        return "NON_TEXT_RESULT"
+    content = message.get("content")
+    if isinstance(content, list):
+        if not all(isinstance(part, dict) and part.get("type") == "text"
+                   and isinstance(part.get("text"), str) for part in content):
+            return "INVALID_TEXT_PART"
+        content = "".join(part["text"] for part in content)
+    if not isinstance(content, str) or not content.strip():
+        return "NO_TEXT_RESPONSE"
+    if content.strip().casefold() != "bereit":
+        return "UNEXPECTED_REPLY"
+    return None
+
+
 def probe_free_router(key, opener=None):
     row = {"provider": "openrouter", "model": FREE_MODEL, "ok": False,
            "cost_policy": "documented_free_router"}
@@ -44,16 +85,16 @@ def probe_free_router(key, opener=None):
         if len(raw) > MAX_RESPONSE:
             return {**row, "error": "RESPONSE_TOO_LARGE"}
         data = json.loads(raw)
-        choices = data.get("choices")
-        content = choices[0].get("message", {}).get("content") if isinstance(choices, list) and choices else None
-        row["ok"] = isinstance(content, str) and bool(content.strip())
-        if row["ok"]:
-            row["latency_ms"] = int((time.monotonic() - started) * 1000)
-        else:
-            row["error"] = "NO_TEXT_RESPONSE"
+        if row["status"] != 200:
+            return {**row, "error": "HTTP_ERROR"}
+        issue = classify_probe(data)
+        if issue:
+            return {**row, "error": issue}
+        row["ok"] = True
+        row["latency_ms"] = int((time.monotonic() - started) * 1000)
     except urllib.error.HTTPError as error:
         row.update(status=error.code, error="HTTP_ERROR")
-    except (OSError, ValueError, TypeError, AttributeError, IndexError):
+    except (OSError, ValueError, TypeError, AttributeError, IndexError, RecursionError):
         row["error"] = "PROBE_FAILED"
     return row
 
