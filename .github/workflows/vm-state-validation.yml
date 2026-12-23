@@ -34,7 +34,7 @@ jobs:
     timeout-minutes: 8
     steps:
       - name: Repository auschecken
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: SSH-Werkzeuge und Host-Key vorbereiten
         env:
@@ -127,7 +127,7 @@ jobs:
 
       - name: JSON-Report als Artefakt hochladen
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: vm-state-report-${{ github.run_id }}
           path: ${{ runner.temp }}/vm-state-report.json
