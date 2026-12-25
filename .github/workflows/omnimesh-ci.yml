@@ -1,0 +1,47 @@
+name: OmniMesh CI
+on:
+  pull_request:
+    paths: ['omnimesh/**', '.github/workflows/omnimesh-ci.yml']
+  push:
+    branches: [main, 'dot/omnimesh-router']
+    paths: ['omnimesh/**', '.github/workflows/omnimesh-ci.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: omnimesh-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24'
+      - name: Lint (development tool only)
+        env:
+          npm_config_ignore_scripts: 'true'
+        run: npm exec --yes --package=eslint@10.17.0 -- eslint -c omnimesh/eslint.config.mjs 'omnimesh/**/*.mjs'
+      - name: Unit, loopback integration and fault injection
+        run: node --test omnimesh/test/*.test.mjs
+      - name: Replay, dry-run and post-run leak scan
+        shell: bash
+        run: |
+          set -euo pipefail
+          node omnimesh/cli.mjs --request omnimesh/test/fixtures/request.json --dry-run > "$RUNNER_TEMP/omni-plan.json"
+          node omnimesh/cli.mjs --request omnimesh/test/fixtures/request.json --replay omnimesh/test/fixtures/replay.json > "$RUNNER_TEMP/omni-replay.json" 2> "$RUNNER_TEMP/omni-audit.jsonl"
+          node -e 'const fs=require("node:fs"); const r=JSON.parse(fs.readFileSync(process.argv[1])); if(!r.replay || r.routeId!=="ollama") process.exit(1)' "$RUNNER_TEMP/omni-replay.json"
+          for file in omni-plan.json omni-replay.json omni-audit.jsonl; do
+            node omnimesh/cli.mjs --scan-text "$RUNNER_TEMP/$file"
+          done
+          git diff --check HEAD^ HEAD -- omnimesh .github/workflows/omnimesh-ci.yml
+          git diff --unified=0 HEAD^ HEAD -- omnimesh .github/workflows/omnimesh-ci.yml |
+            awk '/^\+[^+]/ { print substr($0,2) }' > "$RUNNER_TEMP/omni-added-lines.txt"
+          node omnimesh/cli.mjs --scan-text "$RUNNER_TEMP/omni-added-lines.txt"
