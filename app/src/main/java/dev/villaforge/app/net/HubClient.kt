@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import okhttp3.ConnectionPool
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -147,6 +148,15 @@ data class LlmRoute(
     val fail: Int
 )
 
+// A read socket may have expired at the Hub or the ADB reverse proxy while
+// the user was deciding. Start each write on a fresh connection instead of
+// replaying a possibly committed operation after an ambiguous I/O failure.
+internal fun freshMutationClient(base: OkHttpClient): OkHttpClient =
+    base.newBuilder()
+        .connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS))
+        .retryOnConnectionFailure(false)
+        .build()
+
 /**
  * Duenner HTTP-Client gegen den VillaForge Hub. Die gesamte Agenten-, LLM- und
  * Werkzeuglogik liegt serverseitig; die App uebertraegt nur Ein-/Ausgaben.
@@ -181,8 +191,8 @@ class HubClient(context: Context) {
         })
         .build()
 
-    private val mutationHttp = http.newBuilder().retryOnConnectionFailure(false).build()
-    private val previewHttp = mutationHttp.newBuilder()
+    private val previewHttp = http.newBuilder()
+        .retryOnConnectionFailure(false)
         .followRedirects(false)
         .followSslRedirects(false)
         .callTimeout(20, TimeUnit.SECONDS)
@@ -285,7 +295,7 @@ class HubClient(context: Context) {
                 "PATCH" -> builder.patch((body ?: JSONObject()).toString().toRequestBody(JSON))
                 else -> builder.method(method, null)
             }
-            val transport = if (method == "GET" || method == "HEAD") http else mutationHttp
+            val transport = if (method == "GET" || method == "HEAD") http else freshMutationClient(http)
             transport.newCall(builder.build()).execute().use { res ->
                 val text = res.body?.string().orEmpty()
                 if (!res.isSuccessful) throw HubException(res.code, text.take(300))
