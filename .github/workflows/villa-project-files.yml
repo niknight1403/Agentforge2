@@ -5,6 +5,20 @@ name: Villa-Projektdateien
 # Pruefbefehle aus package.json aus. Zweck: Q-GATE-Blocker beheben, wenn eine
 # Villa nur einen Stub im Projektordner hat.
 on:
+  workflow_call:
+    secrets:
+      ORACLE_SSH_KEY:
+        required: true
+    inputs:
+      villa_id:
+        required: true
+        type: string
+      files_b64:
+        required: true
+        type: string
+      checks:
+        type: string
+        default: 'build,test,smoke'
   workflow_dispatch:
     inputs:
       villa_id:
@@ -39,12 +53,13 @@ jobs:
 
       - name: Dateien schreiben und Pruefungen ausfuehren
         env:
-          VID: ${{ github.event.inputs.villa_id }}
-          FILES: ${{ github.event.inputs.files_b64 }}
-          CHECKS: ${{ github.event.inputs.checks }}
+          VID: ${{ inputs.villa_id }}
+          FILES: ${{ inputs.files_b64 }}
+          CHECKS: ${{ inputs.checks }}
         run: |
+          [[ "$VID" =~ ^[1-9][0-9]*$ && "$FILES" =~ ^[A-Za-z0-9+/]+=*$ && "$CHECKS" =~ ^([A-Za-z0-9_.:-]+(,[A-Za-z0-9_.:-]+)*)?$ ]] || exit 2
           /tmp/sshcmd "sudo bash -s '$VID' '$FILES' '$CHECKS'" << 'EOS'
-          set -u
+          set -eu
           VID="$1"; FILES="$2"; CHECKS="$3"
           F=/tmp/vpf-$$.mjs; tee $F >/dev/null << 'NODEJS'
           import { DatabaseSync } from 'node:sqlite';
@@ -90,8 +105,8 @@ jobs:
             }
           }
           console.log(`ERGEBNIS: ${checks.length - fails}/${checks.length} Pruefungen gruen`);
-          process.exit(0);
+          process.exitCode = fails ? 1 : 0;
           NODEJS
-          node $F "$VID" "$FILES" "$CHECKS"
-          rm -f $F
+          trap 'rm -f "$F"' EXIT
+          node "$F" "$VID" "$FILES" "$CHECKS"
           EOS
