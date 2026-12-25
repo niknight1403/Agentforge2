@@ -108,7 +108,7 @@ fun VillaForgeApp(viewModel: MainViewModel) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(state.healthText, style = muted(), color = TextMuted)
                             Spacer(Modifier.width(6.dp))
-                            LiveDot(state.live)
+                            LiveDot(state.online && state.live)
                         }
                     }
                 },
