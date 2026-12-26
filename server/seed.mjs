@@ -18,9 +18,10 @@ export function ensureSuperadmin() {
   const emailInvalid = !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
   const passwordTooShort = password.length < 12;
   if (emailInvalid || passwordTooShort) {
-    // Nicht werfen: Ein kurzes/Platzhalter-Passwort (z.B. aus .env.example)
-    // darf den Server-Start nicht crashen (sonst nginx 502). Bestehende
-    // User bleiben benutzbar; es wird nur kein neuer Admin gebootstrapt.
+    // Never let invalid bootstrap values implicitly enable anonymous access.
+    if (process.env.NODE_ENV === 'production' && !db.prepare('SELECT 1 FROM users LIMIT 1').get()) {
+      throw new Error('Production-Start ohne Nutzer blockiert: Admin-Konfiguration ungueltig.');
+    }
     // Keine Secrets/Passwoerter loggen.
     const reasons = [
       emailInvalid && 'VF_ADMIN_EMAIL hat ein ungueltiges Format',

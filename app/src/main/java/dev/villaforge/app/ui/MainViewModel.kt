@@ -1,6 +1,8 @@
 package dev.villaforge.app.ui
 
 import android.app.Application
+import android.content.Intent
+import dev.villaforge.app.net.HubConnection
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.villaforge.app.net.ChatMessage
@@ -122,6 +124,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Debounce fuer SSE-getriebene Detail-Aktualisierung. */
     private var liveRefreshJob: Job? = null
     private var reconnectJob: Job? = null
+    private val hubRequests = LatestRequest()
+    private var streamGeneration = 0L
     private val villaOpenRequests = LatestRequest()
     private val chatSelectionRequests = LatestRequest()
 
@@ -526,14 +530,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Verbindet den SSE-Strom (neu), sofern noch nicht verbunden. */
     private fun startEventStream() {
+        val generation = ++streamGeneration
         sse?.stop()
+        _state.update { it.copy(live = false) }
         val stream = SseClient(
             urlProvider = { client.baseUrl },
             tokenProvider = { client.apiToken },
             scope = viewModelScope,
-            onEvent = { event -> onLiveEvent(event) },
+            onEvent = { event -> viewModelScope.launch {
+                if (streamGeneration == generation) onLiveEvent(event)
+            } },
             onConnectionChange = { connected ->
-                _state.update { it.copy(live = connected) }
+                viewModelScope.launch {
+                    if (streamGeneration == generation) _state.update { it.copy(live = connected) }
+                }
             }
         )
         sse = stream
@@ -586,7 +596,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 throw e
             } catch (e: dev.villaforge.app.net.HubException) {
                 if (e.code == 401) {
-                    _state.update { it.copy(needsLogin = true, error = null, healthText = "Anmeldung erforderlich") }
+                    _state.update { it.copy(online = false, stale = true, needsLogin = true, error = null, healthText = "Anmeldung erforderlich") }
                 } else {
                     _state.update { it.copy(error = e.message ?: "Unbekannter Fehler") }
                 }
@@ -601,25 +611,46 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun refreshAll() = run {
-        val health = client.health()
-        val villas = client.villas()
-        val scheduler = try { client.schedulerStatus() } catch (e: Exception) { null }
-        val routes = client.routes()
-        val hubStats = try { client.stats() } catch (e: Exception) { null }
-        _state.update {
-            it.copy(
-                online = true,
-                needsLogin = false,
-                stale = false,
-                healthText = "Hub online · ${health.optInt("routes")} Routen · v${health.optString("version")}",
-                stats = hubStats,
-                villas = villas,
-                focusVillaId = scheduler?.optLong("focusVillaId")?.takeIf { it > 0L },
-                routes = routes,
-                lastRefresh = System.currentTimeMillis()
-            )
+    fun refreshAll() {
+        val request = hubRequests.next()
+        reconnectJob?.cancel()
+        run {
+            try {
+                val health = client.health()
+                val villas = client.villas()
+                val routes = client.routes()
+                val scheduler = optionalStatus { client.schedulerStatus() }
+                val hubStats = optionalStatus { client.stats() }
+                if (!hubRequests.isCurrent(request)) return@run
+                _state.update {
+                    it.copy(
+                        online = true, needsLogin = false, stale = false, error = null,
+                        healthText = "Hub online · ${health.optInt("routes")} Routen · v${health.optString("version")}",
+                        stats = hubStats, villas = villas,
+                        focusVillaId = scheduler?.optLong("focusVillaId")?.takeIf { id -> id > 0L },
+                        routes = routes, lastRefresh = System.currentTimeMillis()
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (!hubRequests.isCurrent(request)) return@run
+                _state.update { it.copy(online = false, stale = true, healthText = "Hub nicht erreichbar") }
+                if (e is HubException && HubConnection.shouldRetry(e.code)) scheduleReconnect()
+                throw e
+            }
         }
+    }
+
+    private suspend fun <T> optionalStatus(read: suspend () -> T): T? = try {
+        read()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: HubException) {
+        if (e.code == 401) throw e
+        null
+    } catch (_: Exception) {
+        null
     }
 
     /** Laedt die letzten Rat-Runden der Villa in den Zustand. */
@@ -660,9 +691,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun logout() {
+        hubRequests.next()
+        reconnectJob?.cancel()
+        ++streamGeneration
+        sse?.stop()
         client.logout()
         clearDeepAccessState()
-        _state.update { it.copy(message = "Abgemeldet") }
+        _state.value = UiState(serverUrl = client.serverUrl, needsLogin = true, healthText = "Abgemeldet")
     }
 
     val loggedInEmail: String get() = client.loginEmail
@@ -677,12 +712,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun saveServerUrl(url: String) {
-        client.baseUrl = url
-        clearDeepAccessState()
-        _state.update { it.copy(serverUrl = client.serverUrl) }
-        startEventStream() // SSE auf die neue Hub-Adresse umziehen
-        loadDeepProjects()
-        refreshAll()
+        val base = HubConnection.normalize(url)
+        if (base == null) {
+            _state.update { it.copy(error = "Bitte eine gültige Hub-Adresse ohne Zugangsdaten eingeben.") }
+            return
+        }
+        if (base == client.baseUrl) {
+            startEventStream()
+            refreshAll()
+            return
+        }
+        client.selectHub(base)
+        // Drop the complete navigation stack and its drafts before opening a different profile.
+        val app = getApplication<Application>()
+        app.startActivity(Intent(app, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+        })
     }
 
     fun createVilla(name: String, idea: String, agentCount: Int, sourcePath: String = "", onCreated: (Long) -> Unit) = run {

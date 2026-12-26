@@ -8,8 +8,8 @@ import { join, resolve } from 'node:path';
 
 const dir = mkdtempSync(join(tmpdir(), 'vf-themes-api-'));
 const dbPath = join(dir, 'hub.db');
-const port = 37000 + Math.floor(Math.random() * 2000);
-const base = `http://127.0.0.1:${port}`;
+// Ask the OS for a free port; parallel test files must never share a Hub.
+let base;
 let child;
 
 before(async () => {
@@ -17,14 +17,33 @@ before(async () => {
   process.env.VF_WORKSPACE = join(dir, 'work');
   child = spawn(process.execPath, ['server/server.mjs'], {
     cwd: resolve(import.meta.dirname, '../..'),
-    env: { ...process.env, VF_DB: dbPath, VF_WORKSPACE: join(dir, 'work'), HOST: '127.0.0.1', PORT: String(port), VF_RESUME: '0', VF_OPEN_MODE: '1', VF_RATE_WAIT_MS: '1' },
-    stdio: 'ignore'
+    env: { ...process.env, VF_DB: dbPath, VF_WORKSPACE: join(dir, 'work'), HOST: '127.0.0.1', PORT: '0', VF_RESUME: '0', VF_OPEN_MODE: '1', VF_RATE_WAIT_MS: '1' },
+    stdio: ['ignore', 'pipe', 'pipe']
   });
-  for (let i = 0; i < 200; i++) {
-    try { if ((await fetch(`${base}/api/health`)).ok) return; } catch {}
+  let spawnError;
+  let startupOutput = '';
+  child.on('error', (error) => { spawnError = error.code || error.name; });
+  child.stderr.resume();
+  child.stdout.on('data', (chunk) => {
+    startupOutput = (startupOutput + chunk.toString()).slice(-8192);
+    const match = /Hub laeuft auf http:\/\/127\.0\.0\.1:(\d+)/.exec(startupOutput);
+    if (match) base = `http://127.0.0.1:${match[1]}`;
+  });
+  const deadline = Date.now() + 30_000;
+  while (Date.now() < deadline) {
+    if (spawnError) throw new Error(`Hub spawn failed: ${spawnError}`);
+    if (child.exitCode !== null || child.signalCode !== null) {
+      throw new Error(`Hub exited before readiness: ${child.exitCode ?? child.signalCode}`);
+    }
+    if (base) {
+      try {
+        const health = await fetch(`${base}/api/health`, { signal: AbortSignal.timeout(1000) });
+        if (health.ok && (await health.json()).testFixture === true) return;
+      } catch {}
+    }
     await new Promise((r) => setTimeout(r, 100));
   }
-  throw new Error('Hub startup failed');
+  throw new Error(`Hub startup failed: ${base ? 'health unavailable' : 'no bound port'}`);
 });
 
 after(async () => {

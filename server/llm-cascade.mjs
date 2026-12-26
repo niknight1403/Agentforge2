@@ -1,5 +1,6 @@
+import { validateCompletionEvidence } from './initial-plan-evidence.mjs';
 import { createHash } from 'node:crypto';
-import { freeOnlyEnabled,isLocalRoute,isTrustedSelfHostedRoute,isVercelAiGatewayEnabled,routeAllowedByCostPolicy,routeTier } from './llm-config.mjs';
+import { freeOnlyEnabled,isLocalRoute,isPrivateLocalRoute,isTrustedSelfHostedRoute,isVercelAiGatewayEnabled,routeAllowedByCostPolicy,routeTier } from './llm-config.mjs';
 import { withOtelSpan } from './otel.mjs';
 import { isManagedHunterRoute } from './unified-route-hunter.mjs';
 const finiteLimit=(value,fallback,min,max)=>{const n=Number(value);return Number.isFinite(n)&&n>0?Math.max(min,Math.min(max,Math.floor(n))):fallback;};
@@ -79,6 +80,7 @@ export function createCascade({routes,key,call,success=()=>{},failure=()=>{},clo
   const scopedRoutes=configuredRoutes.filter(r=>{
    if(isManagedHunterRoute(r)) return !opts.routeScope || opts.routeScope==='any';
    if(String(opts.preferredModel||'').startsWith('hunter:') && !['hunter:auto','hunter:free','hunter:local'].includes(opts.preferredModel)) return false;
+   if(opts.routeScope==='privateLocalOnly')return isPrivateLocalRoute(r);
    if(opts.routeScope==='selfHostedOnly')return (isLocalRoute(r)||isTrustedSelfHostedRoute(r))&&isApprovedHost(r);
    if(opts.routeScope==='offlineOnly'){
     if(!isLocalRoute(r))return false;
@@ -165,14 +167,18 @@ export function createCascade({routes,key,call,success=()=>{},failure=()=>{},clo
     const defaultMs=proxy?finiteLimit(process.env.VF_FREE_ROUTE_HUNTER_TIMEOUT_MS,60000,1000,180000):isLocalRoute(r)?localTimeoutMs:Math.max(500,Math.min(Number(process.env.VF_LLM_CLOUD_TIMEOUT_MS)||25000,60000));
     const attemptBudget=(proxy||isLocalRoute(r))?Math.max(1,deadline-clock()-reservedTime()):Infinity;
     const timeoutMs=Math.max(1,Math.min(Number(opts.timeoutMs)||defaultMs,defaultMs,attemptBudget,(cloudEdge?cloudDeadline:deadline)-clock()));
-    const out=await withOtelSpan('llm.provider.request',{
+    const invoke=()=>call(r,messages,{...opts,timeoutMs});
+    const out=opts.routeScope==='privateLocalOnly'?await invoke():await withOtelSpan('llm.provider.request',{
      'llm.provider':String(r.provider||'unknown'),
      'llm.route':String(r.name||'unknown'),
      'llm.model':String(r.model||'unknown'),
      'llm.timeout_ms':timeoutMs
-    },()=>call(r,messages,{...opts,timeoutMs}));
+    },invoke);
     opts.signal?.throwIfAborted();
     if(out?.offline||!String(out?.content||'').trim())throw Object.assign(new Error('Keine echte Modellantwort'),{code:'INVALID_RESPONSE'});
+    if(opts.requirePlanEvidence && !validateCompletionEvidence(out.completionEvidence)){
+     throw Object.assign(new Error('Initialplan ohne gültigen kostenlosen Modellnachweis'),{code:'INVALID_RESPONSE'});
+    }
     success(r,out,clock()-started);
     return {...out,offline:false,failovers:attempted};
    }catch(e){
