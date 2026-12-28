@@ -19,7 +19,15 @@ let adminMetricsEnabled = false;
 const api = async (path, opts = {}) => {
   const res = await fetch(path, { headers: { 'Content-Type': 'application/json', ...(vfToken ? { Authorization: 'Bearer ' + vfToken } : {}) }, ...opts, body: opts.body ? JSON.stringify(opts.body) : undefined });
   const text = await res.text();
-  let data; try { data = JSON.parse(text); } catch { data = { error: text }; }
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    const html = res.headers.get('content-type')?.includes('text/html') || text.trimStart().startsWith('<');
+    data = { error: html || !text.trim()
+      ? `Der Hub liefert keine API-Antwort (HTTP ${res.status}). Bitte Hub-Adresse und Verbindung prüfen.`
+      : text };
+  }
   if (!res.ok && !data.error) data.error = `HTTP ${res.status}`;
   if (res.status === 401) { vfToken = ''; localStorage.removeItem('vf_token'); showLogin('Login erforderlich.'); }
   return data;

@@ -1087,3 +1087,11 @@ small { font-size: 12px; }
 .studio-download { min-height:44px; border-radius:10px; padding:10px 14px; color:#001f26; background:#5af5f1; border:0; font-weight:700; }.studio-download[hidden] { display:none; }
 .studio-details summary,.studio-workflow summary { cursor:pointer; min-height:44px; display:flex; align-items:center; color:#a9ecf2; }.studio-details form { display:grid; gap:8px; margin-top:16px; }
 @media(max-width:400px) { .studio-project-heading { flex-direction:column; }.studio-phase-icon { width:42px; height:42px; }.studio-phase { font-size:.7rem; } }
+
+@media (max-width: 480px) {
+  .resource-item { grid-template-columns: minmax(0, 1fr); }
+  .resource-icon { display: none; }
+}
+@media (max-width: 359px) {
+  .topbar .brand .logo-mark { display: none; }
+}
