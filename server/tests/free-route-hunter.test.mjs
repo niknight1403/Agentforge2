@@ -317,6 +317,10 @@ test('OpenRouter probe requires explicit zero cost and rejects refusal', async (
     [completion, 'INVALID_RESPONSE'],
     [{...completion, usage:{cost:0.01}}, 'INVALID_RESPONSE'],
     [{choices:[{message:{content:'pong',refusal:'denied'}}],usage:{cost:0}}, 'INVALID_RESPONSE'],
+    [{choices:[{message:{content:{text:'pong'}}}],usage:{cost:0}}, 'INVALID_RESPONSE'],
+    [{choices:[{message:{content:'pong',tool_calls:[{}]}}],usage:{cost:0}}, 'INVALID_RESPONSE'],
+    [{choices:[{finish_reason:'length',message:{content:'pong'}}],usage:{cost:0}}, 'INVALID_RESPONSE'],
+    [{choices:[{message:{content:[{type:'text',text:'pong'}]}}],usage:{cost:0}}, 'OK'],
     [{...completion, usage:{cost:0}}, 'OK']
   ]) {
     const result = await probeRoute(route,{fetchImpl:async (_url,opts)=>{

@@ -16,6 +16,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { db, now } from './db.mjs';
 import { forgeLog } from './keyforge.mjs';
+import { completionText } from './completion-text.mjs';
 import { scanFreeRoutes } from './free-route-cycle.mjs';
 
 // Optional-Spalten leise nachruesten: in frischen Installationen und in der
@@ -217,11 +218,7 @@ export async function probeRoute(route, { fetchImpl = fetch, timeoutMs = 15_000 
     if (res.ok) {
       try {
         const payload = await res.json();
-        const message = payload?.choices?.[0]?.message;
-        responseValid = message !== null
-          && typeof message === 'object'
-          && typeof message.content === 'string' && message.content.trim().length > 0
-          && !message.refusal && !payload.error
+        responseValid = completionText(payload) !== null
           && (route.provider !== 'openrouter' || payload.usage?.cost === 0);
       } catch { responseValid = false; }
     }

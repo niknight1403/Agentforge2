@@ -59,7 +59,11 @@ test('Scout decisions, session status and Villa chat reflect real persisted HTTP
   // temporary test database, so no upstream model or fake model is contacted.
   const base = `http://127.0.0.1:${server.address().port}`;
   const publicAudit = await auditQuantumHub({ baseUrl: base });
-  assert.equal(publicAudit.verdict, 'PUBLIC_HEALTH_ONLY');
+  // VF_TEST is a real HTTP/SQLite test runtime, never production evidence.
+  assert.equal(publicAudit.verdict, 'FAIL');
+  assert.equal(publicAudit.exitCode, 1);
+  assert.equal(publicAudit.health.ok, false);
+  assert.equal(publicAudit.health.testFixture, true);
   assert.equal(publicAudit.health.status, 200);
   assert.equal(publicAudit.providerInferenceVerified, false);
   assert.equal(publicAudit.mobileUiVerified, false);
@@ -71,6 +75,10 @@ test('Scout decisions, session status and Villa chat reflect real persisted HTTP
   assert.equal(denied.routeInventory, null);
   const inventory = await auditQuantumHub({ baseUrl: base, token: admin });
   assert.equal(inventory.authenticated, true);
+  assert.equal(inventory.verdict, 'FAIL');
+  assert.equal(inventory.exitCode, 1);
+  assert.equal(inventory.health.testFixture, true);
+  assert.equal(inventory.providerInferenceVerified, false);
   assert.equal(inventory.routeInventory.schemaOk, true);
   assert.ok(inventory.routeInventory.routes.length > 0);
   for (const route of inventory.routeInventory.routes) {
