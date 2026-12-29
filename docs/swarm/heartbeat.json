@@ -1,8 +1,8 @@
 {
-  "ok": true,
-  "checked_at": "2026-12-28T16:15:40Z",
+  "ok": false,
+  "checked_at": "2026-12-29T00:57:14Z",
   "provider": "openrouter",
   "model": "openrouter/free",
-  "latency_ms": 1070,
-  "ok_count": 1
+  "latency_ms": null,
+  "ok_count": 0
 }
