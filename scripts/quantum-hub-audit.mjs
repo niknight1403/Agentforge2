@@ -59,7 +59,8 @@ export async function auditQuantumHub({ baseUrl, expectedRoutes, token = '' }) {
   const out = {
     health: { status: health.status, ms: health.ms, ok: healthOk,
       version: /^\d+\.\d+\.\d+$/.test(h?.version || '') ? h.version : null,
-      enabledRoutes: routes, freeOnly: h?.llm?.freeOnly === true },
+      enabledRoutes: routes, freeOnly: h?.llm?.freeOnly === true,
+      testFixture: typeof h?.testFixture === 'boolean' ? h.testFixture : null },
     authenticated: false, routeInventory: null, providerInferenceVerified: false, mobileUiVerified: false
   };
   if (!token) return { ...out, verdict: healthOk ? 'PUBLIC_HEALTH_ONLY' : 'FAIL', exitCode: healthOk ? 0 : 1 };

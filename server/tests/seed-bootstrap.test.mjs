@@ -126,3 +126,26 @@ test('(5) valide Env -> SUPERADMIN angelegt, zweiter Aufruf aendert pwhash nicht
     restoreEnv(saved);
   }
 });
+
+test('production rejects invalid bootstrap on an empty database but preserves existing access', () => {
+  const saved = snapshotEnv();
+  clearUsers();
+  try {
+    process.env.NODE_ENV = 'production';
+    process.env.VF_ADMIN_EMAIL = 'invalid';
+    process.env.VF_ADMIN_PASSWORD = 'valid-test-password';
+    assert.throws(ensureSuperadmin, /Production-Start ohne Nutzer blockiert/);
+    process.env.VF_ADMIN_EMAIL = 'admin@example.com';
+    process.env.VF_ADMIN_PASSWORD = 'short';
+    assert.throws(ensureSuperadmin, /Production-Start ohne Nutzer blockiert/);
+    assert.equal(userCount(), 0);
+    process.env.VF_ADMIN_PASSWORD = 'valid-test-password';
+    const admin = ensureSuperadmin();
+    process.env.VF_ADMIN_PASSWORD = 'short';
+    assert.equal(ensureSuperadmin(), null);
+    assert.equal(db.prepare('SELECT pwhash FROM users WHERE id=?').get(admin.id).pwhash, admin.pwhash);
+  } finally {
+    restoreEnv(saved);
+    clearUsers();
+  }
+});

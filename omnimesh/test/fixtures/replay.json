@@ -1,0 +1,20 @@
+{
+  "api:model": [
+    {
+      "error": "HTTP_ERROR",
+      "status": 429,
+      "retryable": true
+    }
+  ],
+  "ollama:model": [
+    {
+      "value": {
+        "text": "Offline fixture: local fallback selected.",
+        "tokens": {
+          "input": 7,
+          "output": 7
+        }
+      }
+    }
+  ]
+}

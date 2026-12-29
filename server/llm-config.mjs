@@ -25,7 +25,8 @@ export function cascadeDefaults() {
   ...(process.env.VF_XAI_MODEL ? [['xAI','xai','https://api.x.ai/v1',process.env.VF_XAI_MODEL,'XAI_API_KEY',21]]:[]),
   ['Hugging Face','huggingface','https://router.huggingface.co/v1',process.env.VF_HF_MODEL||'openai/gpt-oss-120b:cerebras','HF_TOKEN',30],
   ['Ollama local','ollama',process.env.VF_LOCAL_LLM_URL||'http://127.0.0.1:11434/v1',process.env.VF_LOCAL_LLM_MODEL||'auto','',40],
-  ['Local reserve','lmstudio',process.env.VF_LOCAL_LLM_SECONDARY_URL||'http://127.0.0.1:1234/v1',process.env.VF_LOCAL_LLM_SECONDARY_MODEL||'auto','',41]
+  ['Local reserve','lmstudio',process.env.VF_LOCAL_LLM_SECONDARY_URL||'http://127.0.0.1:1234/v1',process.env.VF_LOCAL_LLM_SECONDARY_MODEL||'auto','',41],
+  ...(process.env.VF_LOCAL_LLM_TERTIARY_URL && isPrivateLocalRoute({provider:'llamacpp',base_url:process.env.VF_LOCAL_LLM_TERTIARY_URL}) ? [['Local llama.cpp','llamacpp',process.env.VF_LOCAL_LLM_TERTIARY_URL,process.env.VF_LOCAL_LLM_TERTIARY_MODEL||'auto','',42]] : [])
  ].map(([name,provider,base_url,model,key_env,priority])=>({name:`Cascade: ${name}`,provider,base_url,model,key_env,priority}));
 }
 /**
@@ -58,7 +59,7 @@ export function syncCascadeRoutes() {
   // Existing rows (including disabled rows) are an administrator decision.
   const existing=db.prepare('SELECT id,name,model FROM routes WHERE name=? OR (base_url=? AND model=?)').get(r.name,r.base_url,r.model);
   if(existing){
-   const names={'Cascade: Vercel AI Gateway':['VF_VERCEL_AI_GATEWAY_MODEL'],'Cascade: Gemini':['VF_GEMINI_MODEL'],'Cascade: Cerebras':['VF_CEREBRAS_MODEL'],'Cascade: Groq':['VF_GROQ_MODEL'],'Cascade: Mistral':['VF_MISTRAL_MODEL'],'Cascade: Hugging Face':['VF_HF_MODEL'],'Cascade: xAI':['VF_XAI_MODEL'],'Cascade: Ollama local':['VF_LOCAL_LLM_URL','VF_LOCAL_LLM_MODEL'],'Cascade: Local reserve':['VF_LOCAL_LLM_SECONDARY_URL','VF_LOCAL_LLM_SECONDARY_MODEL']};
+   const names={'Cascade: Vercel AI Gateway':['VF_VERCEL_AI_GATEWAY_MODEL'],'Cascade: Gemini':['VF_GEMINI_MODEL'],'Cascade: Cerebras':['VF_CEREBRAS_MODEL'],'Cascade: Groq':['VF_GROQ_MODEL'],'Cascade: Mistral':['VF_MISTRAL_MODEL'],'Cascade: Hugging Face':['VF_HF_MODEL'],'Cascade: xAI':['VF_XAI_MODEL'],'Cascade: Ollama local':['VF_LOCAL_LLM_URL','VF_LOCAL_LLM_MODEL'],'Cascade: Local reserve':['VF_LOCAL_LLM_SECONDARY_URL','VF_LOCAL_LLM_SECONDARY_MODEL'],'Cascade: Local llama.cpp':['VF_LOCAL_LLM_TERTIARY_URL','VF_LOCAL_LLM_TERTIARY_MODEL']};
    const staleDefault=(r.name==='Cascade: Gemini'&&['auto','gemini-2.0-flash','gemini-3.5-flash-lite'].includes(existing.model)&&!process.env.VF_GEMINI_MODEL)||(r.name==='Cascade: Cerebras'&&existing.model==='llama-3.3-70b'&&!process.env.VF_CEREBRAS_MODEL)||(r.name==='Cascade: Groq'&&existing.model==='llama-3.3-70b-versatile'&&(!process.env.VF_GROQ_MODEL||process.env.VF_GROQ_MODEL==='llama-3.3-70b-versatile'));
    if(existing.name===r.name&&((names[r.name]||[]).some(k=>process.env[k])||staleDefault))db.prepare('UPDATE routes SET base_url=?,model=? WHERE id=?').run(r.base_url,r.model,existing.id);
    continue;
@@ -85,6 +86,12 @@ export function isLocalRoute(r) {
   const url = new URL(r?.base_url || '');
   return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password && !url.search && !url.hash && LOOPBACK_HOSTS.has(url.hostname.toLowerCase());
  } catch { return false; }
+}
+// Private requests accept only explicit local inference runtimes at numeric
+// loopback addresses, never generic gateways, DNS names or remote Ollama.
+export function isPrivateLocalRoute(r) {
+ if(!['ollama','lmstudio','llamacpp'].includes(String(r?.provider||'').toLowerCase())||!isLocalRoute(r))return false;
+ try { const host=new URL(r.base_url).hostname; return ['127.0.0.1','[::1]'].includes(host); } catch { return false; }
 }
 export function isTrustedSelfHostedRoute(r) {
  if (!['ollama', 'lmstudio'].includes(String(r?.provider || '').toLowerCase())) return false;

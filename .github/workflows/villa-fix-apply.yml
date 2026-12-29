@@ -11,14 +11,18 @@ on:
 
 permissions:
   contents: write
-  actions: write
+
 
 concurrency:
   group: villa-fix-apply
   cancel-in-progress: false
 
 jobs:
-  apply:
+  prepare:
+    if: github.ref == 'refs/heads/main'
+    outputs:
+      p36: ${{ steps.payload.outputs.p36 }}
+      p40: ${{ steps.payload.outputs.p40 }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -37,38 +41,75 @@ jobs:
       - name: Hub erreichbar?
         id: reach
         if: steps.gate.outputs.skip == 'false'
+        env:
+          VM_HOST: ${{ vars.ORACLE_VM_HOST || '92.5.177.159' }}
+          VM_PORT: ${{ vars.ORACLE_VM_PORT || '22' }}
         run: |
-          if timeout 8 bash -c 'cat < /dev/null > /dev/tcp/92.5.177.159/22' 2>/dev/null; then
+          [[ "$VM_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]{0,252}$ && "$VM_PORT" =~ ^[1-9][0-9]{0,4}$ ]] && (( VM_PORT <= 65535 )) || exit 2
+          if timeout 8 bash -c 'cat < /dev/null > /dev/tcp/$1/$2' _ "$VM_HOST" "$VM_PORT" 2>/dev/null; then
             echo "up=true" >> "$GITHUB_OUTPUT"; echo "SSH erreichbar"
           else
-            echo "up=false" >> "$GITHUB_OUTPUT"; echo "SSH nicht erreichbar, spaeter erneut"
+            echo "::error::SSH nicht erreichbar"; exit 1
           fi
 
-      - name: Dateien schreiben und pruefen
-        if: steps.gate.outputs.skip == 'false' && steps.reach.outputs.up == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - id: payload
+        if: steps.reach.outputs.up == 'true'
         run: |
-          set -e
-          for V in 36 40; do
-            P="ops/villa-fixes/payload-$V.b64"
-            [ -f "$P" ] || { echo "Payload $V fehlt"; exit 1; }
-            gh workflow run villa-project-files.yml \
-              -f villa_id="$V" -f files_b64="$(cat "$P")" -f checks=build,test,smoke
-            echo "Schreibauftrag Villa $V gestartet"
-            sleep 20
+          for id in 36 40; do
+            data=$(tr -d '\r\n' < "ops/villa-fixes/payload-$id.b64")
+            [[ "$data" =~ ^[A-Za-z0-9+/]+=*$ ]] || exit 2
+            echo "p$id=$data" >> "$GITHUB_OUTPUT"
           done
-          sleep 120
-          gh workflow run villa-control.yml -f mode=verify_now -f ids=36,40 -f idea=""
-          echo "Abnahme im Hub gestartet"
 
-      - name: Markierung setzen
-        if: steps.gate.outputs.skip == 'false' && steps.reach.outputs.up == 'true'
-        run: |
+  apply36:
+    needs: prepare
+    if: needs.prepare.outputs.p36 != ''
+    permissions:
+      contents: read
+    uses: ./.github/workflows/villa-project-files.yml
+    with:
+      villa_id: '36'
+      files_b64: ${{ needs.prepare.outputs.p36 }}
+    secrets:
+      ORACLE_SSH_KEY: ${{ secrets.ORACLE_SSH_KEY }}
+      ORACLE_SSH_KNOWN_HOSTS: ${{ secrets.ORACLE_SSH_KNOWN_HOSTS }}
+
+  apply40:
+    needs: [prepare, apply36]
+    if: needs.prepare.outputs.p40 != ''
+    permissions:
+      contents: read
+    uses: ./.github/workflows/villa-project-files.yml
+    with:
+      villa_id: '40'
+      files_b64: ${{ needs.prepare.outputs.p40 }}
+    secrets:
+      ORACLE_SSH_KEY: ${{ secrets.ORACLE_SSH_KEY }}
+      ORACLE_SSH_KNOWN_HOSTS: ${{ secrets.ORACLE_SSH_KNOWN_HOSTS }}
+
+  verify:
+    needs: apply40
+    permissions:
+      contents: read
+    uses: ./.github/workflows/villa-control.yml
+    with:
+      ids: '36,40'
+    secrets:
+      ORACLE_SSH_KEY: ${{ secrets.ORACLE_SSH_KEY }}
+      ORACLE_SSH_KNOWN_HOSTS: ${{ secrets.ORACLE_SSH_KNOWN_HOSTS }}
+
+  mark:
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          git fetch origin main
+          git diff --exit-code HEAD origin/main -- ops/villa-fixes .github/workflows/villa-*.yml
           git config user.name "villa-fix"
           git config user.email "villa-fix@users.noreply.github.com"
-          printf '%s\n' "angewendet $(date -u +%Y-%m-%dT%H:%M:%SZ) fuer Villa 36 und 40" > ops/villa-fixes/.applied
+          echo "Verified $GITHUB_SHA in run $GITHUB_RUN_ID" > ops/villa-fixes/.applied
           git add ops/villa-fixes/.applied
-          git commit -m "ops: Villa-Fixes 36/40 angewendet" || true
-          git pull --rebase origin main || true
-          git push origin HEAD:main || true
+          git commit -m "ops: Villa-Fixes 36/40 verifiziert"
+          git rebase origin/main
+          git push origin HEAD:main

@@ -1,0 +1,105 @@
+[
+  {
+    "id": "api",
+    "kind": "llm_api",
+    "endpoint_env": "OMNIMESH_LLM_URL",
+    "capabilities": [
+      "text",
+      "summarize",
+      "verify"
+    ],
+    "max_concurrency": 2,
+    "timeout_ms": 15000,
+    "cost_tier": "free",
+    "trust_level": "trusted",
+    "model": "configured-model",
+    "auth_env": "OMNIMESH_LLM_KEY"
+  },
+  {
+    "id": "ollama",
+    "kind": "ollama_local",
+    "endpoint_env": "OMNIMESH_OLLAMA_URL",
+    "capabilities": [
+      "text",
+      "summarize",
+      "verify"
+    ],
+    "max_concurrency": 2,
+    "timeout_ms": 15000,
+    "cost_tier": "local",
+    "trust_level": "trusted",
+    "model": "qwen2.5:3b"
+  },
+  {
+    "id": "ollama-remote",
+    "kind": "ollama_remote",
+    "endpoint_env": "OMNIMESH_REMOTE_OLLAMA_URL",
+    "capabilities": [
+      "text",
+      "summarize"
+    ],
+    "max_concurrency": 2,
+    "timeout_ms": 15000,
+    "cost_tier": "free",
+    "trust_level": "trusted",
+    "model": "configured-model"
+  },
+  {
+    "id": "gpu",
+    "kind": "gpu_worker",
+    "endpoint_env": "OMNIMESH_GPU_URL",
+    "capabilities": [
+      "text",
+      "summarize"
+    ],
+    "max_concurrency": 2,
+    "timeout_ms": 15000,
+    "cost_tier": "free",
+    "trust_level": "trusted",
+    "auth_env": "OMNIMESH_GPU_KEY"
+  },
+  {
+    "id": "documents",
+    "kind": "mcp_stdio_or_http",
+    "endpoint_env": "OMNIMESH_MCP_URL",
+    "capabilities": [
+      "documents"
+    ],
+    "max_concurrency": 2,
+    "timeout_ms": 15000,
+    "cost_tier": "free",
+    "trust_level": "trusted",
+    "transport": "http",
+    "tools": [
+      "document_lookup"
+    ]
+  },
+  {
+    "id": "catalog",
+    "kind": "tool_runner",
+    "endpoint_env": "OMNIMESH_CATALOG_URL",
+    "capabilities": [
+      "catalog"
+    ],
+    "max_concurrency": 2,
+    "timeout_ms": 15000,
+    "cost_tier": "free",
+    "trust_level": "trusted",
+    "tools": [
+      "catalog_lookup"
+    ]
+  },
+  {
+    "id": "public-gpu",
+    "kind": "gpu_worker",
+    "endpoint_env": "OMNIMESH_PUBLIC_GPU_URL",
+    "capabilities": [
+      "draft",
+      "text"
+    ],
+    "max_concurrency": 1,
+    "timeout_ms": 4000,
+    "cost_tier": "free",
+    "trust_level": "untrusted_quarantine"
+  }
+]

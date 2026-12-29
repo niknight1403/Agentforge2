@@ -26,6 +26,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.text.KeyboardOptions
+import dev.villaforge.app.net.HubClient
 import dev.villaforge.app.ui.MainViewModel
 import dev.villaforge.app.ui.UiState
 import dev.villaforge.app.ui.theme.TextMuted
@@ -39,7 +40,7 @@ import dev.villaforge.app.ui.theme.TextMuted
 @Composable
 fun LoginScreen(state: UiState, viewModel: MainViewModel) {
     var mail by rememberSaveable { mutableStateOf(viewModel.loggedInEmail) }
-    var pw by rememberSaveable { mutableStateOf("") }
+    var pw by remember { mutableStateOf("") }
     /* Sprint 27: Passwort bei Bedarf im Klartext pruefen. */
     var showPw by rememberSaveable { mutableStateOf(false) }
 
@@ -79,5 +80,22 @@ fun LoginScreen(state: UiState, viewModel: MainViewModel) {
         ) { Text(if (state.busy) "Melde an …" else "Anmelden") }
         Spacer(Modifier.height(12.dp))
         Text("Hub: ${state.serverUrl}", style = muted(), color = TextMuted)
+        HubChoice(state, viewModel)
+    }
+}
+
+@Composable
+internal fun HubChoice(state: UiState, viewModel: MainViewModel) {
+    val render = state.serverUrl == HubClient.RENDER_BASE
+    if (!render && state.serverUrl != HubClient.DEFAULT_BASE) return
+    Text(
+        "Der Render-Hub hat eine eigene Anmeldung und temporären Speicher. " +
+            "Oracle-Villen bleiben auf dem ursprünglichen Hub. Ein Wechsel schließt offene Entwürfe.",
+        style = muted(), color = TextMuted
+    )
+    TextButton(onClick = {
+        viewModel.saveServerUrl(if (render) HubClient.DEFAULT_BASE else HubClient.RENDER_BASE)
+    }) {
+        Text(if (render) "Zum ursprünglichen Hub wechseln" else "Zum Render-Hub wechseln")
     }
 }

@@ -1,0 +1,5 @@
+{
+  "mode": "cascade",
+  "capability": "text",
+  "prompt": "Summarize this public example."
+}
