@@ -83,6 +83,7 @@ fun SettingsScreen(state: UiState, viewModel: MainViewModel, onCapabilities: () 
             Button(onClick = { viewModel.saveServerUrl(url) }, modifier = Modifier.fillMaxWidth()) { Text("Verbinden") }
             Spacer(Modifier.padding(4.dp))
             OutlinedButton(onClick = { viewModel.pingHub() }, modifier = Modifier.fillMaxWidth()) { Text("Verbindung testen") }
+            HubChoice(state, viewModel)
             /* Sprint 35: Standard-Adresse wiederherstellen. */
             Spacer(Modifier.padding(4.dp))
             OutlinedButton(
@@ -100,7 +101,7 @@ fun SettingsScreen(state: UiState, viewModel: MainViewModel, onCapabilities: () 
                 style = muted(), color = TextMuted
             )
             var loginMail by rememberSaveable { mutableStateOf(viewModel.loggedInEmail) }
-            var loginPw by rememberSaveable { mutableStateOf("") }
+            var loginPw by remember { mutableStateOf("") }
             OutlinedTextField(value = loginMail, onValueChange = { loginMail = it }, label = { Text("E-Mail") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(
                 value = loginPw, onValueChange = { loginPw = it }, label = { Text("Passwort") }, singleLine = true,
