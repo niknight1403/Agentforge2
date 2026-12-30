@@ -20,7 +20,7 @@ import { pipeline } from 'node:stream';
 import { createMasterControl } from './master-control.mjs';
 import { readFileSync, existsSync, statSync, closeSync, createReadStream as createReadStreamFromFd } from 'node:fs';
 import { extname, join, resolve } from 'node:path';
-import { db, now } from './db.mjs';
+import { db, now, cloudStorage } from './db.mjs';
 import { telemetrySummary } from './telemetry.mjs';
 import { estimateTaskEta, MAX_TASK_SAMPLE_MS } from './task-eta.mjs';
 import { listVillas, parseVillaPage } from './villa-list.mjs';
@@ -757,6 +757,10 @@ async function api(req, res, url) {
     const result = await handleMcpAdminRequest({ method: m, pathname: p, body, isAdmin: true });
     res.setHeader('Cache-Control', 'no-store');
     return json(res, result.status, result.body);
+  }
+  if (p === '/api/admin/storage' && m === 'GET') {
+    if(!isAdmin)return json(res,403,{error:'Administrator role required.'});
+    return json(res,200,cloudStorage?.status??{enabled:false});
   }
   if (p === '/api/admin/metrics' && m === 'GET') { if(!isAdmin)return json(res,needAuth?401:403,{error:'Administrator role required.'}); return json(res,200,await collectAdminMetrics()); }
   // Live-Dashboard (Stufe 1): statisches Geruest ohne Daten, Daten nur mit Token.
@@ -2175,11 +2179,15 @@ server.listen(PORT, HOST, () => {
   log(`Hub laeuft auf http://${HOST}:${listeningPort}`);
   log(`UI:      http://localhost:${listeningPort}/`);
   log(`Health:  http://localhost:${listeningPort}/api/health`);
+  if(cloudStorage){
+    setInterval(()=>cloudStorage.flush(db),120000).unref();
+  }
   if(process.env.VF_CATALOG_REVIEW==='1'){
     log('Villa review: automatic background jobs disabled');
     if(process.env.VF_IMPORT_GITHUB_VILLAS==='1'){
       Promise.all([import('./villa-checkout.mjs'),import('./project-verification.mjs')])
         .then(([source,project])=>source.importTrees(db,project.ownProjectDir,setSource,log))
+        .then(()=>cloudStorage?.flush(db))
         .catch(()=>logError('GitHub import unavailable'));
     }
     return;
@@ -2377,12 +2385,12 @@ for (const sig of ['SIGINT', 'SIGTERM']) {
       logError('MCP-Runtimes konnten nicht vollstaendig geschlossen werden:', err?.code || err?.message || err);
     });
     server.close(() => {
-      Promise.resolve(mcpShutdown).finally(() => {
+      Promise.allSettled([mcpShutdown,cloudStorage?.close(db)]).finally(() => {
         log('Server geschlossen.');
         process.exit(0);
       });
     });
     // Notbremse, falls Verbindungen nicht schliessen.
-    setTimeout(() => process.exit(0), 5000).unref();
+    setTimeout(() => process.exit(0), cloudStorage ? 25000 : 5000).unref();
   });
 }
