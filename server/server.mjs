@@ -31,7 +31,8 @@ import { masterChat, masterHistory } from './master.mjs';
 import { reapZombies } from './agents.mjs';
 import { userStore, usersExist, userForRequest, userForToken, verifyPassword, createSession, destroyToken, upsertUser, publicUser, quotaLeft, FREE_DAILY_TOKENS, loginBlockedFor, recordLoginFailure, clearLoginFailures, ensureSuperadmin, isAdmin as checkIsAdmin } from './auth.mjs';
 import { buildListVilla } from './list-studio.mjs';
-import { createVilla, runAgent, orchestrate, stopVilla, isRunning, extendVillaRunToCompletion, executeTaskOnce, TOOL_SPECS, toolSpecs, memoryContext, setSource, analyzeProject, refreshAgentPrompts, PROMPT_VERSION, ROLES, runTool } from './agents.mjs';
+import { attachRepositories } from './villa-sources.mjs';
+import { insertAgent, createVilla, runAgent, orchestrate, stopVilla, isRunning, extendVillaRunToCompletion, executeTaskOnce, TOOL_SPECS, toolSpecs, memoryContext, setSource, analyzeProject, refreshAgentPrompts, PROMPT_VERSION, ROLES, runTool } from './agents.mjs';
 import { packState, packSummary, setPackEnabled } from './packs.mjs';
 import { resumePendingVillas } from './resume.mjs';
 import { schedulerStatus, villaRanking, enqueueVillas, configureScheduler, scheduleVilla, cancelScheduledVilla} from './scheduler.mjs';
@@ -141,6 +142,10 @@ initGatewayStore();
 initObservabilityStore();
 try {
   const admin = ensureSuperadmin();
+  if (process.env.VF_IMPORT_GITHUB_VILLAS === '1') {
+    if (admin?.role !== 'SUPERADMIN' || process.env.VF_OPEN_MODE === '1') throw Error('Closed admin hub required');
+    log('GitHub-Villen', JSON.stringify(attachRepositories(db,Number(admin.id),insertAgent)));
+  }
   if (admin) log('Superadmin-Bootstrap aus Deployment-Secrets abgeschlossen.');
   else log('Kein Admin-Bootstrap: VF_ADMIN_EMAIL/VF_ADMIN_PASSWORD sind nicht gesetzt.');
 } catch (err) {
@@ -1210,6 +1215,13 @@ async function api(req, res, url) {
       page, includeAll: openMode || isAdmin, ownerId: Number(user?.id || 0),
       scheduler: schedulerStatus(), isRunning, concurrency: process.env.VF_MAX_CONCURRENCY
     });
+    if(isAdmin && process.env.VF_IMPORT_GITHUB_VILLAS === '1'){
+      const sources=new Map(db.prepare('SELECT * FROM villa_sources').all().map(row=>[row.villa_id,row]));
+      for(const item of items){
+        const source=sources.get(item.id);
+        if(source)item.githubSource={repo:source.repo,sha:source.revision};
+      }
+    }
     if (nextCursor !== null) res.setHeader('X-Next-Cursor', nextCursor);
     return json(res, 200, items);
   }
@@ -2162,6 +2174,10 @@ server.listen(PORT, HOST, () => {
   log(`Hub laeuft auf http://${HOST}:${listeningPort}`);
   log(`UI:      http://localhost:${listeningPort}/`);
   log(`Health:  http://localhost:${listeningPort}/api/health`);
+  if(process.env.VF_CATALOG_REVIEW==='1'){
+    log('Villa review: automatic background jobs disabled');
+    return;
+  }
   const usageLoop=setInterval(()=>flushStripeUsage().catch(error=>logError('Stripe usage outbox:',error?.code||error?.name||'ERROR')),30_000); usageLoop.unref();
   // Alerting-Agent: gescheiterte Workflows isolieren, begrenzt neu einreihen, sonst eskalieren.
   let dlqLoop=null;

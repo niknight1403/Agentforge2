@@ -1,3 +1,4 @@
+import { nativeOrigin, nativeTags, nativeChat, localChatModel } from './local-ollama.mjs';
 import { generateText, Output } from 'ai';
 import { forgeLog } from './keyforge.mjs';
 import { db, now } from './db.mjs';
@@ -304,6 +305,7 @@ async function callOpenAiCompatibleRaw(route, messages, opts) {
   const hunterPolicy = hunter && hunterRequestPolicy(hunter, { allowPaidFallback: opts.allowPaidFallback,
     preferredModel: opts.preferredModel, freeOnly: freeOnlyEnabled(), budgetAllowsPaid: tokenBudgetStatus().paidRoutesAllowed });
   if (hunterPolicy) Object.assign(headers, hunterPolicy.headers);
+  const native=(!key&&!hunterPolicy)?nativeOrigin(route):null;
   let selectedModel=hunterPolicy?.model || route.model;
   if(selectedModel==='auto' && !hunterPolicy) {
     const found=localModels.get(route.base_url);
@@ -311,16 +313,22 @@ async function callOpenAiCompatibleRaw(route, messages, opts) {
     else {
       const discoveryTimeout=AbortSignal.timeout(Math.min(timeoutMs,1500));
       const models=await fetch(`${route.base_url.replace(/\/$/,'')}/models`,{headers,signal:AbortSignal.any([requestSignal,discoveryTimeout]),redirect:'error'});
+      if(native && [404,405].includes(models.status)){
+        await models.body?.cancel();
+        selectedModel=await nativeTags(native,requestSignal);
+      }else{
       if(!models.ok)throw Object.assign(new Error('Local model discovery failed'),{status:models.status});
       const data=await models.json();
       const list=(data.data||[]).filter(m=>typeof m.id==='string');
       const preferred=route.provider==='gemini'?list.find(m=>/gemini.*flash/i.test(m.id)&&!/image|tts|audio/i.test(m.id)):list[0];
-      selectedModel=preferred?.id;
+      selectedModel=native?localChatModel(list.map(m=>m.id)):preferred?.id;
+      }
       if(route.provider==='gemini')selectedModel=selectedModel?.replace(/^models\//,'');
       if(!selectedModel)throw Object.assign(new Error('No local model loaded'),{code:'NO_LOCAL_MODEL'});
       localModels.set(route.base_url,{id:selectedModel,until:Date.now()+60000});
     }
   }
+  if(native && !localChatModel([selectedModel])) throw Object.assign(new Error('Local chat model required'),{code:'NO_LOCAL_MODEL'});
   const body = {
     model: selectedModel,
     messages,
@@ -332,13 +340,18 @@ async function callOpenAiCompatibleRaw(route, messages, opts) {
      Aufruf auf einem Remote-Knoten 10-30s Modell-Ladezeit. */
   if (String(route.base_url || '').includes(':11434')) body.keep_alive = -1;
 
-  const res = await fetch(`${route.base_url.replace(/\/$/, '')}/chat/completions`, {
+  let res = await fetch(`${route.base_url.replace(/\/$/, '')}/chat/completions`, {
     method: 'POST',
     headers,
     body: JSON.stringify(body),
     signal: requestSignal,
     redirect: 'error'
   });
+  if(native && [404,405].includes(res.status) && localChatModel([selectedModel])){
+    await res.body?.cancel();
+    localModels.delete(route.base_url);
+    res=await nativeChat(native,body,requestSignal);
+  }
   if (!res.ok) {
     await res.body?.cancel().catch(()=>{});
     const retry=res.headers.get('retry-after');

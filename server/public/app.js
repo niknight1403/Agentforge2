@@ -205,7 +205,9 @@ const statusLabel = (status) => ({ RUNNING: 'läuft', WAITING_FOR_MODEL: 'wartet
 
 function villaCardHtml(v, controls = false) {
   const active = v.status === 'RUNNING' || v.status === 'WAITING_FOR_MODEL' || v.executing || v.queued;
-  const control = controls ? `<button type="button" class="villa-control ${active ? 'stop' : 'start'}" data-villa-control="${Number(v.id)}" data-active="${active ? '1' : '0'}" aria-label="${active ? 'Villa stoppen' : 'Villa starten'}">${active ? '■ Stoppen' : '▶ Starten'}</button>` : '';
+  const source=v.githubSource;
+  const linked=source && /^villaforge-[a-z0-9-]+$/.test(source.repo) && /^[a-f0-9]{40}$/.test(source.sha);
+  const control = controls && linked && !active ? `<a class="villa-control" href="https://github.com/niknight1403/${source.repo}/tree/${source.sha}" target="_blank" rel="noopener noreferrer" aria-label="Quellcode von ${esc(v.name)} öffnen">GitHub ↗</a>` : controls ? `<button type="button" class="villa-control ${active ? 'stop' : 'start'}" data-villa-control="${Number(v.id)}" data-active="${active ? '1' : '0'}" aria-label="${active ? 'Villa stoppen' : 'Villa starten'}">${active ? '■ Stoppen' : '▶ Starten'}</button>` : '';
   const retrySeconds = Math.max(0, Math.ceil((Number(v.retry?.nextRetryAt || 0) - Date.now()) / 1000));
   const state = v.retry ? `Modell-Retry in ${retrySeconds}s` : v.executing ? 'arbeitet' : v.queued ? 'wartet' : statusLabel(v.status);
   return `<div class="villa-entry${controls ? ' with-controls' : ''}"><button type="button" class="villa-card" data-id="${Number(v.id)}"><span class="villa-card-copy"><b>${esc(v.name)}</b><small>${esc((v.idea || '').slice(0, 105))}</small></span><span class="villa-card-state"><span class="badge status ${esc(v.status)}">${esc(state)}</span><span class="chev">›</span></span></button>${control}</div>`;
