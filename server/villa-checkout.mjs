@@ -19,18 +19,28 @@ export async function materialize(entry,dest){
   if((await git('rev-parse','FETCH_HEAD')).trim()!==entry.sha)throw Error('Revision mismatch');
   const files=(await git('ls-tree','-rlz',entry.sha)).split('\0').filter(Boolean);
   let total=0;
+  const excluded=[];
   if(!files.length||files.length>20000)throw Error('Invalid tree size');
   for(const line of files){
+   if(/^(120000 blob|160000 commit) [a-f0-9]{40} +(?:[0-9]+|-)\t/.test(line)){
+    excluded.push(line.slice(line.indexOf('\t')+1));continue;
+   }
    const match=/^100(?:644|755) blob [a-f0-9]{40} +([0-9]+)\t(.+)$/u.exec(line);
    if(!match||match[2].split('/').some(s=>!s||/^\.{1,2}$|^\.git$/i.test(s)))throw Error('Unsupported tree entry');
    total+=Number(match[1]);
    if(total>100*1024*1024)throw Error('Source too large');
   }
-  await git('checkout','-q','--detach',entry.sha);
+  if(excluded.length===files.length)throw Error('No regular files');
+  await git('read-tree',entry.sha);
+  for(let i=0;i<excluded.length;i+=50){
+   await git('update-index','--force-remove','--',...excluded.slice(i,i+50));
+  }
+  await git('checkout-index','--all');
+  if(excluded.length)console.log('Excluded links or submodules',entry.repo,excluded.length);
   await rm(join(temp,'.git'),{recursive:true,force:true});
   if(await lstat(dest).catch(e=>{if(e.code!=='ENOENT')throw e;}))throw Error('Existing workspace');
   await rename(temp,dest);
-  return files.length;
+  return files.length-excluded.length;
  }finally{await rm(temp,{recursive:true,force:true});}
 }
 
