@@ -2,6 +2,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 
+export const cloudStorage=process.env.VF_STORAGE_ENABLED==='1'
+ ? await (await import('./cloud-storage.mjs')).connectStorage() : null;
 const DB_PATH = process.env.VF_DB || resolve(process.cwd(), 'server/data/villaforge.db');
 mkdirSync(dirname(DB_PATH), { recursive: true });
 

@@ -20,7 +20,7 @@ import { pipeline } from 'node:stream';
 import { createMasterControl } from './master-control.mjs';
 import { readFileSync, existsSync, statSync, closeSync, createReadStream as createReadStreamFromFd } from 'node:fs';
 import { extname, join, resolve } from 'node:path';
-import { db, now } from './db.mjs';
+import { db, now, cloudStorage } from './db.mjs';
 import { telemetrySummary } from './telemetry.mjs';
 import { estimateTaskEta, MAX_TASK_SAMPLE_MS } from './task-eta.mjs';
 import { listVillas, parseVillaPage } from './villa-list.mjs';
@@ -31,7 +31,8 @@ import { masterChat, masterHistory } from './master.mjs';
 import { reapZombies } from './agents.mjs';
 import { userStore, usersExist, userForRequest, userForToken, verifyPassword, createSession, destroyToken, upsertUser, publicUser, quotaLeft, FREE_DAILY_TOKENS, loginBlockedFor, recordLoginFailure, clearLoginFailures, ensureSuperadmin, isAdmin as checkIsAdmin } from './auth.mjs';
 import { buildListVilla } from './list-studio.mjs';
-import { createVilla, runAgent, orchestrate, stopVilla, isRunning, extendVillaRunToCompletion, executeTaskOnce, TOOL_SPECS, toolSpecs, memoryContext, setSource, analyzeProject, refreshAgentPrompts, PROMPT_VERSION, ROLES, runTool } from './agents.mjs';
+import { attachRepositories } from './villa-sources.mjs';
+import { insertAgent, createVilla, runAgent, orchestrate, stopVilla, isRunning, extendVillaRunToCompletion, executeTaskOnce, TOOL_SPECS, toolSpecs, memoryContext, setSource, analyzeProject, refreshAgentPrompts, PROMPT_VERSION, ROLES, runTool } from './agents.mjs';
 import { packState, packSummary, setPackEnabled } from './packs.mjs';
 import { resumePendingVillas } from './resume.mjs';
 import { schedulerStatus, villaRanking, enqueueVillas, configureScheduler, scheduleVilla, cancelScheduledVilla} from './scheduler.mjs';
@@ -141,6 +142,10 @@ initGatewayStore();
 initObservabilityStore();
 try {
   const admin = ensureSuperadmin();
+  if (process.env.VF_IMPORT_GITHUB_VILLAS === '1') {
+    if (admin?.role !== 'SUPERADMIN' || process.env.VF_OPEN_MODE === '1') throw Error('Closed admin hub required');
+    log('GitHub-Villen', JSON.stringify(attachRepositories(db,Number(admin.id),insertAgent)));
+  }
   if (admin) log('Superadmin-Bootstrap aus Deployment-Secrets abgeschlossen.');
   else log('Kein Admin-Bootstrap: VF_ADMIN_EMAIL/VF_ADMIN_PASSWORD sind nicht gesetzt.');
 } catch (err) {
@@ -481,6 +486,7 @@ async function api(req, res, url) {
     const { statfsSync } = await import('node:fs');
     const { execFileSync } = await import('node:child_process');
     const svcStatus = (name) => {
+      if (!existsSync('/run/systemd/system')) return 'unbekannt';
       try {
         return execFileSync('systemctl', ['is-active', name], { timeout: 3000 }).toString().trim();
       } catch (e) {
@@ -751,6 +757,10 @@ async function api(req, res, url) {
     const result = await handleMcpAdminRequest({ method: m, pathname: p, body, isAdmin: true });
     res.setHeader('Cache-Control', 'no-store');
     return json(res, result.status, result.body);
+  }
+  if (p === '/api/admin/storage' && m === 'GET') {
+    if(!isAdmin)return json(res,403,{error:'Administrator role required.'});
+    return json(res,200,cloudStorage?.status??{enabled:false});
   }
   if (p === '/api/admin/metrics' && m === 'GET') { if(!isAdmin)return json(res,needAuth?401:403,{error:'Administrator role required.'}); return json(res,200,await collectAdminMetrics()); }
   // Live-Dashboard (Stufe 1): statisches Geruest ohne Daten, Daten nur mit Token.
@@ -1210,6 +1220,13 @@ async function api(req, res, url) {
       page, includeAll: openMode || isAdmin, ownerId: Number(user?.id || 0),
       scheduler: schedulerStatus(), isRunning, concurrency: process.env.VF_MAX_CONCURRENCY
     });
+    if(isAdmin && process.env.VF_IMPORT_GITHUB_VILLAS === '1'){
+      const sources=new Map(db.prepare('SELECT * FROM villa_sources').all().map(row=>[row.villa_id,row]));
+      for(const item of items){
+        const source=sources.get(item.id);
+        if(source)item.githubSource={repo:source.repo,sha:source.revision};
+      }
+    }
     if (nextCursor !== null) res.setHeader('X-Next-Cursor', nextCursor);
     return json(res, 200, items);
   }
@@ -2162,6 +2179,19 @@ server.listen(PORT, HOST, () => {
   log(`Hub laeuft auf http://${HOST}:${listeningPort}`);
   log(`UI:      http://localhost:${listeningPort}/`);
   log(`Health:  http://localhost:${listeningPort}/api/health`);
+  if(cloudStorage){
+    setInterval(()=>cloudStorage.flush(db),120000).unref();
+  }
+  if(process.env.VF_CATALOG_REVIEW==='1'){
+    log('Villa review: automatic background jobs disabled');
+    if(process.env.VF_IMPORT_GITHUB_VILLAS==='1'){
+      Promise.all([import('./villa-checkout.mjs'),import('./project-verification.mjs')])
+        .then(([source,project])=>source.importTrees(db,project.ownProjectDir,setSource,log))
+        .then(()=>cloudStorage?.flush(db))
+        .catch(()=>logError('GitHub import unavailable'));
+    }
+    return;
+  }
   const usageLoop=setInterval(()=>flushStripeUsage().catch(error=>logError('Stripe usage outbox:',error?.code||error?.name||'ERROR')),30_000); usageLoop.unref();
   // Alerting-Agent: gescheiterte Workflows isolieren, begrenzt neu einreihen, sonst eskalieren.
   let dlqLoop=null;
@@ -2355,12 +2385,12 @@ for (const sig of ['SIGINT', 'SIGTERM']) {
       logError('MCP-Runtimes konnten nicht vollstaendig geschlossen werden:', err?.code || err?.message || err);
     });
     server.close(() => {
-      Promise.resolve(mcpShutdown).finally(() => {
+      Promise.allSettled([mcpShutdown,cloudStorage?.close(db)]).finally(() => {
         log('Server geschlossen.');
         process.exit(0);
       });
     });
     // Notbremse, falls Verbindungen nicht schliessen.
-    setTimeout(() => process.exit(0), 5000).unref();
+    setTimeout(() => process.exit(0), cloudStorage ? 25000 : 5000).unref();
   });
 }
