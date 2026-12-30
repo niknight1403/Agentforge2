@@ -226,7 +226,7 @@ jobs:
       - name: Produktive kostenlose LLM-Kette prüfen
         env:
           VF_SMOKE_BASE_URL: https://agentforge2-hub.onrender.com
-          VF_SMOKE_REQUIRE_OMNIROUTE: '1'
+          VF_SMOKE_REQUIRE_OPENROUTER_ONLY: '1'
           VF_SMOKE_EXPECTED_COMMIT: ${{ steps.build-meta.outputs.build_sha }}
           VF_ADMIN_EMAIL: ${{ secrets.VF_ADMIN_EMAIL }}
           VF_ADMIN_PASSWORD: ${{ secrets.VF_ADMIN_PASSWORD }}

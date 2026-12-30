@@ -38,11 +38,15 @@ test('additional provider RPM overrides are bounded and do not enable paid route
 });
 
 test('Kontingent-Schluessel: modellweite Anbieter trennen Modelle, kontoweite teilen einen Topf', async () => {
-  const { providerCircuitKey, routeLimitScope } = await import('../llm.mjs');
+  const { providerCircuitKey, providerRateLimitKey, routeLimitScope } = await import('../llm.mjs');
   const groq = (model) => ({ provider: 'groq', base_url: 'https://api.groq.com/openai/v1', model, key_env: 'GROQ_API_KEY' });
   assert.equal(routeLimitScope(groq('openai/gpt-oss-120b')), 'model');
   assert.notEqual(providerCircuitKey(groq('openai/gpt-oss-120b')), providerCircuitKey(groq('openai/gpt-oss-20b')));
   const openrouter = (model) => ({ provider: 'openrouter', base_url: 'https://openrouter.ai/api/v1', model, key_env: 'OPENROUTER_API_KEY' });
+  const openrouterFreeA = openrouter('prime-intellect/intellect-4:free');
+  const openrouterFreeB = openrouter('recursive/flint-v1.1:free');
   assert.equal(routeLimitScope(openrouter('openrouter/free')), 'account');
-  assert.equal(providerCircuitKey(openrouter('a:free')), providerCircuitKey(openrouter('b:free')));
+  assert.notEqual(providerCircuitKey(openrouterFreeA), providerCircuitKey(openrouterFreeB),'A 429 for one allowlisted free model must not open another model circuit');
+  assert.equal(providerRateLimitKey(openrouterFreeA), providerRateLimitKey(openrouterFreeB),'OpenRouter free RPM remains account-wide');
+  assert.equal(providerCircuitKey(openrouter('not-allowlisted:free')),providerCircuitKey(openrouter('other-not-allowlisted:free')),'Unallowlisted aliases do not enter the circuit carve-out');
 });

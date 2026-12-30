@@ -4,9 +4,9 @@ import { parseEnv } from 'node:util';
 import { db } from './db.mjs';
 import { FREE_ROUTE_CATALOG } from './routes.mjs';
 import { HUNTER_PROVIDER, isManagedHunterRoute } from './unified-route-hunter.mjs';
-import { isFreeOmniRouteRoute, omniRouteBaseUrl, omniRouteFreeModels } from './llm-route-policy.mjs';
+import { isFreeOmniRouteRoute, omniRouteBaseUrl, omniRouteFreeModels, isOpenRouterFreeGatewayRoute, OPENROUTER_BASE_URL, verifiedOpenRouterFreeModels } from './llm-route-policy.mjs';
 // Only provider configuration is loaded. Never print values or override the service environment.
-const allowed=/^(FREE_ROUTE_HUNTER_BASE_URL|MASTER_ROUTER_KEY|VF_FREE_ROUTE_HUNTER_PREPAID|VF_FREE_ROUTE_HUNTER_TIMEOUT_MS|OMNIROUTE_API_KEY|GEMINI_API_KEY|GOOGLE_API_KEY|OPENROUTER_API_KEY|GROQ_API_KEY|CEREBRAS_API_KEY|MISTRAL_API_KEY|XAI_API_KEY|HF_TOKEN|HUGGINGFACE_API_KEY|OLLAMA_API_KEY|FAL_KEY|SAMBANOVA_API_KEY|NVIDIA_API_KEY|ZHIPU_API_KEY|CHUTES_API_KEY|HYPERBOLIC_API_KEY|TOGETHER_API_KEY|MODAL_API_KEY|MODAL_BASE_URL|MODAL_MODEL|VF_(?:LLM_.*|LOCAL_LLM_.*|OMNIROUTE_.*|RPM_.*|SELF_HOSTED_ALLOWED_HOSTS|GEMINI_MODEL|GROQ_MODEL|CEREBRAS_MODEL|MISTRAL_MODEL|XAI_MODEL|XAI_TIMEOUT_MS|HF_MODEL|FAL_.*|VERCEL_AI_GATEWAY(?:_MODEL)?|MEDIA_MAX_BYTES))$/;
+const allowed=/^(FREE_ROUTE_HUNTER_BASE_URL|MASTER_ROUTER_KEY|VF_FREE_ROUTE_HUNTER_PREPAID|VF_FREE_ROUTE_HUNTER_TIMEOUT_MS|OMNIROUTE_API_KEY|GEMINI_API_KEY|GOOGLE_API_KEY|OPENROUTER_API_KEY|GROQ_API_KEY|CEREBRAS_API_KEY|MISTRAL_API_KEY|XAI_API_KEY|HF_TOKEN|HUGGINGFACE_API_KEY|OLLAMA_API_KEY|FAL_KEY|SAMBANOVA_API_KEY|NVIDIA_API_KEY|ZHIPU_API_KEY|CHUTES_API_KEY|HYPERBOLIC_API_KEY|TOGETHER_API_KEY|MODAL_API_KEY|MODAL_BASE_URL|MODAL_MODEL|VF_(?:LLM_.*|LOCAL_LLM_.*|OMNIROUTE_.*|OPENROUTER_ONLY|RPM_.*|SELF_HOSTED_ALLOWED_HOSTS|GEMINI_MODEL|GROQ_MODEL|CEREBRAS_MODEL|MISTRAL_MODEL|XAI_MODEL|XAI_TIMEOUT_MS|HF_MODEL|FAL_.*|VERCEL_AI_GATEWAY(?:_MODEL)?|MEDIA_MAX_BYTES))$/;
 for(const path of (process.env.VF_TEST==='1'?[]:[resolve('.env'),resolve('server/.env')])) {
   if(!existsSync(path)) continue;
   try { for(const [key,value] of Object.entries(parseEnv(readFileSync(path,'utf8')))) if(allowed.test(key)&&process.env[key]==null) process.env[key]=value; } catch { /* invalid optional file; service configuration still applies */ }
@@ -15,6 +15,14 @@ export const KEY_ALIASES={GEMINI_API_KEY:['GOOGLE_API_KEY'],GOOGLE_API_KEY:['GEM
 export function isVercelAiGatewayEnabled(){return ['1','true','yes','on'].includes(String(process.env.VF_VERCEL_AI_GATEWAY||'').toLowerCase());}
 const configuredGroqModel=process.env.VF_GROQ_MODEL==='llama-3.3-70b-versatile'?'openai/gpt-oss-120b':(process.env.VF_GROQ_MODEL||'openai/gpt-oss-120b');
 export function cascadeDefaults(env = process.env) {
+ if (openRouterOnlyEnabled(env)) return verifiedOpenRouterFreeModels().map((model,index)=>({
+  name:`Cascade: OpenRouter ${model}`,
+  provider:'openrouter',
+  base_url:OPENROUTER_BASE_URL,
+  model,
+  key_env:'OPENROUTER_API_KEY',
+  priority:1+index
+ }));
  const omniBase = omniRouteBaseUrl(env);
  const omniModels = omniBase ? omniRouteFreeModels(env) : [];
  return [
@@ -149,6 +157,7 @@ export function isFreeRoute(r, env = process.env) {
 }
 export function routeAllowedByCostPolicy(r,{freeOnlyMode=freeOnlyEnabled(),env=process.env}={}) {
  const provider=routeProvider(r,env);
+ if(openRouterOnlyEnabled(env))return provider==='openrouter'&&isOpenRouterFreeGatewayRoute(r);
  if(omniRouteOnlyEnabled(env))return provider==='omniroute'&&isFreeRoute(r,env);
  if(r?.provider===HUNTER_PROVIDER)return isManagedHunterRoute(r);
  if(provider==='omniroute')return isFreeRoute(r,env);
@@ -157,6 +166,7 @@ export function routeAllowedByCostPolicy(r,{freeOnlyMode=freeOnlyEnabled(),env=p
 }
 export function freeOnlyEnabled(env=process.env) {return !['0','false','off','no'].includes(String(env.VF_LLM_FREE_ONLY||'1').toLowerCase());}
 export function omniRouteOnlyEnabled(env=process.env) {return ['1','true','yes','on'].includes(String(env.VF_OMNIROUTE_ONLY||'').toLowerCase());}
+export function openRouterOnlyEnabled(env=process.env) {return ['1','true','yes','on'].includes(String(env.VF_OPENROUTER_ONLY||'').toLowerCase());}
 export function routeTier(r) {
  const provider=routeProvider(r);
  const p=String(provider+' '+r.base_url).toLowerCase();

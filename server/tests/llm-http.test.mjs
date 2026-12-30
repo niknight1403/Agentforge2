@@ -5,6 +5,8 @@ import {mkdtempSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 process.env.VF_DB=join(mkdtempSync(join(tmpdir(),'llm-http-')),'db');
+process.env.VF_ROUTE_LEDGER='0';
+process.env.LLM_LOCAL_ONLY='0';
 const {db}=await import('../db.mjs');
 const {chat}=await import('../llm.mjs');
 const servers=[];
@@ -110,4 +112,83 @@ test('A provider failure cannot shorten a cooldown persisted while the request w
  await assert.rejects(chat([{role:'user',content:'fixture'}]),e=>e.code==='LLM_UNAVAILABLE');
  assert.ok(persisted>0,'Provider must have received the request');
  assert.equal(db.prepare('SELECT cooldown_until FROM routes WHERE name=?').get('Concurrent cooldown fixture').cooldown_until,persisted);
+});
+
+test('OpenRouter-only requests pin an exact free model, set a zero price ceiling, and disable upstream provider fallbacks',async()=>{
+ const envKeys=['VF_OPENROUTER_ONLY','VF_LLM_FREE_ONLY','OPENROUTER_API_KEY'];
+ const previous=new Map(envKeys.map(key=>[key,process.env[key]]));
+ const originalFetch=globalThis.fetch;
+ let captured;
+ process.env.VF_OPENROUTER_ONLY='1';process.env.VF_LLM_FREE_ONLY='1';process.env.OPENROUTER_API_KEY='fixture-openrouter-key';
+ db.exec('DELETE FROM routes');
+ db.prepare('INSERT INTO routes(name,provider,base_url,model,key_env,is_free,enabled,priority,weight,status,ok,fail,last_used) VALUES (?,?,?,?,?,1,1,1,1,\'NEW\',0,0,0)')
+  .run('OpenRouter exact free','openrouter','https://openrouter.ai/api/v1','prime-intellect/intellect-4:free','OPENROUTER_API_KEY');
+ globalThis.fetch=async(url,init)=>{
+  captured={url:String(url),authorization:init.headers.Authorization,body:JSON.parse(init.body)};
+  return new Response(JSON.stringify({choices:[{message:{content:'Verified free OpenRouter answer'}}],model:'prime-intellect/intellect-4:free',usage:{total_tokens:4}}),{status:200,headers:{'content-type':'application/json'}});
+ };
+ try{
+  const out=await chat([{role:'user',content:'fixture'}],{strategy:'FALLBACK'});
+  assert.equal(out.content,'Verified free OpenRouter answer');
+  assert.equal(captured.url,'https://openrouter.ai/api/v1/chat/completions');
+  assert.equal(captured.authorization,'Bearer fixture-openrouter-key');
+  assert.deepEqual(captured.body.provider,{allow_fallbacks:false,max_price:{prompt:0,completion:0,request:0,image:0}});
+  assert.equal(captured.body.plugins,undefined);
+ }finally{
+  globalThis.fetch=originalFetch;
+ for(const [key,value] of previous){if(value==null)delete process.env[key];else process.env[key]=value;}
+ }
+});
+
+test('OpenRouter Free-Modelle verbrauchen dasselbe kontoweite RPM-Fenster',async()=>{
+ const envKeys=['VF_OPENROUTER_ONLY','VF_LLM_FREE_ONLY','VF_RPM_OPENROUTER','OPENROUTER_API_KEY'];
+ const previous=new Map(envKeys.map(key=>[key,process.env[key]]));
+ const originalFetch=globalThis.fetch;
+ const models=['prime-intellect/intellect-4:free','recursive/flint-v1.1:free'];
+ const seen=[];
+ process.env.VF_OPENROUTER_ONLY='1';process.env.VF_LLM_FREE_ONLY='1';process.env.VF_RPM_OPENROUTER='1';
+ process.env.OPENROUTER_API_KEY='fixture-openrouter-shared-rpm-key';
+ db.exec('DELETE FROM routes');
+ db.prepare('DELETE FROM secrets WHERE name=?').run('OPENROUTER_API_KEY');
+ const add=db.prepare('INSERT INTO routes(name,provider,base_url,model,key_env,is_free,enabled,priority,weight,status,ok,fail,last_used) VALUES (?,?,?,?,?,1,1,?,1,\'NEW\',0,0,0)');
+ models.forEach((model,index)=>add.run(`OpenRouter shared RPM ${index+1}`,'openrouter','https://openrouter.ai/api/v1',model,'OPENROUTER_API_KEY',index+1));
+ globalThis.fetch=async(_url,init)=>{
+  const model=JSON.parse(init.body).model;seen.push(model);
+  return new Response(JSON.stringify({choices:[{message:{content:'First request used the shared bucket'}}],model,usage:{total_tokens:4}}),{status:200,headers:{'content-type':'application/json'}});
+ };
+ try{
+  const first=await chat([{role:'user',content:'fixture'}],{strategy:'FALLBACK'});
+  assert.equal(first.content,'First request used the shared bucket');
+  await assert.rejects(chat([{role:'user',content:'fixture'}],{strategy:'FALLBACK'}),error=>
+   error.code==='LLM_UNAVAILABLE'&&error.attempts.length===2&&error.attempts.every(attempt=>attempt.code==='BUSY'));
+  assert.deepEqual(seen,[models[0]],'The second model must share the first model’s account RPM bucket and be blocked before HTTP');
+ }finally{
+  globalThis.fetch=originalFetch;
+  for(const [key,value] of previous){if(value==null)delete process.env[key];else process.env[key]=value;}
+ }
+});
+
+test('OpenRouter free models continue after three model-specific 429s without breaking the shared account RPM bucket',async()=>{
+ const envKeys=['VF_OPENROUTER_ONLY','VF_LLM_FREE_ONLY','OPENROUTER_API_KEY'];
+ const previous=new Map(envKeys.map(key=>[key,process.env[key]]));
+ const originalFetch=globalThis.fetch;
+ const models=['prime-intellect/intellect-4:free','recursive/flint-v1.1:free','scaledown/toolcall:free','liquid/lfm-3-1.7b:free'];
+ const seen=[];
+ process.env.VF_OPENROUTER_ONLY='1';process.env.VF_LLM_FREE_ONLY='1';process.env.OPENROUTER_API_KEY='fixture-openrouter-cascade-key';
+ db.exec('DELETE FROM routes');
+ const add=db.prepare('INSERT INTO routes(name,provider,base_url,model,key_env,is_free,enabled,priority,weight,status,ok,fail,last_used) VALUES (?,?,?,?,?,1,1,?,1,\'NEW\',0,0,0)');
+ models.forEach((model,index)=>add.run(`OpenRouter free ${index+1}`,'openrouter','https://openrouter.ai/api/v1',model,'OPENROUTER_API_KEY',index+1));
+ globalThis.fetch=async(_url,init)=>{
+  const body=JSON.parse(init.body);seen.push(body.model);
+  if(body.model!==models[3])return new Response(JSON.stringify({error:{message:'quota exhausted'}}),{status:429,headers:{'content-type':'application/json','retry-after':'120'}});
+  return new Response(JSON.stringify({choices:[{message:{content:'Fourth free model answered'}}],model:body.model,usage:{total_tokens:4}}),{status:200,headers:{'content-type':'application/json'}});
+ };
+ try{
+  const out=await chat([{role:'user',content:'fixture'}],{strategy:'FALLBACK'});
+  assert.equal(out.content,'Fourth free model answered');
+  assert.deepEqual(seen,models,'A quota 429 must cool only that exact free model, not the account circuit');
+ }finally{
+  globalThis.fetch=originalFetch;
+  for(const [key,value] of previous){if(value==null)delete process.env[key];else process.env[key]=value;}
+ }
 });

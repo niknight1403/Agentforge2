@@ -23,18 +23,20 @@ jobs:
       actions: read
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    env:
-      ANDROID_RELEASE_KEYSTORE_BASE64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 || secrets.VF_ANDROID_KEYSTORE_BASE64 }}
-      ANDROID_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEYSTORE_PASSWORD || secrets.VF_ANDROID_KEYSTORE_PASSWORD }}
-      ANDROID_RELEASE_KEY_ALIAS: ${{ secrets.ANDROID_RELEASE_KEY_ALIAS || secrets.VF_ANDROID_KEY_ALIAS }}
-      ANDROID_RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD || secrets.VF_ANDROID_KEY_PASSWORD }}
-      EXPECTED_CERT: ${{ vars.VF_ANDROID_SIGNING_CERT_SHA256 }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
       - uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: npm
+
+      - name: Node-Abhängigkeiten für das exakte Live-Gate installieren
+        run: npm ci --no-audit --no-fund
+
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -93,7 +95,45 @@ jobs:
           done
           echo "Required main CI not confirmed"
           exit 1
+
+      - name: Render-Autodeploy und exakten Health-Commit abwarten
+        env:
+          RENDER_BASE_URL: https://agentforge2-hub.onrender.com
+          EXPECTED_COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          EXPECTED_VERSION="$(node -p "require('./package.json').version")"
+          HEALTH_FILE="$(mktemp)"
+          trap 'rm -f "$HEALTH_FILE"' EXIT
+          for attempt in $(seq 1 120); do
+            status="$(curl --silent --max-time 10 --output "$HEALTH_FILE" --write-out '%{http_code}' "$RENDER_BASE_URL/api/health" 2>/dev/null || true)"
+            if [ "$status" = "200" ] && node -e 'const d=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); process.exit(d.ok===true && d.version===process.argv[2] && d.renderCommit===process.env.EXPECTED_COMMIT ? 0 : 1)' "$HEALTH_FILE" "$EXPECTED_VERSION"; then
+              echo "Render-Health erfolgreich: Version $EXPECTED_VERSION, Commit $EXPECTED_COMMIT."
+              break
+            fi
+            if [ "$attempt" -eq 120 ]; then
+              echo "::error::Render-Hub wurde innerhalb von 10 Minuten nicht mit Version $EXPECTED_VERSION und Commit $EXPECTED_COMMIT gesund."
+              exit 1
+            fi
+            sleep 5
+          done
+
+      - name: Verify fresh OpenRouter-only production LLM response for the exact commit
+        env:
+          VF_SMOKE_BASE_URL: https://agentforge2-hub.onrender.com
+          VF_SMOKE_EXPECTED_COMMIT: ${{ github.sha }}
+          VF_SMOKE_REQUIRE_OPENROUTER_ONLY: '1'
+          VF_ADMIN_EMAIL: ${{ secrets.VF_ADMIN_EMAIL }}
+          VF_ADMIN_PASSWORD: ${{ secrets.VF_ADMIN_PASSWORD }}
+        run: node scripts/live-llm-smoke.mjs --llm-only
+
       - name: Build signed APK and verify pinned certificate
+        env:
+          ANDROID_RELEASE_KEYSTORE_BASE64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 || secrets.VF_ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEYSTORE_PASSWORD || secrets.VF_ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_RELEASE_KEY_ALIAS: ${{ secrets.ANDROID_RELEASE_KEY_ALIAS || secrets.VF_ANDROID_KEY_ALIAS }}
+          ANDROID_RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD || secrets.VF_ANDROID_KEY_PASSWORD }}
+          EXPECTED_CERT: ${{ vars.VF_ANDROID_SIGNING_CERT_SHA256 }}
         shell: bash
         run: |
           set -euo pipefail

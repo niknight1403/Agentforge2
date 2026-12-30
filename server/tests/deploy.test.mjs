@@ -46,6 +46,8 @@ test('Production deploy targets Render, preserves user villa selection and verif
 
 test('Release APK and web artifacts are withheld until the exact-commit live gate passes',()=>{
  const workflow=readFileSync(join(ROOT,'.github/workflows/build-apk.yml'),'utf8');
+ const acceptance=readFileSync(join(ROOT,'.github/workflows/free-llm-acceptance.yml'),'utf8');
+ const alternate=readFileSync(join(ROOT,'.github/workflows/agentforge2-release-apk.yml'),'utf8');
  const liveGate=workflow.indexOf('- name: Produktive kostenlose LLM-Kette prüfen');
  const publicationSteps=[
   workflow.indexOf('- name: Release-Artefakte mit Build-Provenienz attestieren'),
@@ -54,6 +56,13 @@ test('Release APK and web artifacts are withheld until the exact-commit live gat
  ];
  assert.ok(liveGate>=0&&publicationSteps.every(index=>index>liveGate),{liveGate,publicationSteps});
  assert.ok(workflow.includes('VF_SMOKE_EXPECTED_COMMIT: ${{ steps.build-meta.outputs.build_sha }}'));
+ assert.ok(acceptance.includes('VF_SMOKE_EXPECTED_COMMIT: ${{ github.event.workflow_run.head_sha || github.sha }}'));
+ assert.ok(acceptance.includes("VF_SMOKE_REQUIRE_OPENROUTER_ONLY: '1'"));
+ const alternateLiveGate=alternate.indexOf('- name: Verify fresh OpenRouter-only production LLM response for the exact commit');
+ const alternateSigning=alternate.indexOf('- name: Build signed APK and verify pinned certificate');
+ assert.ok(alternateLiveGate>=0&&alternateSigning>alternateLiveGate,{alternateLiveGate,alternateSigning});
+ assert.ok(alternate.includes('VF_SMOKE_EXPECTED_COMMIT: ${{ github.sha }}'));
+ assert.ok(alternate.includes("VF_SMOKE_REQUIRE_OPENROUTER_ONLY: '1'"));
 });
 
 test('Render is the main-branch Hub deploy; retired VM patch workflows cannot deploy',()=>{
@@ -71,13 +80,13 @@ test('Render is the main-branch Hub deploy; retired VM patch workflows cannot de
  }
 });
 
-test('Production fails closed for untrusted project execution and enforces OmniRoute-only mode',()=>{
+test('Production fails closed for untrusted project execution and enforces OpenRouter-only mode',()=>{
  const dockerfile=readFileSync(join(ROOT,'Dockerfile.agentforge'),'utf8');
  const execution=readFileSync(join(ROOT,'server/project-execution.mjs'),'utf8');
  const server=readFileSync(join(ROOT,'server/server.mjs'),'utf8');
  assert.match(dockerfile,/NODE_ENV=production/);
  assert.match(dockerfile,/VF_PROJECT_SANDBOX=required/);
- assert.match(dockerfile,/VF_OMNIROUTE_ONLY=1/);
+ assert.match(dockerfile,/VF_OPENROUTER_ONLY=1/);
  assert.ok(execution.includes("process.env.RENDER==='true'"));
  assert.ok(server.includes('renderCommit: RENDER_COMMIT'));
 });

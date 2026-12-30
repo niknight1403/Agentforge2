@@ -91,10 +91,11 @@ jobs:
             echo "::error::Stale deployment proof: tested $tested, current main $current. A fresh Hub deployment is required."
             exit 1
           fi
-      - name: Require a fresh OmniRoute-only model response from Render
+      - name: Require a fresh OpenRouter-only free model response from Render
         env:
           VF_SMOKE_BASE_URL: https://agentforge2-hub.onrender.com
-          VF_SMOKE_REQUIRE_OMNIROUTE: '1'
+          VF_SMOKE_REQUIRE_OPENROUTER_ONLY: '1'
+          VF_SMOKE_EXPECTED_COMMIT: ${{ github.event.workflow_run.head_sha || github.sha }}
           VF_ADMIN_EMAIL: ${{ secrets.VF_ADMIN_EMAIL }}
           VF_ADMIN_PASSWORD: ${{ secrets.VF_ADMIN_PASSWORD }}
         run: node scripts/live-llm-smoke.mjs --llm-only

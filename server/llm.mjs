@@ -1,12 +1,12 @@
 import { generateText, Output } from 'ai';
 import { forgeLog } from './keyforge.mjs';
 import { db, now } from './db.mjs';
-import { freeOnlyEnabled,isFreeRoute,KEY_ALIASES,isLocalRoute,routeAllowedByCostPolicy,routeProvider } from './llm-config.mjs';
+import { freeOnlyEnabled,isFreeRoute,KEY_ALIASES,isLocalRoute,routeAllowedByCostPolicy,routeProvider,openRouterOnlyEnabled } from './llm-config.mjs';
 import { createCascade, orderCascadeRoutes } from './llm-cascade.mjs';
 import { createRequestLimiter } from './request-limiter.mjs';
 import { routeAdmission, isLocalEndpoint } from './route-selection.mjs';
 import { createCircuitBreaker } from './circuit-breaker.mjs';
-import { validateLlmRouteInput } from './llm-route-policy.mjs';
+import { isOpenRouterFreeGatewayRoute, validateLlmRouteInput } from './llm-route-policy.mjs';
 import { userStore, quotaLeft, chargeTokens } from './auth.mjs';
 import { emit } from './events.mjs';
 import { tokenBudgetStatus, recordLlmUsage } from './observability.mjs';
@@ -174,11 +174,18 @@ export function routeLimitScope(route) {
  return ACCOUNT_SCOPED_PROVIDERS.has(routeProvider(route))?'account':'model';
 }
 export function providerCircuitKey(route) {
+ const modelScoped=routeLimitScope(route)==='model'||isOpenRouterFreeGatewayRoute(route);
+ return providerKey(route,modelScoped?'model':'account');
+}
+export function providerRateLimitKey(route) {
+ // OpenRouter free-model quotas can fail independently, but its documented
+ // free RPM limit is shared across the account. Keep only the RPM bucket shared.
+ return providerKey(route,routeLimitScope(route));
+}
+function providerKey(route,scope) {
  let host;try{host=new URL(route.base_url).host;}catch{host=String(route.provider||'unknown');}
  const credential=isManagedHunterRoute(route)?hunterConfig()?.key:resolveKey(route.key_env);
- // Keep each configured credential's quota isolated; aliases with the same
- // value still share a circuit. No credential or fingerprint is exposed.
- const scope=routeLimitScope(route);
+ // Keep each configured credential isolated; never expose credentials or fingerprints.
  const model=scope==='model'?String(route.model||'').toLowerCase():'';
  return host+'|'+(credential?createHash('sha256').update(credential).digest('hex'):'public')+(model?'|'+model:'');
 }
@@ -199,7 +206,7 @@ async function callOpenAiCompatible(route, messages, opts) {
   try {
     const out = await providerCircuits.execute(providerCircuitKey(route),()=>{
       if(!isLocalRoute(route)){
-        const permit=requestLimiter.admit(providerCircuitKey(route),routeRpm(route),{interactive:opts.priority==='interactive'});
+        const permit=requestLimiter.admit(providerRateLimitKey(route),routeRpm(route),{interactive:opts.priority==='interactive'});
         if(!permit.ok)throw Object.assign(new Error('Provider request window is busy.'),{busy:true,code:'RATE_WINDOW_BUSY',retryAfterMs:permit.retryAfterMs});
       }
       return callOpenAiCompatibleRaw(route,messages,opts);
@@ -211,7 +218,7 @@ async function callOpenAiCompatible(route, messages, opts) {
       ok: false,
       status: error?.status,
       retryAfterMs: error?.retryAfterMs,
-      reason: error?.reason || ''
+      reason: error?.status===429&&isOpenRouterFreeGatewayRoute(route)?'model_rate_limit':error?.reason||''
     });
     throw error;
   }
@@ -325,6 +332,9 @@ async function callOpenAiCompatibleRaw(route, messages, opts) {
     temperature: opts.temperature ?? 0.6,
     max_tokens: opts.maxTokens ?? 2048
   };
+  if (openRouterOnlyEnabled() && routeProvider(route)==='openrouter') {
+    body.provider = { allow_fallbacks: false, max_price: { prompt: 0, completion: 0, request: 0, image: 0 } };
+  }
   if (opts.json) body.response_format = { type: 'json_object' };
   /* Ollama: Modell im Speicher halten (keep_alive=-1). Ohne das kostet jeder
      Aufruf auf einem Remote-Knoten 10-30s Modell-Ladezeit. */
@@ -488,5 +498,5 @@ export function routingSummary(){
  const latestRoute=enabledRoutes().filter(r=>r.provider!=='offline'&&r.status==='OK'&&routeAllowedByCostPolicy(r))
   .sort((a,b)=>Number(b.last_used||0)-Number(a.last_used||0))[0];
  const latest=latestRoute?.last_used||0;
- return {mode:'cascade',ruleBasedFallback:false,queue:cascade.stats(),freeOnly:status.freeOnly,omniRouteOnly:String(process.env.VF_OMNIROUTE_ONLY||'').trim()==='1',configuredRoutes:routes.filter(r=>r.configured).length,eligibleRoutes:eligible,lastSuccessfulReplyAt:latest||null,lastSuccessfulRoute:latestRoute?.name||null,lastSuccessfulProvider:latestRoute?.provider||null,state:latest&&Date.now()-latest<300000?'recently_verified':eligible?'unverified':'unavailable'};
+ return {mode:'cascade',ruleBasedFallback:false,queue:cascade.stats(),freeOnly:status.freeOnly,omniRouteOnly:String(process.env.VF_OMNIROUTE_ONLY||'').trim()==='1',openRouterOnly:openRouterOnlyEnabled(),configuredRoutes:routes.filter(r=>r.configured).length,eligibleRoutes:eligible,lastSuccessfulReplyAt:latest||null,lastSuccessfulRoute:latestRoute?.name||null,lastSuccessfulProvider:latestRoute?.provider||null,state:latest&&Date.now()-latest<300000?'recently_verified':eligible?'unverified':'unavailable'};
 }

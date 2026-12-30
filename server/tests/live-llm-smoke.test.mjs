@@ -10,7 +10,7 @@ async function fixture(options={}) {
   let body='';req.on('data',x=>body+=x);req.on('end',()=>{
    res.setHeader('content-type','application/json');let out;
    if(req.url==='/api/auth/login')out={token:'fixture-session'};
-   else if(req.url==='/api/health'){healthReads++;out={ok:true,version:options.version||VERSION,renderCommit:healthReads===1?(options.commitBefore||options.renderCommit||'a'.repeat(40)):(options.commitAfter||options.renderCommit||'a'.repeat(40)),llm:{freeOnly:options.freeOnly!==false,omniRouteOnly:options.omniRouteOnly!==false,lastSuccessfulProvider:options.provider||'omniroute',lastSuccessfulReplyAt:healthReads===1?1000:options.stale?1000:11000,lastSuccessfulRoute:'Fixture verified route'}};}
+   else if(req.url==='/api/health'){healthReads++;out={ok:true,version:options.version||VERSION,renderCommit:healthReads===1?(options.commitBefore||options.renderCommit||'a'.repeat(40)):(options.commitAfter||options.renderCommit||'a'.repeat(40)),llm:{freeOnly:options.freeOnly!==false,omniRouteOnly:options.omniRouteOnly!==false,openRouterOnly:options.openRouterOnly!==false,lastSuccessfulProvider:options.provider||(options.requireOmniRouteOnly?'omniroute':'openrouter'),lastSuccessfulReplyAt:healthReads===1?1000:options.stale?1000:11000,lastSuccessfulRoute:'Fixture verified route'}};}
    else if(req.url==='/api/master/chat'){
     received=JSON.parse(body);chatCalls++;
     if(options.busyOnce&&chatCalls===1){res.statusCode=409;out={error:'Der Master-Agent bearbeitet gerade eine andere Nachricht.'};}
@@ -20,7 +20,7 @@ async function fixture(options={}) {
   });
  });
  await new Promise(r=>server.listen(0,'127.0.0.1',r));
- try{return await verifyLiveLlm({baseUrl:`http://127.0.0.1:${server.address().port}`,email:'fixture@example.test',password:'fixture-only',clock:()=>10000,expectedVersion:VERSION,expectedCommit:options.expectedCommit,requireOmniRouteOnly:options.requireOmniRouteOnly===true,retryDelaysMs:options.retryDelaysMs??[0]});}
+ try{return await verifyLiveLlm({baseUrl:`http://127.0.0.1:${server.address().port}`,email:'fixture@example.test',password:'fixture-only',clock:()=>10000,expectedVersion:VERSION,expectedCommit:options.expectedCommit,requireOmniRouteOnly:options.requireOmniRouteOnly===true,requireOpenRouterOnly:options.requireOpenRouterOnly===true,retryDelaysMs:options.retryDelaysMs??[0]});}
  finally{server.closeAllConnections();await new Promise(r=>server.close(r));}
 }
 
@@ -42,6 +42,12 @@ test('OmniRoute release gate requires strict mode and a fresh OmniRoute provider
  assert.equal(verified.provider,'omniroute');
  await assert.rejects(fixture({requireOmniRouteOnly:true,omniRouteOnly:false}),/OmniRoute-only mode/);
  await assert.rejects(fixture({requireOmniRouteOnly:true,provider:'openrouter'}),/did not come from OmniRoute/);
+});
+test('OpenRouter release gate requires strict mode and a fresh OpenRouter provider result',async()=>{
+ const verified=await fixture({requireOpenRouterOnly:true});
+ assert.equal(verified.provider,'openrouter');
+ await assert.rejects(fixture({requireOpenRouterOnly:true,openRouterOnly:false}),/OpenRouter-only mode/);
+ await assert.rejects(fixture({requireOpenRouterOnly:true,provider:'omniroute'}),/did not come from OpenRouter/);
 });
 test('Release smoke rejects credentials in URLs and non-loopback plaintext endpoints',async()=>{
  for(const baseUrl of ['https://token:secret@example.com','http://example.com','https://example.com/?key=no'])await assert.rejects(verifyLiveLlm({baseUrl,email:'x',password:'y'}));

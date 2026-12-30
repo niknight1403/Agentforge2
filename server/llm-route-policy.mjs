@@ -27,6 +27,42 @@ const FREE_GROQ_MODELS = new Set([
   'openai/gpt-oss-20b',
   'qwen/qwen3.8-27b'
 ]);
+export const OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1';
+// Exact IDs observed in OpenRouter's public model catalog with `:free` and
+// explicit $0 prompt/completion pricing. Calls also carry max_price: 0.
+const VERIFIED_OPENROUTER_FREE_MODELS = new Set([
+  'prime-intellect/intellect-4:free',
+  'recursive/flint-v1.1:free',
+  'scaledown/toolcall:free',
+  'liquid/lfm-3-1.7b:free',
+  'particle-ai/particle-1:free',
+  'nvidia/nemotron-3.5-super-vl:free',
+  'z-ai/glm-5.3:free',
+  'nvidia/nemotron-3.5-lightning:free',
+  'nvidia/nemotron-3-ultra-550b-a55b:free',
+  'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
+  'google/gemma-4-26b-a4b-it:free',
+  'google/gemma-4-31b-it:free'
+]);
+
+export function verifiedOpenRouterFreeModels() {
+  return [...VERIFIED_OPENROUTER_FREE_MODELS];
+}
+
+function isCanonicalOpenRouterBase(raw) {
+  try {
+    const url = new URL(String(raw || ''));
+    return url.protocol === 'https:' && url.hostname === 'openrouter.ai' && !url.username && !url.password &&
+      !url.port && !url.search && !url.hash && ['/api/v1', '/api/v1/'].includes(url.pathname);
+  } catch { return false; }
+}
+
+export function isOpenRouterFreeGatewayRoute(route) {
+  const model = String(route?.model || '');
+  return String(route?.provider || '').toLowerCase() === 'openrouter' &&
+    isCanonicalOpenRouterBase(route?.base_url) && route?.key_env === 'OPENROUTER_API_KEY' &&
+    VERIFIED_OPENROUTER_FREE_MODELS.has(model);
+}
 
 function normalizedBase(raw) {
   try {

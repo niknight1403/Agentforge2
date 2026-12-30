@@ -9,7 +9,7 @@ RUN mkdir -p /data && chown -R node:node /app /data
 
 ENV NODE_ENV=production \
     VF_PROJECT_SANDBOX=required \
-    VF_OMNIROUTE_ONLY=1 \
+    VF_OPENROUTER_ONLY=1 \
     VF_LLM_FREE_ONLY=1 \
     HOST=0.0.0.0 \
     PORT=12000 \
