@@ -7,7 +7,11 @@ COPY server ./server
 COPY scripts ./scripts
 RUN mkdir -p /data && chown -R node:node /app /data
 
-ENV HOST=0.0.0.0 \
+ENV NODE_ENV=production \
+    VF_PROJECT_SANDBOX=required \
+    VF_OMNIROUTE_ONLY=1 \
+    VF_LLM_FREE_ONLY=1 \
+    HOST=0.0.0.0 \
     PORT=12000 \
     VF_DB=/data/villaforge.db
 EXPOSE 12000

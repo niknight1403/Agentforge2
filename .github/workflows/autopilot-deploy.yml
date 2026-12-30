@@ -1,108 +1,20 @@
-name: Autopilot-Deploy (Scorer + Autopilot live, Verifikation)
+name: Autopilot-Deploy (retired VM path)
+
 on:
   workflow_dispatch:
+
+concurrency:
+  group: agentforge2-render-main
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
 jobs:
-  deploy:
+  retired:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
     steps:
-      - name: Repo laden (Hub-Snapshot)
-        uses: actions/checkout@v7
-      - name: Module pruefen und uebertragen
-        env:
-          ORACLE_SSH_KEY: ${{ secrets.ORACLE_SSH_KEY }}
+      - name: Explain the retired VM deployment path
         run: |
-          set -euo pipefail
-          test -f hub-snapshot/factory.mjs && test -f hub-snapshot/messenger.mjs && test -f hub-snapshot/autopilot.mjs && test -f hub-snapshot/scorer.mjs && test -f hub-snapshot/server.mjs && test -f hub-snapshot/control-store.mjs
-          grep -q "startAutopilot" hub-snapshot/server.mjs && echo "Verdraetung im Snapshot"
-          mkdir -p ~/.ssh
-          printf '%s\n' "$ORACLE_SSH_KEY" > ~/.ssh/oracle_key
-          chmod 600 ~/.ssh/oracle_key
-          scp -i ~/.ssh/oracle_key -o StrictHostKeyChecking=no -o ConnectTimeout=25 hub-snapshot/scorer.mjs hub-snapshot/autopilot.mjs hub-snapshot/messenger.mjs hub-snapshot/factory.mjs hub-snapshot/factory-seed.json hub-snapshot/server.mjs hub-snapshot/control-store.mjs ubuntu@92.5.177.159:/tmp/
-      - name: Backup, Einsatz, Settings, Neustart
-        env:
-          ORACLE_SSH_KEY: ${{ secrets.ORACLE_SSH_KEY }}
-        run: |
-          set -euo pipefail
-          ssh -i ~/.ssh/oracle_key -o StrictHostKeyChecking=no -o ConnectTimeout=25 ubuntu@92.5.177.159 "sudo bash -s" <<'EOS'
-          set -uo pipefail
-          D=/opt/villaforge/server
-          TS=$(date +%Y%m%d-%H%M%S)
-          for F in scorer.mjs autopilot.mjs messenger.mjs factory.mjs server.mjs control-store.mjs; do
-            [ -f "$D/$F" ] && cp "$D/$F" "$D/$F.bak-$TS"
-            node --check "/tmp/$F" && cp "/tmp/$F" "$D/$F" && echo "$F eingesetzt"
-          done
-          python3 - <<'PYV'
-          import sqlite3
-          con = sqlite3.connect('/opt/villaforge/server/data/villaforge.db')
-          con.execute("INSERT OR REPLACE INTO control_settings VALUES ('autopilot','1')")
-          con.execute("INSERT OR REPLACE INTO control_settings VALUES ('autopilotInterval','5')")
-          con.execute("INSERT OR REPLACE INTO control_settings VALUES ('scoreLLM','1')")
-          con.commit()
-          print("Settings:", con.execute("SELECT key,value FROM control_settings WHERE key LIKE 'autopilot%'").fetchall())
-          PYV
-          systemctl restart villaforge-hub.service
-          sleep 25
-          systemctl is-active villaforge-hub.service
-          curl -s -m 10 http://localhost:12000/api/health -o /dev/null -w "Health HTTP %{http_code}\n"
-          EOS
-      - name: 8-Min-Verifikation
-        env:
-          ORACLE_SSH_KEY: ${{ secrets.ORACLE_SSH_KEY }}
-        run: |
-          set -euo pipefail
-          ssh -i ~/.ssh/oracle_key -o StrictHostKeyChecking=no -o ConnectTimeout=25 -o ServerAliveInterval=15 -o ServerAliveCountMax=40 ubuntu@92.5.177.159 "sudo bash -s" <<'EOS'
-          set -uo pipefail
-          sleep 180
-          echo "== /api/scores =="
-          curl -s -m 10 http://localhost:12000/api/scores | python3 -c "
-          import json,sys
-          d=json.load(sys.stdin)
-          lf=d.get('localFirst',{})
-          print('scoredTasks:', d.get('scoredTasks'), '| localSharePct:', lf.get('localSharePct'))
-          for v in d.get('villas',[])[:5]:
-              print('  Villa', v['villaId'], '| Score', v['score'], '| open', v['open'], '| busyChurn', v['busyChurn'])"
-          sleep 240
-          echo "== Autopilot-Log =="
-          journalctl -u villaforge-hub.service --since "10 min ago" --no-pager | grep -i "autopilot" | tail -6
-          echo "== Messenger-Log =="
-          journalctl -u villaforge-hub.service --since "10 min ago" --no-pager | grep -i "messenger" | tail -3
-          echo "== Factory-Seed: 3 Spezialagenten idempotent anlegen =="
-          python3 - <<'PYSEED'
-          import sqlite3, json, time
-          con = sqlite3.connect('/opt/villaforge/server/data/villaforge.db', timeout=30)
-          cur = con.cursor()
-          seed = json.load(open('/opt/villaforge/server/factory-seed.json'))
-          for a in seed["agents"]:
-              ex = cur.execute("SELECT id FROM villas WHERE name = ?", (a["name"],)).fetchone()
-              if ex:
-                  print("  existiert:", a["name"], "id", ex[0])
-                  continue
-              t = int(time.time())
-              r = cur.execute("INSERT INTO villas (name, idea, status, max_agents, autonomy, created_at, updated_at) VALUES (?,?,?,?,?,?,?)", (a["name"], a["idea"], "CREATED", 1000, a.get("autonomy", 0), t, t))
-              vid = r.lastrowid
-              try:
-                  cur.execute("UPDATE villas SET vision = ? WHERE id = ?", (a["idea"], vid))
-              except Exception:
-                  pass
-              for i, task in enumerate(a["tasks"]):
-                  cur.execute("INSERT INTO tasks (villa_id, title, description, status, priority, created_at, updated_at) VALUES (?,?,?,?,?,?,?)", (vid, task, a["mission"], "PENDING", max(1, 3 - i), t, t))
-              print("  angelegt:", a["name"], "id", vid, "| Tasks:", len(a["tasks"]))
-          con.commit()
-          print("Seed abgeschlossen")
-          PYSEED
-          echo "== Public-Fleet + scoreLLM =="
-          curl -s -m 10 http://localhost:12000/api/public/fleet | python3 -c "import json,sys; d=json.load(sys.stdin); print('Public-Fleet OK:', d['villas'], '| scored:', d['scoredTasks'])"
-          python3 -c "import sqlite3; con=sqlite3.connect('/opt/villaforge/server/data/villaforge.db'); print('scoreLLM:', con.execute(\"SELECT value FROM control_settings WHERE key='scoreLLM'\").fetchone())"
-          echo "== IPN-Gateway (Sprint 3, live) =="
-          curl -s -m 10 http://localhost:12000/api/v1/webhooks/status | head -c 400; echo
-          echo "== Flotten-/DB-Status =="
-          python3 - <<'PYV'
-          import sqlite3
-          con = sqlite3.connect('/opt/villaforge/server/data/villaforge.db')
-          cur = con.cursor()
-          print("Villen:", cur.execute("SELECT status, COUNT(*) FROM villas GROUP BY status").fetchall())
-          print("Villa-Scores:", cur.execute("SELECT villa_id, score FROM villa_scores ORDER BY score DESC LIMIT 5").fetchall())
-          print("Task-Scores:", cur.execute("SELECT COUNT(*), ROUND(AVG(score),1) FROM task_scores").fetchone())
-          PYV
-          EOS
+          echo "::error::This legacy Hub deployment is retired. Autopilot changes ship through main and Hub-Deploy on Render."
+          exit 1

@@ -1,9 +1,11 @@
-"""Resilience-Paket: hochverfügbares LLM-Routing für AgentForge2."""
+"""Resilience-Paket: fail-closed Python-Routing für OmniRoute/OmniMesh."""
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, List, Optional
+from urllib.parse import urlsplit
 
 from .router import (
     AllProvidersFailed,
@@ -26,26 +28,16 @@ __all__ = [
     "build_router",
     "DEFAULT_CONFIG_PATH",
 ]
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
-# repo-wurzel/config/resilience_config.yaml
 DEFAULT_CONFIG_PATH = Path(__file__).resolve().parents[2] / "config" / "resilience_config.yaml"
 
-# Eingebettete Defaults: greifen, wenn keine YAML vorhanden ist (kein Blocker).
-_DEFAULT_PROVIDERS: List[Dict[str, Any]] = [
-    {"name": "gemini-free", "kind": "gemini", "priority": 10,
-     "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
-     "model": "gemini-2.0-flash", "api_key_env": "GEMINI_API_KEY"},
-    {"name": "groq-free", "kind": "groq", "priority": 20,
-     "base_url": "https://api.groq.com/openai/v1",
-     "model": "openai/gpt-oss-120b", "api_key_env": "GROQ_API_KEY"},
-    {"name": "openrouter-free", "kind": "openrouter", "priority": 30,
-     "base_url": "https://openrouter.ai/api/v1",
-     "model": "google/gemma-4-31b-it:free", "api_key_env": "OPENROUTER_API_KEY"},
-    {"name": "ollama-local", "kind": "ollama", "priority": 90, "is_local": True,
-     "base_url": "http://localhost:11434/v1",
-     "model": "llama3.2:3b", "api_key_env": ""},
-]
+_FREE_GROQ_MODELS = {
+    "openai/gpt-oss-120b",
+    "openai/gpt-oss-20b",
+    "qwen/qwen3.8-27b",
+}
+_MODEL_ID = re.compile(r"^[a-z0-9][a-z0-9._:/-]{1,199}$", re.IGNORECASE)
 
 
 def load_env_file(path: str | Path = ".env", *, override: bool = False) -> Dict[str, str]:
@@ -72,22 +64,76 @@ def load_env_file(path: str | Path = ".env", *, override: bool = False) -> Dict[
 
 
 def load_config(path: Optional[str | Path] = None) -> Dict[str, Any]:
-    """YAML-Konfiguration laden; fehlende Datei/PyYAML => eingebettete Defaults."""
+    """Lädt optionale Cooldowns; ohne gültige Provider-Konfiguration keine Route."""
     cfg_path = Path(path) if path else DEFAULT_CONFIG_PATH
     data: Dict[str, Any] = {}
     if cfg_path.is_file():
         try:
             import yaml  # type: ignore
 
-            data = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
-        except Exception:  # YAML defekt oder PyYAML fehlt -> Defaults
+            loaded = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
+            if isinstance(loaded, dict):
+                data = loaded
+        except Exception:  # YAML defekt oder PyYAML fehlt: sicher ohne Provider starten.
             data = {}
-    if not data.get("providers"):
-        data = {"providers": _DEFAULT_PROVIDERS,
-                "defaults": {"timeout_seconds": 45.0},
-                "cooldowns": {"rate_limit": 120, "server_error": 60,
-                              "quota": 3600, "network": 30}}
+    data.setdefault("providers", [])
+    data.setdefault("defaults", {"timeout_seconds": 45.0})
+    data.setdefault("cooldowns", {"rate_limit": 120, "server_error": 60, "quota": 3600, "network": 30})
     return data
+
+
+def _enabled(value: object) -> bool:
+    return str(value or "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _omniroute_base_url(env: Dict[str, str]) -> str:
+    raw = str(env.get("VF_OMNIROUTE_BASE_URL", "")).strip()
+    if not raw:
+        return ""
+    try:
+        url = urlsplit(raw)
+        if (url.scheme != "https" or not url.hostname or url.username or url.password or url.port or
+                url.query or url.fragment or url.path.rstrip("/") != "/v1"):
+            return ""
+        return f"https://{url.netloc}/v1"
+    except ValueError:
+        return ""
+
+
+def _allowed_omniroute_model(value: str) -> bool:
+    model = value.strip().lower()
+    if not _MODEL_ID.fullmatch(model) or "/" not in model:
+        return False
+    provider, model_id = model.split("/", 1)
+    if provider == "openrouter":
+        return model_id.endswith(":free") and len(model_id) > 5
+    if provider == "groq":
+        return model_id in _FREE_GROQ_MODELS
+    if provider == "gemini":
+        return model_id == "gemini-3.1-flash-lite"
+    return False
+
+
+def _omniroute_providers(env: Dict[str, str]) -> List[Dict[str, Any]]:
+    base_url = _omniroute_base_url(env)
+    if not base_url:
+        return []
+    models = list(dict.fromkeys(
+        item.strip().lower()
+        for item in str(env.get("VF_OMNIROUTE_FREE_MODELS", "")).split(",")
+        if _allowed_omniroute_model(item)
+    ))[:10]
+    return [
+        {
+            "name": f"omniroute-free-{index + 1}",
+            "kind": "omniroute",
+            "priority": index + 1,
+            "base_url": base_url,
+            "model": model,
+            "api_key_env": "OMNIROUTE_API_KEY",
+        }
+        for index, model in enumerate(models)
+    ]
 
 
 def build_router(
@@ -96,8 +142,16 @@ def build_router(
     env: Optional[Dict[str, str]] = None,
     transport=None,
 ) -> ResilienceRouter:
-    """Erzeugt aus Config einen fertigen Router (ohne Netzwerkzugriff)."""
-    cfg = config or load_config()
+    """Erzeugt den Router mit Fail-closed OmniRoute-Policy.
+
+    `transport` ist ein vertrauenswürdiger In-Process-Test-/Offline-Adapter. Er
+    erhält Provider-Schlüssel und umgeht die Redirect-Sperren der eingebauten
+    HTTP-Transporte; Produktionsaufrufe dürfen ihn nicht setzen.
+    """
+    source_env = env if env is not None else os.environ
+    cfg = dict(config) if config is not None else load_config()
+    if _enabled(source_env.get("VF_OMNIROUTE_ONLY")):
+        cfg["providers"] = _omniroute_providers(source_env)
     cds = cfg.get("cooldowns") or {}
     policy = CooldownPolicy(
         rate_limit=int(cds.get("rate_limit", 120)),
@@ -129,7 +183,7 @@ def build_router(
     defaults = cfg.get("defaults") or {}
     return ResilienceRouter(
         providers,
-        env=env,
+        env=source_env,
         timeout_seconds=float(defaults.get("timeout_seconds", 45.0)),
         transport=transport,
     )

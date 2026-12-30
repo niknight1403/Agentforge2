@@ -16,6 +16,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { db, now } from './db.mjs';
 import { forgeLog } from './keyforge.mjs';
+import { isFreeRoute } from './llm-config.mjs';
 import { scanFreeRoutes } from './free-route-cycle.mjs';
 
 // Optional-Spalten leise nachruesten: in frischen Installationen und in der
@@ -120,7 +121,6 @@ export function integrate(candidates = []) {
   const added = [];
   const skipped = [];
   for (const c of candidates) {
-    if (c.isFree === false) { skipped.push({ name: String(c.name || '').trim() || '(ohne Namen)', reason: 'nicht kostenlos' }); continue; }
     if (existing.has(keyOf(c)) || names.has(norm(c.name))) { skipped.push({ name: c.name, reason: 'vorhanden' }); continue; }
     const name = String(c.name || '').trim();
     const baseUrl = String(c.baseUrl || '').trim();
@@ -130,6 +130,11 @@ export function integrate(candidates = []) {
     // "cannot be bound"), wodurch alle nachfolgenden Kandidaten verloren gingen.
     if (!name || !baseUrl || !model) {
       skipped.push({ name: name || '(ohne Namen)', reason: 'unvollstaendig' });
+      continue;
+    }
+    const route = { provider: c.provider || 'openai-compatible', base_url: baseUrl, model, key_env: c.keyEnv || '' };
+    if (c.isFree === false || !isFreeRoute(route)) {
+      skipped.push({ name, reason: 'nicht kostenlos' });
       continue;
     }
     const prio = Number(c.priority) || 30;
@@ -179,7 +184,12 @@ export function providerRetryDelay(value, clock = Date.now()) {
 export async function probeRoute(route, { fetchImpl = fetch, timeoutMs = 15_000 } = {}) {
   const { validateLlmRouteInput } = await import('./llm-route-policy.mjs');
   const { isLocalEndpoint } = await import('./route-selection.mjs');
-  const validation = validateLlmRouteInput({ provider: route.provider, baseUrl: route.base_url, keyEnv: route.key_env });
+  const canonicalRoute = { provider: route.provider, base_url: route.base_url, model: route.model, key_env: route.key_env };
+  if (!isFreeRoute(canonicalRoute)) {
+    db.prepare("UPDATE routes SET is_free = 0, status = 'PAID_BLOCKED', last_used = ? WHERE id = ?").run(now(), route.id);
+    return { id: route.id, name: route.name, state: 'PAID_BLOCKED', ms: 0, status: 0 };
+  }
+  const validation = validateLlmRouteInput({ provider: route.provider, baseUrl: route.base_url, model: route.model, keyEnv: route.key_env });
   const credentialAllowed = validation.ok || isLocalEndpoint(route.base_url);
   // Only attach a credential when the endpoint is allowlisted/local.
   // Keyless routes (no key_env) are probed unauthenticated, as before.

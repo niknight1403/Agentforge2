@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {spawnSync} from 'node:child_process';
 // Pfadrobust: Der Test muss vom Repo-Root aus funktionieren, egal aus welchem
-// Verzeichnis node --test gestartet wird (VM-Deploy laeuft aus server/).
+// Verzeichnis node --test gestartet wird.
 const ROOT=resolve(import.meta.dirname,'../..');
 const script=join(ROOT,'deploy.sh');
 function fixture(fn){const dir=mkdtempSync(join(tmpdir(),'vf-deploy-'));copyFileSync(join(ROOT,'.env.example'),join(dir,'.env.example'));try{fn(dir);}finally{rmSync(dir,{recursive:true,force:true});}}
@@ -33,35 +33,51 @@ test('OOM repair changes populated settings once; unknown errors do not claim re
  assert.equal(r.status,0,r.stderr);
 }));
 
-test('Sprint 10: production deploy preserves user villa selection',()=>{
+test('Production deploy targets Render, preserves user villa selection and verifies the exact commit',()=>{
  const workflow=readFileSync(join(ROOT,'.github/workflows/hub-deploy.yml'),'utf8');
  assert.ok(!workflow.includes('node server/scripts/focus-test-villa.mjs'));
  assert.ok(workflow.includes("'server/**'"));
- assert.ok(workflow.includes('systemctl restart "$UNIT"'));
+ assert.ok(workflow.includes('RENDER_BASE_URL: https://agentforge2-hub.onrender.com'));
+ assert.ok(workflow.includes('EXPECTED_COMMIT: ${{ github.sha }}'));
+ assert.ok(workflow.includes('npm run check:all'));
+ assert.ok(workflow.includes('node scripts/verify-native-web-hosting.mjs'));
+ assert.ok(!workflow.includes('systemctl restart "$UNIT"'));
 });
 
-test('Production has one automatic writer and serializes optional recovery deploys',()=>{
- const paths=['hub-deploy.yml','llm-cascade-deploy.yml','agentforge-resilience-deploy.yml'];
+test('Release APK and web artifacts are withheld until the exact-commit live gate passes',()=>{
+ const workflow=readFileSync(join(ROOT,'.github/workflows/build-apk.yml'),'utf8');
+ const liveGate=workflow.indexOf('- name: Produktive kostenlose LLM-Kette prüfen');
+ const publicationSteps=[
+  workflow.indexOf('- name: Release-Artefakte mit Build-Provenienz attestieren'),
+  workflow.indexOf('- name: APK als Artefakt hochladen'),
+  workflow.indexOf('- name: Web-Paket als Artefakt hochladen'),
+ ];
+ assert.ok(liveGate>=0&&publicationSteps.every(index=>index>liveGate),{liveGate,publicationSteps});
+ assert.ok(workflow.includes('VF_SMOKE_EXPECTED_COMMIT: ${{ steps.build-meta.outputs.build_sha }}'));
+});
+
+test('Render is the main-branch Hub deploy; retired VM patch workflows cannot deploy',()=>{
+ const paths=['hub-deploy.yml','llm-cascade-deploy.yml','agentforge-resilience-deploy.yml','autopilot-deploy.yml'];
  for(const [index,path] of paths.entries()){
   const workflow=readFileSync(join(ROOT,'.github/workflows',path),'utf8');
-  assert.ok(workflow.includes('group: villaforge-production-hub'));
+  assert.ok(workflow.includes('group: agentforge2-render-main'));
   assert.ok(workflow.includes('cancel-in-progress: false'));
-  if(index>0){assert.ok(workflow.includes('workflow_dispatch:'));assert.ok(!/^  push:/m.test(workflow));}
+  if(index>0){
+   assert.ok(workflow.includes('workflow_dispatch:'));
+   assert.ok(!/^  push:/m.test(workflow));
+   for(const legacy of ['ORACLE_SSH_KEY','StrictHostKeyChecking=no','92.5.177.159','hub.cybersarah-ki.com'])assert.ok(!workflow.includes(legacy));
+   assert.ok(workflow.includes('exit 1'));
+  }
  }
 });
 
-test('Production deploy verifies and atomically enables the existing Docker project sandbox',()=>{
- const workflow=readFileSync(join(ROOT,'.github/workflows/hub-deploy.yml'),'utf8');
- const integrationTest='VF_SANDBOX_TEST_IMAGE="$SANDBOX_IMAGE" "$NODEBIN" scripts/test-project-sandbox.mjs';
- const installDropin='install -m 0644 "$DROPIN_TMP" "$SANDBOX_DROPIN"';
- const restart='systemctl restart "$UNIT"';
- assert.ok(workflow.includes('docker pull node:24-bookworm-slim'));
- assert.ok(workflow.includes("grep -Eq '^[^[:space:]]+@sha256:[0-9a-f]{64}$'"));
- assert.ok(workflow.includes(integrationTest));
- assert.ok(workflow.includes('Environment="VF_PROJECT_SANDBOX=docker"'));
- assert.ok(workflow.includes('Environment="VF_PROJECT_SANDBOX_IMAGE=%s"'));
- assert.ok(workflow.includes('restore_sandbox_config'));
- assert.ok(workflow.includes('rm -f "$SANDBOX_DROPIN"'));
- assert.ok(workflow.indexOf(integrationTest)<workflow.indexOf(installDropin));
- assert.ok(workflow.indexOf(restart,workflow.indexOf(installDropin))>workflow.indexOf(installDropin));
+test('Production fails closed for untrusted project execution and enforces OmniRoute-only mode',()=>{
+ const dockerfile=readFileSync(join(ROOT,'Dockerfile.agentforge'),'utf8');
+ const execution=readFileSync(join(ROOT,'server/project-execution.mjs'),'utf8');
+ const server=readFileSync(join(ROOT,'server/server.mjs'),'utf8');
+ assert.match(dockerfile,/NODE_ENV=production/);
+ assert.match(dockerfile,/VF_PROJECT_SANDBOX=required/);
+ assert.match(dockerfile,/VF_OMNIROUTE_ONLY=1/);
+ assert.ok(execution.includes("process.env.RENDER==='true'"));
+ assert.ok(server.includes('renderCommit: RENDER_COMMIT'));
 });

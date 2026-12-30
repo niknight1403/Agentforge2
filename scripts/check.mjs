@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** Deterministic no-dependency quality gate for the complete Node/Web codebase. */
+/** Deterministic standard-library quality gate for the complete Node/Web/Python codebase. */
 import { readdirSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -32,9 +32,9 @@ for (const failure of syntaxFailures) {
 }
 if (syntaxFailures.length) process.exit(1);
 
-function run(label, args) {
+function run(label, args, executable = process.execPath) {
   console.log(`\n[check] ${label}`);
-  const result = spawnSync(process.execPath, args, { cwd: root, stdio: 'inherit' });
+  const result = spawnSync(executable, args, { cwd: root, stdio: 'inherit' });
   if (result.error) throw result.error;
   if (result.status !== 0) process.exit(result.status || 1);
 }
@@ -42,5 +42,7 @@ function run(label, args) {
 run('Secret-Scan', ['scripts/check-secrets.mjs']);
 const tests = readdirSync(join(root, 'server/tests')).filter((file) => file.endsWith('.test.mjs')).sort().map((file) => join('server/tests', file));
 run(`Unit- und Integrationstests (${tests.length} Testdateien)`, ['--import', join(root, 'server/tests/_env.mjs'), '--test', ...tests]);
+run('Python Resilience- und OmniMesh-Tests', ['tests/test_resilience_router.py'], 'python3');
+run('Python OmniMesh-Clienttests', ['tests/test_omni_mesh.py'], 'python3');
 run('Web-Produktionsbuild', ['scripts/build-web.mjs']);
 console.log('\n[check] Alle Qualitaetstore bestanden.');

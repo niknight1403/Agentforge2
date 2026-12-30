@@ -80,6 +80,7 @@ import { initObservabilityStore, tokenBudgetStatus, httpMetrics, recordHttpReque
 import { handleMcpAdminRequest, mcpRuntimeSupervisor } from './mcp-hub-runtime.mjs';
 
 const RUNTIME_REVISION = detectRuntimeRevision();
+const RENDER_COMMIT = /^[a-f0-9]{40}$/i.test(process.env.RENDER_GIT_COMMIT || '') ? process.env.RENDER_GIT_COMMIT.toLowerCase() : null;
 const PORT = Number(process.env.PORT || 12000);
 const HOST = process.env.HOST || '0.0.0.0';
 const deepAutoStartResults = new Map();
@@ -496,7 +497,7 @@ async function api(req, res, url) {
     const total = os.totalmem(), free = os.freemem();
     const la = os.loadavg();
     return json(res, 200, {
-      ok: true, testFixture:process.env.VF_PREVIEW_FIXTURE==='1', capabilities:['capability-autopilot-v1','llm-cascade-v1','mcp-gateway-v1','verified-readiness-v1','studio-v1','master-control-v1','resource-agent-v1','free-route-cycle-v1','api-gateway-v1','admin-api-key-management-v1','auth-session-rotation-v1','stripe-billing-v1','redis-task-dlq-v1','cost-kill-switch-v1','admin-observability-v1','cast-personas-v1','wardrobe-packs-v1','director-chat-v1','free-media-tools-v1','deep-completion-report-v1','free-route-hunter-api-v1'],masterControl:1,llm:routingSummary(), ts: now(), version: VERSION, revision: RUNTIME_REVISION, routes: enabledRoutes().length,
+      ok: true, testFixture:process.env.VF_PREVIEW_FIXTURE==='1', capabilities:['capability-autopilot-v1','llm-cascade-v1','mcp-gateway-v1','verified-readiness-v1','studio-v1','master-control-v1','resource-agent-v1','free-route-cycle-v1','api-gateway-v1','admin-api-key-management-v1','auth-session-rotation-v1','stripe-billing-v1','redis-task-dlq-v1','cost-kill-switch-v1','admin-observability-v1','cast-personas-v1','wardrobe-packs-v1','director-chat-v1','free-media-tools-v1','deep-completion-report-v1','free-route-hunter-api-v1'],masterControl:1,llm:routingSummary(), ts: now(), version: VERSION, revision: RUNTIME_REVISION, renderCommit: RENDER_COMMIT, routes: enabledRoutes().length,
       uptime: { processSec: Math.round(process.uptime()), systemSec: Math.round(os.uptime()) },
       cpu: { cores: os.cpus().length, load1: Number(la[0].toFixed(2)), load5: Number(la[1].toFixed(2)), load15: Number(la[2].toFixed(2)) },
       mem: {
@@ -853,7 +854,7 @@ async function api(req, res, url) {
     if (!existingRoute) return json(res, 404, { error: 'ROUTE_NOT_FOUND' });
     const b = await readBody(req);
     if (b.enabled === true && existingRoute.provider !== 'offline') {
-      const validation = validateLlmRouteInput({ provider: existingRoute.provider, baseUrl: existingRoute.base_url, keyEnv: existingRoute.key_env });
+      const validation = validateLlmRouteInput({ provider: existingRoute.provider, baseUrl: existingRoute.base_url, model: existingRoute.model, keyEnv: existingRoute.key_env });
       if (!validation.ok) return json(res, 400, { error: validation.error });
     }
     const priority = b.priority == null ? null : Number(b.priority);
@@ -1055,7 +1056,7 @@ async function api(req, res, url) {
   if (p === '/api/free-routes/report' && m === 'GET') return json(res, 200, { ok: true, ...weeklyReport({ writeTo: reportPath() }) });
   if (parts[0] === 'api' && parts[1] === 'free-routes' && parts[2] === 'probe' && parts[3] && m === 'POST') {
     if (!openMode && !isAdmin) return json(res, 403, { error: 'Probe ist Admins vorbehalten.' });
-    const row = db.prepare('SELECT id, name, base_url, model, key_env FROM routes WHERE id = ?').get(Number(parts[3]));
+    const row = db.prepare('SELECT id, name, provider, base_url, model, key_env FROM routes WHERE id = ? AND is_free = 1').get(Number(parts[3]));
     if (!row) return json(res, 404, { error: 'Route nicht gefunden' });
     return json(res, 200, { ok: true, ...(await probeRoute(row)) });
   }

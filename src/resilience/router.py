@@ -23,11 +23,21 @@ import json
 import logging
 import os
 import time
+import urllib.error
+import urllib.request
 from collections import deque
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Deque, Dict, Iterable, List, Optional
 
 log = logging.getLogger("agentforge2.resilience")
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Refuse redirects so gateway credentials never cross origins."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
 
 RATE_LIMIT = "RATE_LIMIT"
 QUOTA = "QUOTA"
@@ -131,11 +141,17 @@ def classify_status(status: int, body: str = "") -> str:
         return QUOTA if any(m in text for m in quota_markers) else SERVER_ERROR
     if 500 <= status <= 599:
         return SERVER_ERROR
-    return OK
+    if 200 <= status < 300:
+        return OK
+    return SERVER_ERROR
 
 
 class ResilienceRouter:
-    """Ordnet Provider nach Priorität, macht Failover und führt Cooldowns."""
+    """Ordnet Provider nach Priorität, macht Failover und führt Cooldowns.
+
+    Ein gesetzter ``transport`` ist vertrauenswürdiger In-Process-Test-/Offline-Code:
+    er erhält Provider-Schlüssel und muss Redirects selbst sicher behandeln.
+    """
 
     def __init__(
         self,
@@ -216,14 +232,11 @@ class ResilienceRouter:
 
             timeout = aiohttp.ClientTimeout(total=self.timeout_seconds)
             async with aiohttp.ClientSession(timeout=timeout) as session:
-                async with session.post(provider.chat_url, json=payload, headers=headers) as resp:
+                async with session.post(provider.chat_url, json=payload, headers=headers, allow_redirects=False) as resp:
                     text = await resp.text()
                     return resp.status, text
         except ImportError:
             def _blocking() -> tuple:
-                import urllib.error
-                import urllib.request
-
                 req = urllib.request.Request(
                     provider.chat_url,
                     data=json.dumps(payload).encode("utf-8"),
@@ -231,7 +244,8 @@ class ResilienceRouter:
                     method="POST",
                 )
                 try:
-                    with urllib.request.urlopen(req, timeout=self.timeout_seconds) as r:
+                    opener = urllib.request.build_opener(_NoRedirectHandler())
+                    with opener.open(req, timeout=self.timeout_seconds) as r:
                         return r.getcode(), r.read().decode("utf-8", "replace")
                 except urllib.error.HTTPError as exc:
                     return exc.code, exc.read().decode("utf-8", "replace")
@@ -276,6 +290,11 @@ class ResilienceRouter:
                 "max_tokens": max_tokens,
                 "temperature": temperature,
             }
+            if provider.kind == "omniroute" and provider.model.lower().startswith("openrouter/"):
+                payload["provider"] = {
+                    "allow_fallbacks": False,
+                    "max_price": {"prompt": 0, "completion": 0, "request": 0, "image": 0, "audio": 0},
+                }
             started = self._clock()
             try:
                 status, body = await self._post(provider, payload, key)

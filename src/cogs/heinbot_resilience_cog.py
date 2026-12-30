@@ -64,7 +64,7 @@ class HeinbotResilienceCog(_CogBase):
         self._config: Dict[str, Any] = {}
         self.router: Optional[ResilienceRouter] = None
         self._config_path = config_path
-        # transport wird fuer Tests/Offline-Betrieb durchgereicht
+        # Trusted Test-/Offline-Hook: bekommt Provider-Schlüssel und muss Redirects selbst absichern.
         self._transport = transport
 
     # ------------------------------------------------------------------ Lifecycle

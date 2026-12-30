@@ -1,15 +1,19 @@
 name: Free LLM acceptance
+
 on:
   workflow_run:
     workflows: [Hub-Deploy]
     types: [completed]
     branches: [main]
   workflow_dispatch:
+
 permissions:
   contents: read
+
 concurrency:
   group: free-llm-acceptance
   cancel-in-progress: false
+
 jobs:
   deployment:
     if: >-
@@ -25,13 +29,11 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$EVENT" = workflow_run ]; then test "$DEPLOY_RESULT" = success; fi
+
   acceptance:
     needs: deployment
     runs-on: ubuntu-latest
-    timeout-minutes: 12
-    env:
-      VF_LLM_FREE_ONLY: '1'
-      VF_REQUIRE_LIVE_LLM: '1'
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v7
         with:
@@ -39,32 +41,10 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
-          node-version: '22'
-      - run: npm ci
-      - run: npm run check:syntax
-      - run: npm test
-      - run: npm run build:web
-      - name: Verify free provider credentials are configured
-        env:
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY || secrets.GOOGLE_API_KEY }}
-          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
-          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-        run: |
-          found=0
-          for key in GEMINI_API_KEY GROQ_API_KEY OPENROUTER_API_KEY; do
-            if [ -n "${!key}" ]; then
-              echo "$key: configured"
-              found=1
-            else
-              echo "$key: missing"
-            fi
-          done
-          test "$found" = 1
-      - run: npm run test:llm
-        env:
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY || secrets.GOOGLE_API_KEY }}
-          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
-          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          node-version: '24'
+      - run: npm ci --no-audit --no-fund
+      - run: npm run check:all
+
   browser:
     needs: deployment
     runs-on: ubuntu-latest
@@ -76,8 +56,8 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
-          node-version: '22'
-      - run: npm ci
+          node-version: '24'
+      - run: npm ci --no-audit --no-fund
       - run: npm run test:live
       - run: npm run test:design
         if: success() || failure()
@@ -89,6 +69,7 @@ jobs:
             artifacts/live-e2e/
             artifacts/design-audit/
           retention-days: 3
+
   production:
     needs: [acceptance, browser]
     runs-on: ubuntu-latest
@@ -100,8 +81,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
-          node-version: '22'
-      - run: npm ci
+          node-version: '24'
       - name: Ensure proof targets current main
         run: |
           set -euo pipefail
@@ -111,12 +91,13 @@ jobs:
             echo "::error::Stale deployment proof: tested $tested, current main $current. A fresh Hub deployment is required."
             exit 1
           fi
-      - run: node scripts/live-llm-smoke.mjs --llm-only
+      - name: Require a fresh OmniRoute-only model response from Render
         env:
-          VF_SMOKE_BASE_URL: https://hub.cybersarah-ki.com
+          VF_SMOKE_BASE_URL: https://agentforge2-hub.onrender.com
+          VF_SMOKE_REQUIRE_OMNIROUTE: '1'
           VF_ADMIN_EMAIL: ${{ secrets.VF_ADMIN_EMAIL }}
           VF_ADMIN_PASSWORD: ${{ secrets.VF_ADMIN_PASSWORD }}
-
+        run: node scripts/live-llm-smoke.mjs --llm-only
       - name: Recheck main after live proof
         run: |
           set -euo pipefail

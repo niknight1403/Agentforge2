@@ -31,6 +31,7 @@ const jsonRes = (data, status = 200) => ({
 
 const fakeFetch = (handler) => async (url, opts) => handler(String(url), opts);
 const completion = { choices: [{ message: { content: 'pong' } }] };
+const LOCAL_BASE = 'http://127.0.0.1:11434/v1';
 
 test('discoverLocalAndKeyless findet lokale Ollama-Modelle und keyfreie Endpunkte', async () => {
   const fetchImpl = fakeFetch((url) => {
@@ -56,9 +57,9 @@ test('discoverLocalAndKeyless vertraegt ausgefallenes Ollama', async () => {
 test('integrate legt nur Neues an, ueberspringt Dubletten und Bezahltes', () => {
   const before = db.prepare('SELECT COUNT(*) n FROM routes').get().n;
   const res = integrate([
-    { name: 'Hunter Testroute A', provider: 'test', baseUrl: 'https://a.invalid/v1', model: 'm-a', keyEnv: '', priority: 33 },
-    { name: 'Hunter Testroute A', provider: 'test', baseUrl: 'https://a.invalid/v1', model: 'm-a', keyEnv: '', priority: 33 },
-    { name: 'Bezahlt', provider: 'test', baseUrl: 'https://b.invalid/v1', model: 'm-b', isFree: false }
+    { name: 'Hunter Testroute A', provider: 'ollama', baseUrl: LOCAL_BASE, model: 'm-a', keyEnv: '', priority: 33 },
+    { name: 'Hunter Testroute A', provider: 'ollama', baseUrl: LOCAL_BASE, model: 'm-a', keyEnv: '', priority: 33 },
+    { name: 'Bezahlt', provider: 'ollama', baseUrl: LOCAL_BASE, model: 'm-b', isFree: false }
   ]);
   assert.equal(res.added.length, 1);
   assert.equal(res.skipped.length, 2);
@@ -68,8 +69,15 @@ test('integrate legt nur Neues an, ueberspringt Dubletten und Bezahltes', () => 
   assert.equal(row.is_free, 1);
   assert.equal(row.status, 'NEW');
 
-  const again = integrate([{ name: 'Hunter Testroute A', provider: 'test', baseUrl: 'https://a.invalid/v1', model: 'm-a' }]);
+  const again = integrate([{ name: 'Hunter Testroute A', provider: 'ollama', baseUrl: LOCAL_BASE, model: 'm-a' }]);
   assert.equal(again.added.length, 0, 'zweiter Lauf legt nichts doppelt an');
+});
+
+test('integrate lehnt bezahlte Kandidaten auch bei falscher Gratis-Markierung ab', () => {
+  const result = integrate([{ name: 'Spoofed paid candidate', provider: 'openrouter', baseUrl: 'https://openrouter.ai/api/v1', model: 'anthropic/claude-4', keyEnv: 'OPENROUTER_API_KEY', isFree: true }]);
+  assert.equal(result.added.length, 0);
+  assert.equal(result.skipped[0]?.reason, 'nicht kostenlos');
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM routes WHERE name = 'Spoofed paid candidate'").get().n, 0);
 });
 
 test('classifyProbe bildet Statuscodes korrekt ab', () => {
@@ -87,19 +95,19 @@ test('classifyProbe bildet Statuscodes korrekt ab', () => {
 });
 
 test('probeRoute fragt ohne Key nicht an und schreibt Latenz bei Erfolg', async () => {
-  const ins = db.prepare("INSERT INTO routes (name, provider, base_url, model, key_env, is_free, enabled, priority, weight, status, ok, fail, last_used) VALUES ('Keyroute', 'test', 'https://k.invalid/v1', 'k-model', 'HUNTER_TEST_KEY_MISSING', 1, 1, 30, 1, 'NEW', 0, 0, 0)").run();
+  const ins = db.prepare("INSERT INTO routes (name, provider, base_url, model, key_env, is_free, enabled, priority, weight, status, ok, fail, last_used) VALUES ('Keyroute', 'ollama', ?, 'k-model', 'HUNTER_TEST_KEY_MISSING', 1, 1, 30, 1, 'NEW', 0, 0, 0)").run(LOCAL_BASE);
   const keyRow = db.prepare('SELECT * FROM routes WHERE id = ?').get(Number(ins.lastInsertRowid));
   const noKey = await probeRoute(keyRow, { fetchImpl: async () => { throw new Error('darf nicht aufgerufen werden'); } });
   assert.equal(noKey.state, 'NOKEY');
 
-  const ins2 = db.prepare("INSERT INTO routes (name, provider, base_url, model, key_env, is_free, enabled, priority, weight, status, ok, fail, last_used) VALUES ('Keylos', 'test', 'https://ok.invalid/v1', 'ok-model', '', 1, 1, 30, 1, 'NEW', 0, 0, 0)").run();
+  const ins2 = db.prepare("INSERT INTO routes (name, provider, base_url, model, key_env, is_free, enabled, priority, weight, status, ok, fail, last_used) VALUES ('Keylos', 'ollama', ?, 'ok-model', '', 1, 1, 30, 1, 'NEW', 0, 0, 0)").run(LOCAL_BASE);
   const okRow = db.prepare('SELECT * FROM routes WHERE id = ?').get(Number(ins2.lastInsertRowid));
   let seen = null;
   const r = await probeRoute(okRow, {
     fetchImpl: async (url, opts) => { seen = { url, opts }; return jsonRes({ choices: [{ message: { content: 'pong' } }] }); }
   });
   assert.equal(r.state, 'OK');
-  assert.equal(seen.url, 'https://ok.invalid/v1/chat/completions');
+  assert.equal(seen.url, `${LOCAL_BASE}/chat/completions`);
   assert.equal(JSON.parse(seen.opts.body).max_tokens, 8);
   const stored = db.prepare('SELECT status, ok, lat_ms FROM routes WHERE id = ?').get(okRow.id);
   assert.equal(stored.status, 'OK');
@@ -108,7 +116,7 @@ test('probeRoute fragt ohne Key nicht an und schreibt Latenz bei Erfolg', async 
 });
 
 test('probeRoute markiert HTTP 200 ohne Chat-Completions-Antwort nicht als gesund', async () => {
-  const ins = db.prepare("INSERT INTO routes (name, provider, base_url, model, key_env, is_free, enabled, priority, weight, status, ok, fail, last_used) VALUES ('Invalid response', 'test', 'https://invalid-response.invalid/v1', 'bad-model', '', 1, 1, 30, 1, 'NEW', 0, 0, 0)").run();
+  const ins = db.prepare("INSERT INTO routes (name, provider, base_url, model, key_env, is_free, enabled, priority, weight, status, ok, fail, last_used) VALUES ('Invalid response', 'ollama', ?, 'bad-model', '', 1, 1, 30, 1, 'NEW', 0, 0, 0)").run(LOCAL_BASE);
   const row = db.prepare('SELECT * FROM routes WHERE id = ?').get(Number(ins.lastInsertRowid));
   const result = await probeRoute(row, { fetchImpl: async () => jsonRes({ ok: true }) });
   assert.equal(result.state, 'INVALID_RESPONSE');
@@ -119,7 +127,7 @@ test('probeRoute markiert HTTP 200 ohne Chat-Completions-Antwort nicht als gesun
 });
 
 test('probeRoute akzeptiert HTTP 200 ohne Modellantwort nicht als gesund', async () => {
-  const ins = db.prepare("INSERT INTO routes (name, provider, base_url, model, key_env, is_free, enabled, priority, weight, status, ok, fail, last_used) VALUES ('Leere Antwort', 'test', 'https://empty.invalid/v1', 'empty-model', '', 1, 1, 30, 1, 'NEW', 0, 0, 0)").run();
+  const ins = db.prepare("INSERT INTO routes (name, provider, base_url, model, key_env, is_free, enabled, priority, weight, status, ok, fail, last_used) VALUES ('Leere Antwort', 'ollama', ?, 'empty-model', '', 1, 1, 30, 1, 'NEW', 0, 0, 0)").run(LOCAL_BASE);
   const row = db.prepare('SELECT * FROM routes WHERE id = ?').get(Number(ins.lastInsertRowid));
   const result = await probeRoute(row, { fetchImpl: async () => jsonRes({ choices: [{ message: { content: '   ' } }] }) });
   assert.equal(result.state, 'INVALID_RESPONSE');
@@ -131,7 +139,7 @@ test('probeRoute akzeptiert HTTP 200 ohne Modellantwort nicht als gesund', async
 });
 
 test('probeRoute schaltet bei 401 die Route ab', async () => {
-  const ins = db.prepare("INSERT INTO routes (name, provider, base_url, model, key_env, is_free, enabled, priority, weight, status, ok, fail, last_used) VALUES ('Tot', 'test', 'https://dead.invalid/v1', 'dead-model', '', 1, 1, 30, 1, 'NEW', 0, 0, 0)").run();
+  const ins = db.prepare("INSERT INTO routes (name, provider, base_url, model, key_env, is_free, enabled, priority, weight, status, ok, fail, last_used) VALUES ('Tot', 'ollama', ?, 'dead-model', '', 1, 1, 30, 1, 'NEW', 0, 0, 0)").run(LOCAL_BASE);
   const row = db.prepare('SELECT * FROM routes WHERE id = ?').get(Number(ins.lastInsertRowid));
   const r = await probeRoute(row, { fetchImpl: async () => jsonRes({}, 401) });
   assert.equal(r.state, 'DEAD');
@@ -141,7 +149,7 @@ test('probeRoute schaltet bei 401 die Route ab', async () => {
 });
 
 test('probeRoute nimmt nicht vorhandene Modelle in Cooldown statt sie gesund zu melden', async () => {
-  const ins = db.prepare("INSERT INTO routes (name, provider, base_url, model, key_env, is_free, enabled, priority, weight, status, ok, fail, last_used) VALUES ('Missing model', 'test', 'https://missing.invalid/v1', 'missing', '', 1, 1, 30, 1, 'NEW', 0, 0, 0)").run();
+  const ins = db.prepare("INSERT INTO routes (name, provider, base_url, model, key_env, is_free, enabled, priority, weight, status, ok, fail, last_used) VALUES ('Missing model', 'ollama', ?, 'missing', '', 1, 1, 30, 1, 'NEW', 0, 0, 0)").run(LOCAL_BASE);
   const route = db.prepare('SELECT * FROM routes WHERE id = ?').get(Number(ins.lastInsertRowid));
   const result = await probeRoute(route, { fetchImpl: async () => jsonRes({}, 404) });
   assert.equal(result.state, 'CLIENT_ERROR');
@@ -159,26 +167,36 @@ test('monitor prueft ausschliesslich aktive Routen', async () => {
 });
 
 test('monitor prueft ausschliesslich aktive kostenlose Routen', async () => {
-  const paid = db.prepare("INSERT INTO routes (name,provider,base_url,model,key_env,is_free,enabled,priority,weight,status,ok,fail,last_used) VALUES ('Paid Hunter Guard','test','https://paid.invalid/v1','paid-model','',0,1,1,1,'NEW',0,0,0)").run();
-  const free = db.prepare("INSERT INTO routes (name,provider,base_url,model,key_env,is_free,enabled,priority,weight,status,ok,fail,last_used) VALUES ('Free Hunter Guard','test','https://free.invalid/v1','free-model','',1,1,2,1,'NEW',0,0,0)").run();
+  const paid = db.prepare("INSERT INTO routes (name,provider,base_url,model,key_env,is_free,enabled,priority,weight,status,ok,fail,last_used) VALUES ('Paid Hunter Guard','openrouter','https://openrouter.ai/api/v1','anthropic/claude-4','OPENROUTER_API_KEY',1,1,1,1,'NEW',0,0,0)").run();
+  const free = db.prepare("INSERT INTO routes (name,provider,base_url,model,key_env,is_free,enabled,priority,weight,status,ok,fail,last_used) VALUES ('Free Hunter Guard','ollama',?,'free-model','',1,1,2,1,'NEW',0,0,0)").run(LOCAL_BASE);
   const seen = [];
   const rows = await monitor({ limit: 100, fetchImpl: async (url) => { seen.push(new URL(String(url))); return jsonRes(completion); } });
-  assert.equal(rows.some((row) => row.id === Number(paid.lastInsertRowid)), false, 'kostenpflichtige Route darf nicht angefragt werden');
+  assert.equal(rows.find((row) => row.id === Number(paid.lastInsertRowid))?.state, 'PAID_BLOCKED', 'falsch als kostenlos markierte Route wird vor dem Netzaufruf blockiert');
   assert.equal(rows.some((row) => row.id === Number(free.lastInsertRowid)), true, 'kostenlose aktive Route wird geprüft');
-  assert.equal(seen.some((url) => url.hostname === 'paid.invalid' && url.pathname === '/v1/chat/completions'), false);
-  assert.equal(seen.some((url) => url.hostname === 'free.invalid' && url.pathname === '/v1/chat/completions'), true);
+  assert.equal(seen.some((url) => url.hostname === 'openrouter.ai'), false);
+  assert.equal(seen.some((url) => url.hostname === '127.0.0.1' && url.pathname === '/v1/chat/completions'), true);
+  assert.equal(db.prepare('SELECT is_free FROM routes WHERE id = ?').get(Number(paid.lastInsertRowid)).is_free, 0);
+});
+
+test('probeRoute blockiert kostenpflichtiges Modell trotz is_free=1 ohne Netzwerkaufruf', async () => {
+  const id = Number(db.prepare("INSERT INTO routes(name,provider,base_url,model,key_env,is_free,enabled,priority,weight,status,ok,fail,last_used) VALUES ('Falsche Free-Flag','openrouter','https://openrouter.ai/api/v1','anthropic/claude-4','OPENROUTER_API_KEY',1,1,1,1,'NEW',0,0,0)").run().lastInsertRowid);
+  let requested = false;
+  const result = await probeRoute(db.prepare('SELECT * FROM routes WHERE id=?').get(id), { fetchImpl: async () => { requested = true; throw new Error('paid route must not be contacted'); } });
+  assert.equal(result.state, 'PAID_BLOCKED');
+  assert.equal(requested, false);
+  assert.equal(db.prepare('SELECT is_free,status FROM routes WHERE id=?').get(id).is_free, 0);
 });
 
 test('monitor ignoriert bezahlte und noch gedrosselte Routen', async () => {
   const paidId = Number(db.prepare(
-    "INSERT INTO routes (name, provider, base_url, model, key_env, is_free, enabled, priority, weight, status, ok, fail, last_used, cooldown_until) VALUES ('Hunter paid must skip', 'test', 'https://paid.invalid/v1', 'paid-model', '', 0, 1, 1, 1, 'NEW', 0, 0, 0, 0)"
-  ).run().lastInsertRowid);
+    "INSERT INTO routes (name, provider, base_url, model, key_env, is_free, enabled, priority, weight, status, ok, fail, last_used, cooldown_until) VALUES ('Hunter paid must skip', 'ollama', ?, 'paid-model', '', 0, 1, 1, 1, 'NEW', 0, 0, 0, 0)"
+  ).run(LOCAL_BASE).lastInsertRowid);
   const coolingId = Number(db.prepare(
-    "INSERT INTO routes (name, provider, base_url, model, key_env, is_free, enabled, priority, weight, status, ok, fail, last_used, cooldown_until) VALUES ('Hunter cooling must skip', 'test', 'https://cooling.invalid/v1', 'cooling-model', '', 1, 1, 1, 1, 'COOLDOWN', 0, 1, 0, ?)"
-  ).run(Date.now() + 120_000).lastInsertRowid);
+    "INSERT INTO routes (name, provider, base_url, model, key_env, is_free, enabled, priority, weight, status, ok, fail, last_used, cooldown_until) VALUES ('Hunter cooling must skip', 'ollama', ?, 'cooling-model', '', 1, 1, 1, 1, 'COOLDOWN', 0, 1, 0, ?)"
+  ).run(LOCAL_BASE, Date.now() + 120_000).lastInsertRowid);
   const eligibleId = Number(db.prepare(
-    "INSERT INTO routes (name, provider, base_url, model, key_env, is_free, enabled, priority, weight, status, ok, fail, last_used, cooldown_until) VALUES ('Hunter eligible free', 'test', 'https://eligible.invalid/v1', 'eligible-model', '', 1, 1, 1, 1, 'NEW', 0, 0, 0, 0)"
-  ).run().lastInsertRowid);
+    "INSERT INTO routes (name, provider, base_url, model, key_env, is_free, enabled, priority, weight, status, ok, fail, last_used, cooldown_until) VALUES ('Hunter eligible free', 'ollama', ?, 'eligible-model', '', 1, 1, 1, 1, 'NEW', 0, 0, 0, 0)"
+  ).run(LOCAL_BASE).lastInsertRowid);
   const requested = [];
   const rows = await monitor({
     limit: 50,
@@ -190,7 +208,7 @@ test('monitor ignoriert bezahlte und noch gedrosselte Routen', async () => {
   assert.ok(rows.some((row) => row.id === eligibleId), 'eligible free route should be probed');
   assert.ok(!rows.some((row) => row.id === paidId), 'paid route must never be probed');
   assert.ok(!rows.some((row) => row.id === coolingId), '429 cooldown must suppress repeated probes');
-  assert.ok(!requested.some((url) => url.includes('paid.invalid') || url.includes('cooling.invalid')));
+  assert.ok(!requested.some((url) => url.includes('cooling-model')));
 });
 
 test('hunterTick protokolliert den Zyklus, hunterStatus und weeklyReport lesen ihn', async () => {
@@ -220,7 +238,7 @@ test('integrate ueberspringt unvollstaendige Kandidaten ohne die Runde abzubrech
   const res = integrate([
     { name: 'Ohne Modell', provider: 'test', baseUrl: 'https://y.invalid/v1' },
     { name: '', provider: 'test', baseUrl: 'https://z.invalid/v1', model: 'mz' },
-    { name: 'Gueltig danach', provider: 'test', baseUrl: 'https://ok.invalid/v1', model: 'm-ok' }
+    { name: 'Gueltig danach', provider: 'ollama', baseUrl: LOCAL_BASE, model: 'm-ok' }
   ]);
   assert.equal(res.added.length, 1, 'gueltiger Kandidat nach defekten wird noch angelegt');
   assert.equal(res.skipped.length, 2);
@@ -239,7 +257,8 @@ test('legacy Pollinations is excluded from free discovery and flag sync', () => 
 });
 
 test('reviveDeadRoutes reaktiviert eine faellige DEAD-Route nach erfolgreicher Probe', async () => {
-  const ins = db.prepare("INSERT INTO routes (name, provider, base_url, model, key_env, is_free, enabled, priority, weight, status, ok, fail, last_used) VALUES ('Wiederbelebt', 'test', 'https://revive.invalid/v1', 'revive-model', '', 1, 0, 30, 1, 'DEAD', 3, 2, 0)").run();
+  db.prepare("UPDATE routes SET is_free = 0 WHERE status = 'DEAD'").run();
+  const ins = db.prepare("INSERT INTO routes (name, provider, base_url, model, key_env, is_free, enabled, priority, weight, status, ok, fail, last_used) VALUES ('Wiederbelebt', 'ollama', ?, 'revive-model', '', 1, 0, 30, 1, 'DEAD', 3, 2, 0)").run(LOCAL_BASE);
   db.prepare('UPDATE routes SET dead = 1, last_used = 0 WHERE id = ?').run(Number(ins.lastInsertRowid));
   const fetchImpl = fakeFetch((url) => {
     if (url.includes('/chat/completions')) return jsonRes(completion);
@@ -255,7 +274,7 @@ test('reviveDeadRoutes reaktiviert eine faellige DEAD-Route nach erfolgreicher P
 });
 
 test('reviveDeadRoutes laesst nicht faellige DEAD-Routen in Ruhe', async () => {
-  const ins = db.prepare("INSERT INTO routes (name, provider, base_url, model, key_env, is_free, enabled, priority, weight, status, ok, fail, last_used) VALUES ('Frisch tot', 'test', 'https://fresh-dead.invalid/v1', 'fresh-model', '', 1, 0, 30, 1, 'DEAD', 1, 1, 0)").run();
+  const ins = db.prepare("INSERT INTO routes (name, provider, base_url, model, key_env, is_free, enabled, priority, weight, status, ok, fail, last_used) VALUES ('Frisch tot', 'ollama', ?, 'fresh-model', '', 1, 0, 30, 1, 'DEAD', 1, 1, 0)").run(LOCAL_BASE);
   const recent = Date.now() - 60_000;
   db.prepare('UPDATE routes SET dead = 1, last_used = ? WHERE id = ?').run(recent, Number(ins.lastInsertRowid));
   let called = 0;
@@ -267,7 +286,7 @@ test('reviveDeadRoutes laesst nicht faellige DEAD-Routen in Ruhe', async () => {
 });
 
 test('reviveDeadRoutes laesst vom Operator deaktivierte Routen unberuehrt', async () => {
-  const ins = db.prepare("INSERT INTO routes (name, provider, base_url, model, key_env, is_free, enabled, priority, weight, status, ok, fail, last_used) VALUES ('Operator aus', 'test', 'https://operator-off.invalid/v1', 'off-model', '', 1, 0, 30, 1, 'DISABLED', 0, 0, 0)").run();
+  const ins = db.prepare("INSERT INTO routes (name, provider, base_url, model, key_env, is_free, enabled, priority, weight, status, ok, fail, last_used) VALUES ('Operator aus', 'ollama', ?, 'off-model', '', 1, 0, 30, 1, 'DISABLED', 0, 0, 0)").run(LOCAL_BASE);
   db.prepare('UPDATE routes SET dead = 0, last_used = 0 WHERE id = ?').run(Number(ins.lastInsertRowid));
   let called = 0;
   const fetchImpl = fakeFetch(() => { called += 1; return jsonRes(completion); });
@@ -281,8 +300,8 @@ test('reviveDeadRoutes laesst vom Operator deaktivierte Routen unberuehrt', asyn
 test('reviveDeadRoutes bleibt auf das Limit begrenzt', async () => {
   const ids = [];
   for (let i = 0; i < 4; i += 1) {
-    const ins = db.prepare("INSERT INTO routes (name, provider, base_url, model, key_env, is_free, enabled, priority, weight, status, ok, fail, last_used) VALUES (?, 'test', ?, ?, '', 1, 0, 30, 1, 'DEAD', 1, 1, 0)")
-      .run('Limit ' + i, 'https://limit' + i + '.invalid/v1', 'limit-model-' + i);
+    const ins = db.prepare("INSERT INTO routes (name, provider, base_url, model, key_env, is_free, enabled, priority, weight, status, ok, fail, last_used) VALUES (?, 'ollama', ?, ?, '', 1, 0, 30, 1, 'DEAD', 1, 1, 0)")
+      .run('Limit ' + i, LOCAL_BASE, 'limit-model-' + i);
     db.prepare('UPDATE routes SET dead = 1, last_used = 0 WHERE id = ?').run(Number(ins.lastInsertRowid));
     ids.push(Number(ins.lastInsertRowid));
   }

@@ -6,7 +6,7 @@ function defaultMode(){
  // Produktionsinstanz darf ihn deshalb nur nach expliziter Sandbox-Freigabe
  // ausfuehren. Entwicklung und Tests behalten ihren bisherigen Host-Modus.
  if(process.env.VF_PROJECT_SANDBOX)return process.env.VF_PROJECT_SANDBOX;
- return process.env.NODE_ENV==='production'?'required':'host';
+ return process.env.NODE_ENV==='production'||process.env.RENDER==='true'?'required':'host';
 }
 export function projectExecution(root,binary,args,{mode=defaultMode(),image=undefined,npmCachePath=''}={}){
  if(mode==='host')return {binary,args};

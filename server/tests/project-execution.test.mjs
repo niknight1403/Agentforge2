@@ -27,6 +27,17 @@ test('production fails closed when no project sandbox is configured',()=>{
   if(beforeSandbox===undefined)delete process.env.VF_PROJECT_SANDBOX;else process.env.VF_PROJECT_SANDBOX=beforeSandbox;
  }
 });
+test('Render runtime fails closed even if NODE_ENV is absent',()=>{
+ const beforeNode=process.env.NODE_ENV,beforeSandbox=process.env.VF_PROJECT_SANDBOX,beforeRender=process.env.RENDER;
+ try{
+  process.env.NODE_ENV='';process.env.RENDER='true';delete process.env.VF_PROJECT_SANDBOX;
+  assert.throws(()=>projectExecution('/unused','node',['x']),/PROJECT_SANDBOX_REQUIRED/);
+ }finally{
+  if(beforeNode===undefined)delete process.env.NODE_ENV;else process.env.NODE_ENV=beforeNode;
+  if(beforeSandbox===undefined)delete process.env.VF_PROJECT_SANDBOX;else process.env.VF_PROJECT_SANDBOX=beforeSandbox;
+  if(beforeRender===undefined)delete process.env.RENDER;else process.env.RENDER=beforeRender;
+ }
+});
 
 test('shared npm cache is never mounted implicitly; only an explicit per-job cache is mounted',()=>{
  const before=process.env.VF_NPM_CACHE_DIR;

@@ -198,16 +198,6 @@ jobs:
           print(f'APK metadata verified: {metadata["applicationId"]} {expected_version} ({expected_code})')
           PY
 
-      - name: APK umbenennen
-        run: cp app/build/outputs/apk/release/app-release.apk VillaForge.apk
-
-      - name: APK als Artefakt hochladen
-        uses: actions/upload-artifact@v7
-        with:
-          name: villaforge-apk
-          path: VillaForge.apk
-          if-no-files-found: error
-
       - name: Node 24 einrichten
         uses: actions/setup-node@v7
         with:
@@ -231,25 +221,13 @@ jobs:
           cd dist
           zip -qr ../VillaForge-Web.zip web
 
-      - name: Release-Artefakte mit Build-Provenienz attestieren
-        uses: actions/attest@v4
-        with:
-          subject-path: |
-            VillaForge.apk
-            VillaForge-Web.zip
-
-      - name: Web-Paket als Artefakt hochladen
-        uses: actions/upload-artifact@v7
-        with:
-          name: villaforge-web
-          path: VillaForge-Web.zip
-          if-no-files-found: error
-
       # Live-Gate gegen die produktive LLM-Kette. Für Releases ist die Abnahme
       # Pflicht; ohne Zugangsdaten darf kein getestetes Release behauptet werden.
       - name: Produktive kostenlose LLM-Kette prüfen
         env:
           VF_SMOKE_BASE_URL: https://agentforge2-hub.onrender.com
+          VF_SMOKE_REQUIRE_OMNIROUTE: '1'
+          VF_SMOKE_EXPECTED_COMMIT: ${{ steps.build-meta.outputs.build_sha }}
           VF_ADMIN_EMAIL: ${{ secrets.VF_ADMIN_EMAIL }}
           VF_ADMIN_PASSWORD: ${{ secrets.VF_ADMIN_PASSWORD }}
         run: |
@@ -259,12 +237,36 @@ jobs:
               echo "### Live-LLM-Gate uebersprungen"
               echo ""
               echo "Keine Live-Zugangsdaten (VF_ADMIN_EMAIL/VF_ADMIN_PASSWORD) hinterlegt."
-              echo "APK und Web-Build wurden gebaut und getestet, aber nicht live gegen die produktive LLM-Kette abgenommen."
+              echo "APK und Web-Build wurden gebaut und getestet, aber mangels Live-Abnahme nicht als Artefakte veröffentlicht."
             } >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
           node scripts/live-llm-smoke.mjs --llm-only
           echo 'Villa-Produktabnahme ist separat und nicht Bestandteil dieses Plattform-Releases.' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: APK umbenennen
+        run: cp app/build/outputs/apk/release/app-release.apk VillaForge.apk
+
+      - name: Release-Artefakte mit Build-Provenienz attestieren
+        uses: actions/attest@v4
+        with:
+          subject-path: |
+            VillaForge.apk
+            VillaForge-Web.zip
+
+      - name: APK als Artefakt hochladen
+        uses: actions/upload-artifact@v7
+        with:
+          name: villaforge-apk
+          path: VillaForge.apk
+          if-no-files-found: error
+
+      - name: Web-Paket als Artefakt hochladen
+        uses: actions/upload-artifact@v7
+        with:
+          name: villaforge-web
+          path: VillaForge-Web.zip
+          if-no-files-found: error
 
 
   publish-release:

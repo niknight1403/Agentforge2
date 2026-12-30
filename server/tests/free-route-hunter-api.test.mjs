@@ -14,3 +14,8 @@ test('Free Route Hunter GET endpoint is registered once and exposes the complete
   assert.match(routeBody, /weekly:\s*weeklyReport\(\)/);
   assert.match(routeBody, /mediaTools:/);
 });
+
+test('manual probe API loads provider context and refuses rows not marked free', () => {
+  assert.ok(source.includes('SELECT id, name, provider, base_url, model, key_env FROM routes WHERE id = ? AND is_free = 1'));
+  assert.match(source, /await probeRoute\(row\)/);
+});

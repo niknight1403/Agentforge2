@@ -7,7 +7,13 @@ on:
     paths:
       - 'server/**'
       - 'scripts/**'
-      - '!server/tests/**'
+      - 'config/**'
+      - 'src/**'
+      - 'tests/**'
+      - 'core/**'
+      - 'runtime/**'
+      - 'pilot/**'
+      - 'Dockerfile.agentforge'
       - 'package.json'
       - 'package-lock.json'
       - 'app/src/main/java/dev/villaforge/app/ui/**'
@@ -29,7 +35,7 @@ jobs:
   deploy-and-verify:
     if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - name: Quellstand auschecken
         uses: actions/checkout@v7
@@ -46,15 +52,15 @@ jobs:
       - name: Abhängigkeiten installieren
         run: npm ci --no-audit --no-fund
 
-      - name: Vollständige Qualitätstore ausführen
-        run: npm run check
+      - name: Vollständige Qualitätstore für Hub, Python und Runtime ausführen
+        run: npm run check:all
 
       # Render deployt den verbundenen main-Branch automatisch nach jedem Commit.
-      # Dieser Schritt wartet auf den neuen Hub und prüft danach neue Assets.
-      - name: Render-Autodeploy und Health-Version abwarten
+      # Der Health-Endpunkt muss exakt den Commit dieses Workflows melden.
+      - name: Render-Autodeploy und Health-Commit abwarten
         env:
           RENDER_BASE_URL: https://agentforge2-hub.onrender.com
-          EXPECTED_VERSION: ${{ github.event.repository.default_branch == 'main' && '1.71.0' || '1.71.0' }}
+          EXPECTED_COMMIT: ${{ github.sha }}
         run: |
           set -euo pipefail
           EXPECTED_VERSION="$(node -p "require('./package.json').version")"
@@ -62,12 +68,12 @@ jobs:
           trap 'rm -f "$HEALTH_FILE"' EXIT
           for attempt in $(seq 1 120); do
             status="$(curl --silent --max-time 10 --output "$HEALTH_FILE" --write-out '%{http_code}' "$RENDER_BASE_URL/api/health" 2>/dev/null || true)"
-            if [ "$status" = "200" ] && node -e 'const d=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); process.exit(d.ok===true && d.version===process.argv[2] ? 0 : 1)' "$HEALTH_FILE" "$EXPECTED_VERSION"; then
-              echo "Render-Health erfolgreich: Version $EXPECTED_VERSION."
+            if [ "$status" = "200" ] && node -e 'const d=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); process.exit(d.ok===true && d.version===process.argv[2] && d.renderCommit===process.env.EXPECTED_COMMIT ? 0 : 1)' "$HEALTH_FILE" "$EXPECTED_VERSION"; then
+              echo "Render-Health erfolgreich: Version $EXPECTED_VERSION, Commit $EXPECTED_COMMIT."
               break
             fi
             if [ "$attempt" -eq 120 ]; then
-              echo "::error::Render-Hub wurde innerhalb von 10 Minuten nicht mit Version $EXPECTED_VERSION gesund."
+              echo "::error::Render-Hub wurde innerhalb von 10 Minuten nicht mit Version $EXPECTED_VERSION und Commit $EXPECTED_COMMIT gesund."
               exit 1
             fi
             sleep 5

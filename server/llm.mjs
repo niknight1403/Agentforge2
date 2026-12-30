@@ -488,5 +488,5 @@ export function routingSummary(){
  const latestRoute=enabledRoutes().filter(r=>r.provider!=='offline'&&r.status==='OK'&&routeAllowedByCostPolicy(r))
   .sort((a,b)=>Number(b.last_used||0)-Number(a.last_used||0))[0];
  const latest=latestRoute?.last_used||0;
- return {mode:'cascade',ruleBasedFallback:false,queue:cascade.stats(),freeOnly:status.freeOnly,configuredRoutes:routes.filter(r=>r.configured).length,eligibleRoutes:eligible,lastSuccessfulReplyAt:latest||null,lastSuccessfulRoute:latestRoute?.name||null,state:latest&&Date.now()-latest<300000?'recently_verified':eligible?'unverified':'unavailable'};
+ return {mode:'cascade',ruleBasedFallback:false,queue:cascade.stats(),freeOnly:status.freeOnly,omniRouteOnly:String(process.env.VF_OMNIROUTE_ONLY||'').trim()==='1',configuredRoutes:routes.filter(r=>r.configured).length,eligibleRoutes:eligible,lastSuccessfulReplyAt:latest||null,lastSuccessfulRoute:latestRoute?.name||null,lastSuccessfulProvider:latestRoute?.provider||null,state:latest&&Date.now()-latest<300000?'recently_verified':eligible?'unverified':'unavailable'};
 }

@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   isAllowedOmniRouteFreeModel,
   isFreeOmniRouteRoute,
@@ -61,6 +62,14 @@ test('OmniRoute rejects unconfigured, mismatched, keyless, paid and OAuth/cookie
     }, env).ok, false, model);
   }
   assert.equal(isFreeOmniRouteRoute({ ...route, model: 'anthropic/claude-4' }, env), false);
+});
+
+test('Admin route activation forwards the stored model into the OmniRoute allowlist validator', () => {
+  const source = readFileSync(new URL('../server.mjs', import.meta.url), 'utf8');
+  assert.ok(source.includes('validateLlmRouteInput({ provider: existingRoute.provider, baseUrl: existingRoute.base_url, model: existingRoute.model, keyEnv: existingRoute.key_env })'));
+  assert.equal(validateLlmRouteInput({
+    provider: route.provider, baseUrl: route.base_url, model: route.model, keyEnv: route.key_env
+  }, env).ok, true);
 });
 
 test('configured OmniRoute defaults include only safe model IDs from /v1/models allowlist', () => {
