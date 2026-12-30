@@ -486,6 +486,7 @@ async function api(req, res, url) {
     const { statfsSync } = await import('node:fs');
     const { execFileSync } = await import('node:child_process');
     const svcStatus = (name) => {
+      if (!existsSync('/run/systemd/system')) return 'unbekannt';
       try {
         return execFileSync('systemctl', ['is-active', name], { timeout: 3000 }).toString().trim();
       } catch (e) {
@@ -2176,6 +2177,11 @@ server.listen(PORT, HOST, () => {
   log(`Health:  http://localhost:${listeningPort}/api/health`);
   if(process.env.VF_CATALOG_REVIEW==='1'){
     log('Villa review: automatic background jobs disabled');
+    if(process.env.VF_IMPORT_GITHUB_VILLAS==='1'){
+      Promise.all([import('./villa-checkout.mjs'),import('./project-verification.mjs')])
+        .then(([source,project])=>source.importTrees(db,project.ownProjectDir,setSource,log))
+        .catch(()=>logError('GitHub import unavailable'));
+    }
     return;
   }
   const usageLoop=setInterval(()=>flushStripeUsage().catch(error=>logError('Stripe usage outbox:',error?.code||error?.name||'ERROR')),30_000); usageLoop.unref();
