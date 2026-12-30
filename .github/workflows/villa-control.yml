@@ -1,6 +1,14 @@
 name: Villa-Steuerung (Start/Stop/Status direkt in der DB)
 
 on:
+  workflow_call:
+    secrets:
+      ORACLE_SSH_KEY:
+        required: true
+    inputs:
+      ids:
+        type: string
+        required: true
   workflow_dispatch:
     inputs:
       mode:
@@ -33,10 +41,11 @@ jobs:
 
       - name: Villa-Status in der Hub-DB setzen
         env:
-          IDEA_INPUT: ${{ github.event.inputs.idea }}
+          IDEA_INPUT: ${{ inputs.idea }}
+          MODE: ${{ inputs.mode || 'verify_now' }}
+          IDS: ${{ inputs.ids }}
         run: |
-          MODE='${{ github.event.inputs.mode }}'
-          IDS='${{ github.event.inputs.ids }}'
+          [[ "$MODE" =~ ^[a-z_]+$ && "$IDS" =~ ^[0-9,[:space:]]*$ ]] || exit 2
           IDEA_B64=$(printf '%s' "$IDEA_INPUT" | base64 -w0)
           /tmp/sshcmd "sudo bash -s '$MODE' '$IDS' '$IDEA_B64'" << 'EOS'
           set -e
@@ -60,6 +69,8 @@ jobs:
             // Schreibt optional ehrliche Pruefbefehle (villaforge.verify.json) und
             // fuehrt danach die echte Abnahme im Hub-Code aus.
             const idsV = (idsArg || '').split(',').map((x) => Number(x.trim())).filter(Boolean);
+            if (!idsV.length || idsV.some(id => !Number.isSafeInteger(id) || id < 1)) process.exit(2);
+            let failed = false;
             let vorgaben = {};
             try { const roh = Buffer.from(ideaB64 || '', 'base64').toString('utf8'); if (roh.trim()) vorgaben = JSON.parse(roh); } catch (e) { console.log('VORGABEN ungueltig: ' + e.message); }
             process.chdir('/opt/villaforge');
@@ -111,7 +122,8 @@ jobs:
                 console.log(`VORGABE [${id}] ${JSON.stringify(vorgabe)}`);
               }
               let out;
-              try { out = await verifyProjectRuntime(id); } catch (e) { console.log(`PRUEFUNG [${id}] Fehler: ${e.message}`); continue; }
+              try { out = await verifyProjectRuntime(id); } catch (e) { failed = true; console.log(`PRUEFUNG [${id}] Fehler: ${e.message}`); continue; }
+              if (out.ok !== true || out.blockers?.length || !['build','tests','smoke'].every(k => out.checks?.[k]?.status === 'passed')) failed = true;
               console.log(`PRUEFUNG [${id}] ok=${out.ok}`);
               for (const [kind, v] of Object.entries(out.checks || {})) {
                 const zusatz = v.reason || v.error || (v.command ? v.command.join(' ') : '');
@@ -120,7 +132,7 @@ jobs:
               }
               for (const b of out.blockers || []) console.log(`  BLOCKER: ${String(b).slice(0, 200)}`);
             }
-            process.exit(0);
+            process.exit(failed ? 1 : 0);
           }
           if (mode === 'project') {
             const idsP = (idsArg || '').split(',').map((x) => Number(x.trim())).filter(Boolean);
