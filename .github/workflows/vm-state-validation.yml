@@ -36,21 +36,25 @@ jobs:
       - name: Repository auschecken
         uses: actions/checkout@v4
 
+      - name: Offline host pin regression
+        run: bash scripts/ops/test-verify-vm-pin.sh
+
       - name: SSH-Werkzeuge und Host-Key vorbereiten
         env:
           ORACLE_SSH_KEY: ${{ secrets.ORACLE_SSH_KEY }}
-          ORACLE_SSH_KNOWN_HOSTS: ${{ secrets.ORACLE_SSH_KNOWN_HOSTS }}
+          ORACLE_SSH_KNOWN_HOSTS: ${{ secrets.ORACLE_SSH_KNOWN_HOSTS || vars.ORACLE_SSH_KNOWN_HOSTS }}
         run: |
           set -Eeuo pipefail
           test -n "$ORACLE_SSH_KEY" || { echo 'ORACLE_SSH_KEY fehlt.' >&2; exit 2; }
           test -n "$ORACLE_SSH_KNOWN_HOSTS" || {
-            echo 'ORACLE_SSH_KNOWN_HOSTS fehlt. Bitte den verifizierten Host-Key als Secret hinterlegen.' >&2
+            echo 'ORACLE_SSH_KNOWN_HOSTS fehlt. Bitte den verifizierten Host-Key als Secret oder Repository-Variable hinterlegen.' >&2
             exit 2
           }
           install -d -m 700 "$HOME/.ssh"
           printf '%s\n' "$ORACLE_SSH_KEY" > "$HOME/.ssh/oracle_key"
           printf '%s\n' "$ORACLE_SSH_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
           chmod 600 "$HOME/.ssh/oracle_key" "$HOME/.ssh/known_hosts"
+          bash scripts/ops/verify-vm-pin.sh
           ssh-keygen -y -f "$HOME/.ssh/oracle_key" >/dev/null
 
       - name: SSH-Verbindung und sudo prüfen
@@ -58,6 +62,10 @@ jobs:
           set -Eeuo pipefail
           timeout 15 ssh \
             -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
+            -o GlobalKnownHostsFile=/dev/null \
+            -o UpdateHostKeys=no \
             -o IdentitiesOnly=yes \
             -o ConnectTimeout=10 \
             -o ConnectionAttempts=2 \
@@ -77,6 +85,10 @@ jobs:
           cleanup() {
             ssh \
               -o BatchMode=yes \
+              -o StrictHostKeyChecking=yes \
+              -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
+              -o GlobalKnownHostsFile=/dev/null \
+              -o UpdateHostKeys=no \
               -o IdentitiesOnly=yes \
               -o ConnectTimeout=10 \
               -p "$VM_PORT" \
@@ -88,6 +100,10 @@ jobs:
 
           scp \
             -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
+            -o GlobalKnownHostsFile=/dev/null \
+            -o UpdateHostKeys=no \
             -o IdentitiesOnly=yes \
             -o ConnectTimeout=10 \
             -P "$VM_PORT" \
@@ -102,6 +118,10 @@ jobs:
 
           ssh \
             -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
+            -o GlobalKnownHostsFile=/dev/null \
+            -o UpdateHostKeys=no \
             -o IdentitiesOnly=yes \
             -o ConnectTimeout=10 \
             -p "$VM_PORT" \
@@ -111,6 +131,10 @@ jobs:
 
           scp \
             -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
+            -o GlobalKnownHostsFile=/dev/null \
+            -o UpdateHostKeys=no \
             -o IdentitiesOnly=yes \
             -o ConnectTimeout=10 \
             -P "$VM_PORT" \
