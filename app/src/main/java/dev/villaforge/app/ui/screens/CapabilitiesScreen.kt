@@ -1,5 +1,7 @@
 package dev.villaforge.app.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -9,6 +11,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -35,6 +38,7 @@ private fun JSONObject.isEnabled(): Boolean = when (val raw = opt("enabled")) {
 /** Zeigt ausschliesslich vom Hub gemeldete Faehigkeiten und deren echten Zustand. */
 @Composable
 fun CapabilitiesScreen(state: UiState, viewModel: MainViewModel, onOpenMaster: (String) -> Unit) {
+    val context = LocalContext.current
     var tab by rememberSaveable { mutableStateOf(0) }
     var skillId by rememberSaveable { mutableStateOf("") }
     var skillTitle by rememberSaveable { mutableStateOf("") }
@@ -98,6 +102,15 @@ fun CapabilitiesScreen(state: UiState, viewModel: MainViewModel, onOpenMaster: (
             if (state.message.isNotBlank()) Text(state.message, color = Aqua, style = MaterialTheme.typography.bodySmall)
             TextButton(onClick = { viewModel.loadCapabilities() }, enabled = !state.masterBusy) { Text("Status aktualisieren") }
         }
+        item { SectionCard("VillaForge Werkzeug-Schmiede · Projekt-Check") {
+            Text("Wähle eine lokale package.json aus, um Build- und Testskripte zu prüfen.",
+                style = MaterialTheme.typography.bodySmall, color = TextMuted)
+            val hubUrl = state.serverUrl.trim().trimEnd('/')
+            val canOpenProjectCheck = hubUrl.startsWith("https://", ignoreCase = true) || hubUrl.startsWith("http://", ignoreCase = true)
+            OutlinedButton(onClick = {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("$hubUrl/werkzeug-schmiede/check.html")))
+            }, enabled = state.online && canOpenProjectCheck) { Text("Lokalen Projekt-Check öffnen") }
+        } }
         item {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 tabs.forEachIndexed { index, title ->

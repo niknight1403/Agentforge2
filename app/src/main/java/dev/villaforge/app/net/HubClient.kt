@@ -191,7 +191,7 @@ class HubClient(context: Context) {
     var baseUrl: String
         get() {
             val saved = prefs.getString(KEY_BASE, DEFAULT_BASE) ?: DEFAULT_BASE
-            // Migration: alte, tote Direkt-IPs (frueherer Hub) auf die stabile Adresse umziehen.
+            // Migration: alte Hub-Domains und tote Direkt-IPs auf die stabile Adresse umziehen.
             if (LEGACY_HOSTS.any { saved.contains(it) }) {
                 prefs.edit().putString(KEY_BASE, DEFAULT_BASE).apply()
                 return DEFAULT_BASE
@@ -792,11 +792,10 @@ class HubClient(context: Context) {
         org.json.JSONObject(execute("POST", "/api/evolution/proposals/$proposalId/reject", JSONObject()))
 
     companion object {
-        // Vorgabe: Hub auf dem Entwickler-Rechner, aus dem Android-Emulator
-        // erreichbar (10.0.2.2 = Loopback des Hosts). Auf echten Geraeten wird
-        // die Adresse in den App-Einstellungen auf die LAN-IP gesetzt.
-        const val DEFAULT_BASE = "https://hub.cybersarah-ki.com"
-        private val LEGACY_HOSTS = listOf("152.70.8.227", "10.0.2.2", "92.5.177.159")
+        // Kostenloser Render-Hub als Standard; bestehende Installationen mit der
+        // alten Domain oder den bisherigen Direkt-IPs werden automatisch migriert.
+        const val DEFAULT_BASE = "https://agentforge2-hub.onrender.com"
+        private val LEGACY_HOSTS = listOf("hub.cybersarah-ki.com", "cybersarah-ki.com", "152.70.8.227", "10.0.2.2", "92.5.177.159")
         private const val KEY_EMAIL = "login_email"
         private const val KEY_PASS = "login_pass"
         private const val KEY_BASE = "base_url"

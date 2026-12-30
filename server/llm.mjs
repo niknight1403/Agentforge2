@@ -287,7 +287,7 @@ async function callOpenAiCompatibleRaw(route, messages, opts) {
   // routes (loopback / .local) are deployment-owned and bypass the public
   // provider allowlist; every other route must pass strict endpoint policy.
   // The offline route never reaches this function (filtered upstream).
-  const validation = validateLlmRouteInput({ provider: route.provider, baseUrl: route.base_url, keyEnv: route.key_env });
+  const validation = validateLlmRouteInput({ provider: route.provider, baseUrl: route.base_url, model: route.model, keyEnv: route.key_env });
   const hunter = isManagedHunterRoute(route) ? hunterConfig() : null;
   if ((!validation.ok && !hunter && !isLocalEndpoint(route.base_url)) || (route.provider===HUNTER_PROVIDER && !hunter)) {
     throw Object.assign(new Error('LLM route rejected by endpoint policy'), { code: validation.error });
@@ -423,7 +423,7 @@ function logRouteSwitch(failedName, successName, reason) {
   try { forgeLog('routeforge:switch', `Route SWITCHED: ${failedName} -> ${successName} [Reason: ${String(reason).slice(0, 120)}]`); } catch { /* Log darf den Takt nie brechen */ }
 }
 
-const routesWithinBudget=()=>{const all=enabledRoutes(),budget=tokenBudgetStatus();return budget.paidRoutesAllowed?all:all.filter(isFreeRoute);};
+const routesWithinBudget=()=>{const all=enabledRoutes().filter(r=>routeAllowedByCostPolicy(r)),budget=tokenBudgetStatus();return budget.paidRoutesAllowed?all:all.filter(isFreeRoute);};
 const cascade=createCascade({
  routes:routesWithinBudget,key:resolveKey,call:callOpenAiCompatible,
  success(route,out,latency){if(isManagedHunterRoute(route)) hunterLastReplyAt=Date.now(); else recordRoute(route.id,true,latency,usageTokens([],out));},
@@ -436,7 +436,7 @@ export async function chat(messages,opts={}) {
  /* Bezahlte Routen sind bei erschoepftem Budget gesperrt - kostenlose
     Routen und selbst gehostete Knoten laufen weiter. Nur wenn es gar
     keine freie Route gibt, ist der Kill-Switch wirklich aktiv. */
- if(!tokenBudget.tokenAllowed && !enabledRoutes().some(r=>r.provider!=='offline'&&isFreeRoute(r))) throw Object.assign(new Error('QUOTA_EXCEEDED: Globales Tages-Tokenbudget erreicht; Kill-Switch aktiv.'),{code:'GLOBAL_TOKEN_BUDGET',statusCode:429,retryAfter:Math.max(1,Math.ceil((tokenBudget.resetsAt-Date.now())/1000)),resetsAt:tokenBudget.resetsAt});
+ if(!tokenBudget.tokenAllowed && !enabledRoutes().some(r=>r.provider!=='offline'&&routeAllowedByCostPolicy(r)&&isFreeRoute(r))) throw Object.assign(new Error('QUOTA_EXCEEDED: Globales Tages-Tokenbudget erreicht; Kill-Switch aktiv.'),{code:'GLOBAL_TOKEN_BUDGET',statusCode:429,retryAfter:Math.max(1,Math.ceil((tokenBudget.resetsAt-Date.now())/1000)),resetsAt:tokenBudget.resetsAt});
  const started=Date.now();
  try {
   const out=await cascade(messages,opts);
@@ -485,7 +485,7 @@ export function routingSummary(){
  const status=routingStatus();
  const routes=status.routes;
  const eligible=routes.filter(r=>r.eligible).length;
- const latestRoute=enabledRoutes().filter(r=>r.provider!=='offline'&&r.status==='OK'&&(!status.freeOnly||isFreeRoute(r)))
+ const latestRoute=enabledRoutes().filter(r=>r.provider!=='offline'&&r.status==='OK'&&routeAllowedByCostPolicy(r))
   .sort((a,b)=>Number(b.last_used||0)-Number(a.last_used||0))[0];
  const latest=latestRoute?.last_used||0;
  return {mode:'cascade',ruleBasedFallback:false,queue:cascade.stats(),freeOnly:status.freeOnly,configuredRoutes:routes.filter(r=>r.configured).length,eligibleRoutes:eligible,lastSuccessfulReplyAt:latest||null,lastSuccessfulRoute:latestRoute?.name||null,state:latest&&Date.now()-latest<300000?'recently_verified':eligible?'unverified':'unavailable'};

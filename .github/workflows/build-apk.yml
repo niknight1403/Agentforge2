@@ -249,7 +249,7 @@ jobs:
       # Pflicht; ohne Zugangsdaten darf kein getestetes Release behauptet werden.
       - name: Produktive kostenlose LLM-Kette prüfen
         env:
-          VF_SMOKE_BASE_URL: https://hub.cybersarah-ki.com
+          VF_SMOKE_BASE_URL: https://agentforge2-hub.onrender.com
           VF_ADMIN_EMAIL: ${{ secrets.VF_ADMIN_EMAIL }}
           VF_ADMIN_PASSWORD: ${{ secrets.VF_ADMIN_PASSWORD }}
         run: |
