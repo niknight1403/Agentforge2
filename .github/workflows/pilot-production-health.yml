@@ -4,8 +4,10 @@ on:
     paths:
       - '.github/workflows/pilot-production-health.yml'
   push:
+    branches: [main]
     paths:
       - '.github/workflows/pilot-production-health.yml'
+      - 'pilot/public/**'
   workflow_dispatch:
 permissions:
   contents: read
@@ -14,6 +16,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - name: Compare Oracle host identity with operator fingerprint (no login)
+        continue-on-error: true
+        run: |
+          set -eo pipefail
+          ssh-keyscan -T 8 -t ed25519 92.5.177.159 2>/dev/null | ssh-keygen -lf - | tee /tmp/host-fingerprint
+          grep -Fq 'SHA256:tWk+zpfsobhj4oACZznaJZDDrQgPx1xVF15hUXswPJM ' /tmp/host-fingerprint
       - name: Diagnose DNS and HTTPS without credentials
         shell: bash
         run: |
