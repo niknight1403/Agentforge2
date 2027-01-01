@@ -1,0 +1,30 @@
+<!doctype html><html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>AnfragePilot · Antwortassistent fürs Handwerk</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1050px;background:#f4f6f2;color:#123833;font:16px/1.5 system-ui;padding:24px}header,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header{font-weight:800;font-size:21px}small,footer{font-size:13px;color:#49645f;font-weight:500}h1{font-size:clamp(34px,6vw,60px);letter-spacing:-.05em;line-height:1.04;margin:36px 0 12px}main{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin:26px 0}section{border:1px solid #d5dfd9;background:white;border-radius:20px;padding:24px;min-width:0}h2{font-size:20px;margin:0 0 14px}label{display:block;font-weight:650;margin:12px 0 6px}input,select,textarea,button,.action{font:inherit;border:1px solid #b5c8c0;border-radius:10px;padding:11px;width:100%;background:#fbfcfa;color:inherit}textarea{resize:vertical;min-height:145px}button,.action{cursor:pointer;background:#125547;color:white;border:0;font-weight:650;display:block;text-align:center;text-decoration:none;margin-top:12px}button:hover,.action:hover{background:#087567}button:disabled{opacity:.55}aside{background:#103934;color:white;border-radius:20px;padding:24px;margin-bottom:26px}aside input{color:#143931;width:115px}aside .action{background:#c9f47e;color:#173b33;width:auto}aside small{color:#c6ddd6}a{color:inherit}#output{min-height:260px}#status{color:#136558;font-weight:650} @media(max-width:700px){body{padding:16px}main{grid-template-columns:1fr}section,aside{padding:18px}}
+</style>
+<header><span>◩ AnfragePilot</span><small>Kostenlos · Ohne Konto</small></header>
+<h1>Vom Kundenwunsch<br>zum Antwortentwurf.</h1>
+<p>Für Elektro, Sanitär und Bodenarbeiten. Die Textbausteine passen sich regelbasiert an Ihre Anfrage an.</p>
+<main><section><h2>01 &nbsp; Anfrage einordnen</h2>
+<label for="trade">Gewerk</label><select id="trade"><option>Elektro</option><option>SHK</option><option>Boden</option></select>
+<label for="message">Kundennachricht</label><textarea id="message" maxlength="4000" placeholder="Was kostet der Einbau einer Wallbox in meiner Garage?"></textarea>
+<small>Nur anonymisierte Texte verwenden. Die Bearbeitung erfolgt lokal im Browser. Für Notfälle ungeeignet.</small>
+<button id="go">Entwurf erstellen →</button></section>
+<section><h2>02 &nbsp; Prüfen und bearbeiten</h2><p id="status" role="status">Bereit für Ihre erste Anfrage</p>
+<textarea id="output" aria-label="Antwortentwurf" placeholder="Hier erscheint Ihr Entwurf. Es wird nichts automatisch versendet."></textarea>
+<button id="copy" disabled>Antwort kopieren</button></section></main>
+<aside><h2>Pilotprogramm für Betriebe</h2>
+<div class="row"><label for="count">Anfragen pro Monat</label><input id="count" type="number" min="1" value="80"><strong id="plan" aria-live="polite"></strong><a class="action" id="contact">Pilotplatz anfragen ↗</a></div>
+<p><small>Preisorientierung für die geplante Integration. Unverbindliche Anfrage per E-Mail, kein Abo. Die Kundennachricht bleibt auf Ihrem Gerät.</small></p></aside>
+<footer><span>Betreiber · CyberSarah</span><a href="https://cybersarah-control-center-hmlc.onrender.com/impressum">Impressum</a><a href="#privacy">Datenschutz</a></footer>
+<p id="privacy"><small>Beim Aufruf verarbeitet Render als Hostinganbieter technische Verbindungsdaten wie Ihre IP-Adresse zur Auslieferung der Seite. Diese Seite nutzt keine Analyse-Cookies. Bei Versand einer Pilotanfrage werden Ihre E-Mail-Adresse und Ihre Angaben zur Bearbeitung der Anfrage verwendet. <a href="https://render.com/privacy">Render-Datenschutz</a></small></p>
+<script type="module">
+import {draft,tarif} from './engine.mjs';
+const $=id=>document.getElementById(id);
+function clear(){ $('output').value=''; $('copy').disabled=true; $('status').textContent='Bereit für die Bearbeitung'; }
+$('message').oninput=clear;
+$('go').onclick=()=>{clear();try{const d=draft($('message').value,$('trade').value);$('output').value=d.reply;$('status').textContent=d.topic+' · '+d.step;$('copy').disabled=false;$('output').focus()}catch(e){$('status').textContent=e.message}};
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('output').value);$('status').textContent='Kopiert – bitte vor dem Versand prüfen.'}catch{$('output').select();$('status').textContent='Text markiert. Bitte manuell kopieren.'}};
+function update(){const n=$('count').valueAsNumber;$('plan').textContent=tarif(n);$('contact').href='mailto:niko.oeben@gmail.com?subject=AnfragePilot%20Pilotplatz&body='+encodeURIComponent('Guten Tag,\nwir interessieren uns für AnfragePilot im Bereich '+$('trade').value+'. '+(Number.isSafeInteger(n)&&n>0?'Monatliche Anfragen: '+n+'. ':'')+'Bitte kontaktieren Sie uns für ein Pilotgespräch.');}
+$('trade').onchange=()=>{clear();update()};$('count').oninput=update;update();
+</script></html>
