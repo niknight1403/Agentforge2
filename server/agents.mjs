@@ -1,3 +1,5 @@
+import freeRouteMetadata from './check-free-routes.cjs';
+import toolFactory from './tool-factory.cjs';
 import {capabilityStatus,requestCapability,observeMissingTool,observeProjectFailure,verifyCapability} from './capability-autopilot.mjs';
 import {missionContext,PROMPT_CONTRACT,promptHash} from './villa-configuration.mjs';
 import {parseVillaMasterprompt,VILLA_MASTERPROMPT_INSTRUCTIONS} from './villa-masterprompt-contract.mjs';
@@ -52,6 +54,7 @@ export { ROLES } from './agent-roles.mjs';
 /* ------------------------------------------------------------------ */
 
 const TOOLS = {
+  tool_factory_plan:{description:'Erstellt einen validierbaren Werkzeug-Entwurf fuer eine bekannte Faehigkeit. Keine Ausfuehrung, kein GPU-Auftrag, keine Registrierung.',schema:{kind:'git|test|file_editor|linter|docker_builder|trigger_gpu_job|check_free_routes'},run:(_ctx,a)=>JSON.stringify(toolFactory.planTool(a.kind))},
   capability_status:{description:'Fehlende Faehigkeiten, Werkzeuge, Feature-Auftraege und deren begrenzte Integration fuer diese Villa. Validierung ist getrennt von Produktabnahme.',schema:{},run:ctx=>JSON.stringify(capabilityStatus(ctx.villaId))},
   capability_request:{description:'Meldet eine belegte fehlende Projektfaehigkeit mit Ziel und Abnahme. Feature/Tool-Auftraege werden im bestehenden Entwicklungszyklus begrenzt umgesetzt. Integrationen mit fehlenden externen Ressourcen bleiben needs_configuration; keine Kosten oder Rechte werden freigeschaltet.',schema:{id:'string (3-64 Zeichen, a-z, 0-9, _ oder -)',kind:'feature|tool|integration',title:'string',goal:'string (konkretes Ergebnis)',acceptance:'string (ausfuehrbares Abnahmekriterium)'},run:(ctx,a)=>JSON.stringify(requestCapability(ctx.villaId,a))},
   agent_message_send:{description:'Sendet eine dauerhafte, Villa-interne Nachricht an einen anderen Agenten. Empfaenger-ID muss aus dem aktuellen Netzwerkstatus stammen; Nachrichteninhalt wird nur dem Empfaenger im Posteingang angezeigt.',schema:{recipientAgentId:'integer',message:'string (1-4000 Zeichen)',taskId:'optional integer'},run:(ctx,args)=>JSON.stringify(sendAgentMessage(ctx.villaId,ctx.agentId,args.recipientAgentId,args.message,args.taskId??null))},
@@ -61,6 +64,7 @@ const TOOLS = {
   resource_status: { description:'Liefert gemessene CPU-, GPU- und RAM-Auslastung samt einer sicheren Parallelitaetsempfehlung.', schema:{}, run:() => JSON.stringify(resourceStatus()) },
   configured_route_status: { description:'Zeigt ausschließlich die Namen administrativ konfigurierter Modellserver. Keine Netzwerkabfrage, keine Zugangsdaten, keine automatische Aktivierung.', schema:{}, run:async()=>JSON.stringify({routes:(await import('./route-generator-agent.mjs')).discoverConfiguredRoutes().map(({name})=>({name,configured:true})),inference:false}) },
   free_route_status: { description:'Zeigt ausschließlich lokale oder explizit kostenlose KI-Routen und den letzten offiziellen Discovery-Scan.', schema:{}, run:() => JSON.stringify(freeRouteCycleStatus()) },
+  check_free_routes: { description:'Liest FRH-Loopback-Routenmetadaten. Keine Inferenz, Cloud-/GPU-Kontingente bleiben unbestaetigt. Keine Eingabeargumente.', schema:{}, run:async(_ctx,a)=>{if(Object.keys(a).length)throw Error('Keine Argumente erlaubt');return JSON.stringify(freeRouteMetadata.agentSummary(await freeRouteMetadata.checkFreeRoutes()));} },
   remote_worker:{description:'Einen begrenzten Rechenauftrag an den vom Administrator konfigurierten Remote-Worker senden. Erst nach Konfiguration nutzbar; keine GPU-Buchung.',schema:{task:'string',input:'object|array'},run:async(ctx,a)=>JSON.stringify(await executeRemoteWorker(a.task,a.input))},
   studio_status:{description:'Echte Abnahmeblocker, nächste Schritte und Live-Vorschau dieses Projekts.',schema:{},run:ctx=>JSON.stringify(studioStatus(ctx.villaId))},
   studio_designs:{description:'Zwei ideenspezifische UI-Designrichtungen mit Farben, Layout, Nutzerfluss und Abnahmekriterien vorschlagen. Noch keine Umsetzung.',schema:{},run:async ctx=>JSON.stringify(await proposeDesigns(ctx.villaId))},
@@ -703,7 +707,7 @@ function resolveMcpTool(name) {
   };
 }
 function isExternalTool(name) {
-  return name === 'mcp_call' || name === 'connector_read'
+  return name === 'mcp_call' || name === 'connector_read' || name === 'check_free_routes' || name === 'tool_factory_plan'
     || (typeof name === 'string' && (name.startsWith('mcp:') || name.startsWith('connector:')));
 }
 
@@ -812,13 +816,14 @@ async function executeTool(ctx, name, args) {
   const connectorAction = dynamicConnector || name === 'connector_read';
   const mcpMatch = dynamicMcp ? /^mcp:([A-Za-z0-9_-]{1,128}):(.{1,160})$/.exec(String(name)) : null;
   const connectorMatch = dynamicConnector ? /^connector:([a-z0-9_-]{2,48}):read$/.exec(String(name)) : null;
-  const auditArgs = dynamicMcp
+  const localMetadataTool = name === 'check_free_routes' || name === 'tool_factory_plan';
+  const auditArgs = localMetadataTool ? {argumentCount:Object.keys(args || {}).length} : dynamicMcp
     ? { serverId: mcpMatch?.[1] || 'unknown', toolName: mcpMatch?.[2] || 'unknown', argumentCount: Object.keys(args || {}).length }
     : name === 'mcp_call'
       ? { serverId: String(args?.serverId || 'unknown'), toolName: String(args?.toolName || 'unknown'), argumentCount: Object.keys(args?.arguments || {}).length }
       : dynamicConnector ? { connectorId: connectorMatch?.[1] || 'unknown' }
         : name === 'connector_read' ? { connectorId: String(args?.connectorId || 'unknown') } : args;
-  const redactExternal = mcpAction || connectorAction;
+  const redactExternal = mcpAction || connectorAction || localMetadataTool;
   const tool = TOOLS[name] || (dynamicMcp ? resolveMcpTool(name) : dynamicConnector ? resolveConnectorTool(name) : null);
   if (!tool) {
     observeMissingTool(ctx.villaId, name);
@@ -1017,14 +1022,14 @@ const ROLE_TOOLS = {
   PROFI: 'project_patch, project_write, project_read, project_search, project_tree, project_run, artifact_write, artifact_list, media_info, media_edit, media_capabilities, memory_write',
   AGENT_BUILDER: 'capability_status, project_tree, project_read, project_write, project_patch, project_run, swarm_dispatch, agent_spawn, memory_write',
   AUTOPILOT_BUILDER: 'project_tree, project_read, project_search, project_write, project_patch, project_run, capability_status, resource_status, memory_write',
-  TOOL_BUILDER: 'capability_status, capability_request, project_tree, project_read, project_search, project_write, project_patch, project_run, memory_write',
-  ROUTE_BUILDER: 'free_route_status, project_tree, project_read, project_search, project_write, project_patch, project_run, memory_write',
-  MULTI_OPTIMIZER: 'resource_status, free_route_status, project_tree, project_read, project_search, project_write, project_patch, project_run, memory_write, report_write',
-  ROOT: 'maturity_check, council_convene, backlog_review, memory_write, memory_search, task_create, swarm_dispatch, agent_spawn, report_write, media_capabilities, media_prepare, media_generate, resource_status, free_route_status',
+  TOOL_BUILDER: 'tool_factory_plan, capability_status, capability_request, project_tree, project_read, project_search, project_write, project_patch, project_run, memory_write',
+  ROUTE_BUILDER: 'check_free_routes, free_route_status, project_tree, project_read, project_search, project_write, project_patch, project_run, memory_write',
+  MULTI_OPTIMIZER: 'resource_status, check_free_routes, free_route_status, project_tree, project_read, project_search, project_write, project_patch, project_run, memory_write, report_write',
+  ROOT: 'maturity_check, council_convene, backlog_review, memory_write, memory_search, task_create, swarm_dispatch, agent_spawn, report_write, media_capabilities, media_prepare, media_generate, resource_status, check_free_routes, free_route_status',
   STRATEGIST: 'maturity_check, backlog_review, memory_write, report_write, project_tree',
   REASONER: 'memory_search, memory_write, project_read, project_search, report_write',
   SYNTHESIZER: 'memory_search, memory_write, artifact_write, report_write, backlog_review',
-  OPTIMIZER: 'project_read, project_search, project_patch, project_run, memory_write, report_write, resource_status, free_route_status',
+  OPTIMIZER: 'project_read, project_search, project_patch, project_run, memory_write, report_write, resource_status, check_free_routes, free_route_status',
   VERIFIER: 'project_read, project_search, project_run, web_search, memory_write, report_write'
 };
 
