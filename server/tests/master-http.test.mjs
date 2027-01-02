@@ -7,7 +7,8 @@ import { mkdtempSync,rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join,resolve } from 'node:path';
 const dir=mkdtempSync(join(tmpdir(),'vf-master-api-'));
-const port=34000+Math.floor(Math.random()*3000),base=`http://127.0.0.1:${port}`;
+// A kernel-assigned port avoids races with other HTTP tests and ephemeral sockets.
+let base;
 let child;
 let startupError;
 let startupExit;
@@ -17,13 +18,15 @@ before(async()=>{
  const {db}=await import('../db.mjs');
  db.prepare('INSERT INTO routes(name,provider,base_url,model,enabled) VALUES (?,?,?,?,?)').run('test-offline','offline','','offline',1);
  db.close();
- child=spawn(process.execPath,['server/server.mjs'],{cwd:resolve(import.meta.dirname,'../..'),env:{...process.env,VF_DB:join(dir,'hub.db'),VF_WORKSPACE:join(dir,'work'),HOST:'127.0.0.1',PORT:String(port),VF_RESUME:'0',VF_OPEN_MODE:'1',VF_RATE_WAIT_MS:'1'},stdio:'ignore'});
+ const bootstrap = `import { once } from 'node:events'; const {server}=await import('./server/server.mjs'); if(!server.listening) await once(server,'listening'); process.send({type:'hub-listening',port:server.address().port},()=>process.disconnect());`;
+ child=spawn(process.execPath,['--input-type=module','-e',bootstrap],{cwd:resolve(import.meta.dirname,'../..'),env:{...process.env,VF_DB:join(dir,'hub.db'),VF_WORKSPACE:join(dir,'work'),HOST:'127.0.0.1',PORT:'0',VF_RESUME:'0',VF_OPEN_MODE:'1',VF_RATE_WAIT_MS:'1'},stdio:['ignore','ignore','ignore','ipc']});
+ child.on('message',message=>{if(message?.type==='hub-listening'&&Number.isInteger(message.port)&&message.port>0&&message.port<=65535)base=`http://127.0.0.1:${message.port}`;});
  child.once('error', error => { startupError = error.code || error.name; });
  child.once('exit', (code, signal) => { startupExit = { code, signal }; });
  for(let i=0;i<450;i++){
  if(startupError || startupExit) throw new Error(`Hub exited during startup: ${JSON.stringify({startupError,startupExit})}`);
  let ready=false;
- try { ready=(await fetch(base+'/api/health',{signal:AbortSignal.timeout(1000)})).ok; } catch {}
+ try { if(base)ready=(await fetch(base+'/api/health',{signal:AbortSignal.timeout(1000)})).ok; } catch {}
  if(ready){
   // Server startup seeds free/local routes. Explicitly disable real routes
   // so this HTTP test is deterministic even on a host running Ollama.

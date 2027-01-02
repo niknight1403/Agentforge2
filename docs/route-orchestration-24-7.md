@@ -134,3 +134,9 @@ Persistenz über Neustart.
   eigenen Durchlauf mit vollständiger Suite.
 - Kennzahlen für die Villa-Übergabe: `route_switch_rate`, `quota_refusals`,
   `covered_ratio` aus `status()` und `plan()`.
+
+### Read-only `check_free_routes`
+
+Das Compute-Routing-Pack enthält zusätzlich `check_free_routes` für Agenten. Die aus Werkzeug-Schmiede übernommene Implementierung ist strikt lesend und benötigt `VF_FREE_ROUTES_PORT` und `VF_FREE_ROUTES_TOKEN` (bestehender Master-Key des lokalen FRH; alternativ die CashMint-FRH-Statusvariablen). Keine Änderung am MCP-Registry-/Freigabeprozess. Die Schnittstelle verwendet ausschließlich feste GET-Pfade an 127.0.0.1 und akzeptiert keine Werkzeugargumente. Der Status zeigt nur syntaktisch und hinsichtlich des Free-only-Metadatenvertrags geprüfte Informationen des FRH (`e248cbb4...`); er autorisiert weder einen Provider noch eine Inferenz. Kein bestätigtes Cloud-/GPU-Kontingent wird angenommen, wenn keine entsprechende Evidenz besteht. Die optionale `/v1/provider-inventory`-Schnittstelle darf fehlen. Bei fehlender Verbindung/Konfiguration bleibt die Evidenz unbekannt.
+
+`tool_factory_plan` erstellt versionierte, validierbare Review-Entwürfe für Git, Tests, Datei-Editor, Linter, Docker-Builder, GPU-Job und Routenmetadaten. Die Zuordnung zu existierenden Agenten-Werkzeugen stellt keine Ausführungsfreigabe dar. Ein `trigger_gpu_job`-Entwurf stößt keine Provisionierung an. Die bestehende operative Agenten-Schleife bleibt unverändert; die Entwurfsplanung sieht maximal 15 Developer-Iterationen vor.
