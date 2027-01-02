@@ -75,9 +75,12 @@
   </div>
 
   <div class="cta-box" id="cta" style="display:none">
-    <h2>Diese Antwort direkt im Postfach erzeugen?</h2>
+    <h2>Welcher Tarif passt zu Ihrem Betrieb?</h2>
     <p>Mit einem kostenlosen Konto bekommen Sie 20 Anfragen, einen API-Schlüssel für Ihr Formular oder Postfach und die Übersicht aller Vorgänge. Keine Kreditkarte nötig.</p>
-    <a class="cta" href="./registrieren">Kostenloses Konto anlegen</a>
+    <label for="volumen">Anfragen pro Monat</label>
+    <input id="volumen" type="number" min="1" step="1" inputmode="numeric" style="padding:10px;font-size:16px;width:9em">
+    <p id="hinweis" aria-live="polite"></p>
+    <a class="cta" id="empfehlung" href="./registrieren">Kostenloses Konto anlegen</a>
   </div>
 
   <div class="fuss">
@@ -136,5 +139,6 @@ knopf.onclick = async () => {
 
 statusLaden();
 </script>
+<script type="module" src="./berater.mjs"></script>
 </body>
 </html>

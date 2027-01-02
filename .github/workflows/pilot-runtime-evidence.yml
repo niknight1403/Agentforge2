@@ -34,7 +34,16 @@ jobs:
           chmod 700 ~/.ssh
           printf '%s' "$ORACLE_SSH_KEY" > ~/.ssh/oracle_key
           chmod 600 ~/.ssh/oracle_key
-          SSH_OPTS="-o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 -i $HOME/.ssh/oracle_key"
+          ssh-keyscan -T 10 -t ed25519 92.5.177.159 > ~/.ssh/known_hosts
+          test "$(ssh-keygen -lf ~/.ssh/known_hosts | awk '{print $2}')" = 'SHA256:tWk+zpfsobhj4oACZznaJZDDrQgPx1xVF15hUXswPJM'
+          SSH_OPTS="-o StrictHostKeyChecking=yes -o ConnectTimeout=20 -i $HOME/.ssh/oracle_key"
+          ssh $SSH_OPTS ubuntu@92.5.177.159 'bash -s' <<'INFO'
+          systemctl is-active nginx anfragepilot
+          certbot --version
+          sudo nginx -T 2>/dev/null | grep -E '^ *server_name .*cybersarah|^ *listen .*default_server' | head -15
+          curl -sS -m 5 http://127.0.0.1:3910/api/plans
+          echo
+          INFO
           echo "Checking deployed source hashes against this GitHub commit"
           DRIFT=0
           for FILE in src/server.js src/billing.js src/db.js public/dashboard.html; do

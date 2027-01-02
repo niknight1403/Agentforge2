@@ -4,8 +4,10 @@ on:
     paths:
       - '.github/workflows/pilot-production-health.yml'
   push:
+    branches: [main]
     paths:
       - '.github/workflows/pilot-production-health.yml'
+      - 'pilot/public/**'
   workflow_dispatch:
 permissions:
   contents: read
@@ -14,7 +16,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - name: Compare Oracle host identity with operator fingerprint (no login)
+        run: |
+          set -eo pipefail
+          for delay in 1 3 5; do
+            if ssh-keyscan -T 10 -t ed25519 92.5.177.159 > /tmp/oracle-host && test -s /tmp/oracle-host; then break; fi
+            sleep "$delay"
+          done
+          test -s /tmp/oracle-host || { echo "::error::Oracle host key unavailable"; exit 1; }
+          ssh-keygen -lf /tmp/oracle-host | tee /tmp/host-fingerprint
+          grep -Fq 'SHA256:tWk+zpfsobhj4oACZznaJZDDrQgPx1xVF15hUXswPJM ' /tmp/host-fingerprint
       - name: Diagnose DNS and HTTPS without credentials
+        if: ${{ !cancelled() }}
         shell: bash
         run: |
           set -uo pipefail

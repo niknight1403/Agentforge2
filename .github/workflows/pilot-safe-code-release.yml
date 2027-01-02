@@ -56,21 +56,23 @@ jobs:
           test -n "$ORACLE_SSH_KEY"
           mkdir -p ~/.ssh
           chmod 700 ~/.ssh
+          ssh-keyscan -T 10 -t ed25519 92.5.177.159 > ~/.ssh/known_hosts
+          test "$(ssh-keygen -lf ~/.ssh/known_hosts | awk '{print $2}')" = 'SHA256:tWk+zpfsobhj4oACZznaJZDDrQgPx1xVF15hUXswPJM'
           printf '%s' "$ORACLE_SSH_KEY" > ~/.ssh/oracle_key
           chmod 600 ~/.ssh/oracle_key
       - name: Transfer and safely deploy tested application code
         run: |
           set -euo pipefail
           tar -czf /tmp/anfragepilot-source-release.tgz -C pilot src public
-          SSH_OPTS="-o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 -i $HOME/.ssh/oracle_key"
+          SSH_OPTS="-o StrictHostKeyChecking=yes -o ConnectTimeout=20 -i $HOME/.ssh/oracle_key"
           scp $SSH_OPTS /tmp/anfragepilot-source-release.tgz ubuntu@92.5.177.159:/tmp/anfragepilot-source-release.tgz
           scp $SSH_OPTS ops/pilot-safe-code-deploy.sh ubuntu@92.5.177.159:/tmp/pilot-safe-code-deploy.sh
           ssh $SSH_OPTS ubuntu@92.5.177.159 'sudo bash /tmp/pilot-safe-code-deploy.sh'
       - name: Check production source matches tested GitHub commit
         run: |
           set -euo pipefail
-          SSH_OPTS="-o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 -i $HOME/.ssh/oracle_key"
-          for FILE in src/server.js src/billing.js src/db.js public/dashboard.html; do
+          SSH_OPTS="-o StrictHostKeyChecking=yes -o ConnectTimeout=20 -i $HOME/.ssh/oracle_key"
+          for FILE in src/server.js src/billing.js src/db.js public/dashboard.html public/check.html public/berater.mjs; do
             LOCAL=$(sha256sum "pilot/$FILE" | cut -d' ' -f1)
             REMOTE=$(ssh $SSH_OPTS ubuntu@92.5.177.159 "sha256sum /opt/anfragepilot/$FILE" | cut -d' ' -f1)
             test "$LOCAL" = "$REMOTE" || { echo "::error::Deployed code differs: $FILE"; exit 1; }
